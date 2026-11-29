@@ -11,7 +11,8 @@ class NotificationController extends Controller
      */
     private function query(Request $request)
     {
-        $query = $request->user()->notifications();
+        $query = $request->user()->notifications()
+            ->select(['id', 'data', 'read_at', 'created_at']);
 
         // Filter arsip: default tampil yang belum di-arsipkan; ?view=archived utk arsip.
         if ($request->input('view') === 'archived') {

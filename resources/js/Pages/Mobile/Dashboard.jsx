@@ -21,7 +21,7 @@ const statusTone = {
     hadir: 'emerald',
     telat: 'amber',
     izin: 'sky',
-    cuti: 'violet',
+        cuti: 'sky',
     sakit: 'sky',
     alpa: 'rose',
 };
@@ -98,7 +98,7 @@ export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null,
                 <p className="text-xs font-semibold capitalize tracking-wide text-slate-500">{today}</p>
                 <div className="mt-1 flex items-end justify-between gap-4">
                     <div className="min-w-0">
-                        <h1 className="truncate text-2xl font-bold tracking-tight text-slate-950">Selamat datang, {firstName}</h1>
+                        <h1 className="text-2xl font-bold leading-tight tracking-tight text-slate-950">Selamat datang, <span className="block truncate">{firstName}</span></h1>
                         <p className="mt-1 flex items-center gap-1.5 truncate text-sm text-slate-600">
                             <MapPin className="h-4 w-4 shrink-0 text-primary" />
                             {unitName || 'Belum ada unit ditugaskan'}
@@ -271,12 +271,12 @@ export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null,
                 </Link>
             )}
             {jadwals.some((j) => j.jenis_jadwal === 'piket') && !todayRecords.some((r) => r.jam_masuk) && (
-                <Link href={route('presensi.absen')} className="mt-5 flex min-h-14 items-center justify-between rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-left transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15">
+                <Link href={route('presensi.absen')} className="mt-5 flex min-h-14 items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15">
                     <span>
-                        <span className="block text-sm font-bold text-slate-700">Laporan Piket terkunci</span>
-                        <span className="mt-0.5 block text-xs text-slate-500">Lakukan presensi masuk dulu untuk membuka</span>
+                        <span className="block text-sm font-bold text-slate-900">Jadwal piket hari ini</span>
+                        <span className="mt-0.5 block text-xs text-slate-600">Absen masuk untuk mulai mengisi laporan piket</span>
                     </span>
-                    <Lock className="h-5 w-5 text-slate-500" />
+                    <ArrowRight className="h-5 w-5 text-primary" />
                 </Link>
             )}
 

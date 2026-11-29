@@ -333,7 +333,7 @@ export default function Dashboard(props) {
     );
 }
 
-function DashboardContent({ auth, roleType, stats, trends, kontrakBerakhir, jadwalHariIni, presensiHariIni, pengumuman = [], units = [], selectedUnitId = null, selectedUnitNama = null, kelasKosongMengajar = [], kelasKosongSummary = {}, kelasKosongPiket = [], piketHariIni = [] }) {
+function DashboardContent({ auth, roleType, stats, trends, kontrakBerakhir, jadwalHariIni, presensiHariIni, pengumuman = [], units = [], selectedUnitId = null, selectedUnitNama = null, kelasKosongMengajar = [], kelasKosongSummary = {}, kelasKosongPiket = [], piketHariIni = [], workQueue = {} }) {
     const [detailPresensi, setDetailPresensi] = useState(null);
     const [detailPiket, setDetailPiket] = useState(null);
     // Pencarian jadwal: kolom input bebas, filter baru berubah saat Enter (tanpa debounce).
@@ -472,6 +472,21 @@ function DashboardContent({ auth, roleType, stats, trends, kontrakBerakhir, jadw
                         </div>
                     ) : null}
                 />
+
+                {isAdmin && <section className="card p-4 sm:p-5" aria-labelledby="work-queue-title">
+                    <h3 id="work-queue-title" className="text-lg font-bold text-text-primary">Perlu ditangani</h3>
+                    <p className="mt-1 text-sm text-text-secondary">Buka antrean terkait untuk memeriksa dan menyelesaikan kasus.</p>
+                    <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                        {[
+                            { label: 'Izin dan cuti', count: workQueue.izin, href: route('pengajuan-izin.index') },
+                            { label: 'Koreksi presensi', count: workQueue.koreksi, href: route('koreksi-presensi.index') },
+                            { label: 'Persetujuan lembur', count: workQueue.lembur, href: route('lembur.index') },
+                            { label: 'Tindak lanjut laporan', count: workQueue.tindak_lanjut, href: route('laporan.pengawasan') },
+                        ].map((item) => <Link key={item.label} href={item.href} className="flex min-h-14 items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm font-semibold text-text-primary hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                            <span>{item.label}</span><span className="tabular-nums text-primary">{item.count ?? 0} <span className="sr-only">menunggu</span></span>
+                        </Link>)}
+                    </div>
+                </section>}
 
                     <div className="card p-6">
                         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-text-muted">

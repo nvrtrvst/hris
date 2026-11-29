@@ -31,7 +31,14 @@ class PengajuanIzinController extends Controller
         }
 
         $query = PengajuanIzin::with([
-            'pegawai' => fn ($q) => $q->with(['units', 'pengajuanIzins' => fn ($iq) => $iq->select('id', 'pegawai_id', 'jenis_izin', 'status', 'tanggal_mulai', 'tanggal_selesai')]),
+            'pegawai' => fn ($q) => $q->with([
+                'units',
+                'pengajuanIzins' => fn ($iq) => $iq
+                    ->select('id', 'pegawai_id', 'jenis_izin', 'status', 'tanggal_mulai', 'tanggal_selesai')
+                    ->where('jenis_izin', 'cuti')
+                    ->where('status', 'disetujui')
+                    ->whereYear('tanggal_mulai', now()->year),
+            ]),
             'approverL1' => fn ($q) => $q->select('id', 'name'),
             'approverL2' => fn ($q) => $q->select('id', 'name'),
             'rejectedByUser' => fn ($q) => $q->select('id', 'name'),
@@ -73,11 +80,34 @@ class PengajuanIzinController extends Controller
 
         // URL bersih (tanpa key `tanggal`) = default hari ini; `tanggal` eksplisit
         // (isi / null karena ConvertEmptyStringsToNull) = hormati — kosong = lihat semua.
-        $explicitTanggal = array_key_exists('tanggal', $request->query());
-        $tanggal = $explicitTanggal ? $request->query('tanggal') : now()->toDateString();
-        if (! empty($tanggal)) {
-            $query->whereDate('tanggal_mulai', '<=', $tanggal)
-                ->whereDate('tanggal_selesai', '>=', $tanggal);
+        $rangeFilterRequested = array_key_exists('tanggal_dari', $request->query())
+            || array_key_exists('tanggal_sampai', $request->query());
+        $legacyTanggal = $request->query('tanggal');
+        $defaultTanggal = now()->toDateString();
+        $tanggalDari = $rangeFilterRequested
+            ? $request->query('tanggal_dari')
+            : ($legacyTanggal ?? $defaultTanggal);
+        $tanggalSampai = $rangeFilterRequested
+            ? $request->query('tanggal_sampai')
+            : ($legacyTanggal ?? $defaultTanggal);
+
+        $request->validate([
+            'tanggal_dari' => ['nullable', 'date_format:Y-m-d'],
+            'tanggal_sampai' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        if ($tanggalDari && $tanggalSampai && $tanggalDari > $tanggalSampai) {
+            throw ValidationException::withMessages([
+                'tanggal_sampai' => 'Tanggal sampai harus sama atau setelah tanggal dari.',
+            ]);
+        }
+
+        // Cari pengajuan yang periodenya beririsan dengan rentang filter.
+        if ($tanggalSampai) {
+            $query->whereDate('tanggal_mulai', '<=', $tanggalSampai);
+        }
+        if ($tanggalDari) {
+            $query->whereDate('tanggal_selesai', '>=', $tanggalDari);
         }
 
         // Filter jenis pegawai (Dapodik): pendidik = punya jabatan guru, kependidikan = tidak.
@@ -85,10 +115,19 @@ class PengajuanIzinController extends Controller
             $query->whereHas('pegawai', fn ($q) => $request->jenis_filter === 'pendidik' ? $q->guru() : $q->nonGuru());
         }
 
+        $statsRow = (clone $query)->toBase()
+            ->reorder()
+            ->selectRaw(
+                'COUNT(*) as total,
+                SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as pending,
+                SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) as selesai',
+                ['pending', 'disetujui', 'ditolak']
+            )
+            ->first();
         $stats = [
-            'total' => (clone $query)->count(),
-            'pending' => (clone $query)->where('status', 'pending')->count(),
-            'selesai' => (clone $query)->whereIn('status', ['disetujui', 'ditolak'])->count(),
+            'total' => (int) ($statsRow->total ?? 0),
+            'pending' => (int) ($statsRow->pending ?? 0),
+            'selesai' => (int) ($statsRow->selesai ?? 0),
         ];
 
         $pengajuans = $query->orderBy('created_at', 'desc')->paginate(10)->withQueryString();
@@ -100,6 +139,7 @@ class PengajuanIzinController extends Controller
                 && ! $this->isAssignedToStage($item, $user);
             if ($item->pegawai) {
                 $item->pegawai->append(['sisa_cuti', 'cuti_terpakai']);
+                $item->pegawai->makeHidden(['units', 'pengajuanIzins']);
             }
             $item->unit_sakit_wajib_tugas = (bool) ($item->pegawai?->unitUtama()?->sakitWajibTugas() ?? false);
 
@@ -107,8 +147,9 @@ class PengajuanIzinController extends Controller
         });
 
         // `tanggal` eksplisit → string ('' utk kosong, isi utk filter); URL bersih → null (FE default hari ini).
-        $filters = $request->only(['search', 'status', 'tanggal', 'tab', 'jenis_filter']);
-        $filters['tanggal'] = $explicitTanggal ? (string) ($request->query('tanggal') ?? '') : null;
+        $filters = $request->only(['search', 'status', 'tab', 'jenis_filter']);
+        $filters['tanggal_dari'] = (string) ($tanggalDari ?? '');
+        $filters['tanggal_sampai'] = (string) ($tanggalSampai ?? '');
 
         return Inertia::render('PengajuanIzin/Index', [
             'pengajuans' => $pengajuans,

@@ -109,7 +109,10 @@ export default function Pengawasan({ auth, units = [], defaults = {} }) {
         } catch (e) {
             if (axios.isCancel(e)) return;
             setPreview(null);
-            setError(e?.response?.data?.message || 'Gagal memuat laporan. Periksa periode dan unit.');
+            const status = e?.response?.status;
+            setError(status === 422 ? 'Periksa tanggal dan unit laporan, lalu coba lagi.'
+                : status === 403 ? 'Akses laporan untuk unit ini tidak tersedia.'
+                : 'Laporan belum dapat dimuat. Coba lagi; jika tetap gagal, hubungi admin.');
         } finally {
             if (previewAbort.current === controller) setLoading(false);
         }

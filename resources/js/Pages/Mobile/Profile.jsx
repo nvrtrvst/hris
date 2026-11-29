@@ -54,7 +54,7 @@ function Section({ id, title, icon: Icon, open, onToggle, children }) {
                 onClick={onToggle}
                 aria-expanded={open}
                 aria-controls={panelId}
-                className="flex min-h-12 w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors active:bg-surface"
+                className="flex min-h-14 w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors active:bg-surface focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-primary/20"
             >
                 <span className="flex items-center gap-2.5">
                     <Icon className="h-5 w-5 text-primary" />
@@ -87,6 +87,7 @@ export default function MobileProfile({ status }) {
     const [pushEnabled, setPushEnabled] = useState(false);
     const [pushBusy, setPushBusy] = useState(false);
     const [pushMessage, setPushMessage] = useState(null);
+    const notificationSupported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window;
 
     useEffect(() => {
         if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
@@ -151,24 +152,35 @@ export default function MobileProfile({ status }) {
         });
     };
 
+    useEffect(() => {
+        if (Object.keys(editForm.errors).length > 0) setEditOpen(true);
+    }, [editForm.errors]);
+
+    useEffect(() => {
+        if (Object.keys(passForm.errors).length > 0) setPassOpen(true);
+    }, [passForm.errors]);
+
     return (
         <MobileLayout user={user}>
             <Head title="Profil" />
 
             <div className="space-y-4">
-                <div className="rounded-2xl bg-primary px-5 py-6 text-center text-white shadow-[0_1px_2px_rgba(15,23,42,0.06)]">
-                    <div className="mx-auto h-24 w-24 overflow-hidden rounded-full border-4 border-white/20 bg-white/10">
+                <div className="rounded-2xl bg-primary px-5 py-5 text-white shadow-[0_1px_2px_rgba(15,23,42,0.06)]">
+                    <div className="flex items-center gap-4">
+                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border-2 border-white/25 bg-white/10">
                         {photo ? (
                             <img src={photo} alt={displayName} className="h-full w-full object-cover" />
                         ) : (
-                            <div className="flex h-full w-full items-center justify-center text-3xl font-bold text-white">
+                            <div className="flex h-full w-full items-center justify-center text-2xl font-bold text-white">
                                 {initial}
                             </div>
                         )}
                     </div>
-                    <h2 className="mt-3 break-words text-xl font-bold text-white">{displayName}</h2>
-                    <p className="break-words text-sm text-white/80">{jabatanNama}</p>
-                    <div className="mt-1 flex min-w-0 items-center justify-center gap-1.5 text-xs text-white/70">
+                    <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-emerald-100">Profil pegawai</p>
+                    <h1 className="mt-1 break-words text-xl font-bold leading-tight text-white">{displayName}</h1>
+                    <p className="mt-0.5 break-words text-sm text-white/85">{jabatanNama}</p>
+                    <div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-white/80">
                         {primaryUnit ? (
                             <>
                                 <MapPin className="h-3.5 w-3.5" />
@@ -181,26 +193,32 @@ export default function MobileProfile({ status }) {
                             </>
                         )}
                     </div>
+                    </div>
+                    </div>
+                    <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/15 pt-3">
+                        <span className={`inline-flex items-center gap-2 text-sm font-semibold ${isAktif ? 'text-emerald-100' : 'text-rose-100'}`}>
+                            <span className={`h-2.5 w-2.5 rounded-full ${isAktif ? 'bg-emerald-300' : 'bg-rose-300'}`} />
+                            {isAktif ? 'Pegawai aktif' : 'Pegawai nonaktif'}
+                        </span>
+                        {statusKepegawaian && <span className="text-right text-xs text-white/75">{statusKepegawaian}</span>}
+                    </div>
                 </div>
 
                 {pegawai ? (
                     <>
-                        <div className="grid grid-cols-2 gap-3">
-                            <Card className="flex flex-col items-center px-3 py-4">
-                                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-text-secondary">Sisa Cuti</p>
-                                <p className="mt-0.5 text-2xl font-extrabold text-primary">{pegawai.sisa_cuti ?? 0}</p>
-                                <p className="text-[11px] text-text-secondary">hari</p>
-                            </Card>
-                            <Card className="flex flex-col items-center px-3 py-4">
-                                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-text-secondary">Status</p>
-                                <p className={`mt-1 text-sm font-bold ${isAktif ? 'text-success' : 'text-danger'}`}>
-                                    {isAktif ? 'Aktif' : 'Nonaktif'}
-                                </p>
-                                <p className="text-[11px] text-text-secondary">{statusKepegawaian || '-'}</p>
-                            </Card>
+                        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                            <div>
+                                <p className="text-xs font-bold uppercase tracking-[0.12em] text-emerald-800">Sisa cuti tahunan</p>
+                                <p className="mt-0.5 text-sm text-emerald-900">Hak cuti yang masih tersedia</p>
+                            </div>
+                            <p className="shrink-0 font-mono text-2xl font-bold tabular-nums text-emerald-900">{pegawai.sisa_cuti ?? 0}<span className="ml-1 font-sans text-sm font-semibold">hari</span></p>
                         </div>
 
-                        <dl className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                        <Card className="!p-0">
+                            <div className="border-b border-border px-4 py-3">
+                                <h2 className="text-sm font-bold text-text-primary">Informasi pegawai</h2>
+                            </div>
+                            <dl className="divide-y divide-border">
                             <InfoRow label="NIP" value={pegawai.nuptk} />
                             <InfoRow label="Email" value={user?.email} />
                             <InfoRow label="No. HP" value={pegawai.no_hp} />
@@ -217,7 +235,8 @@ export default function MobileProfile({ status }) {
                                     value={`${format(parseISO(pegawai.tanggal_akhir_kontrak), 'd MMMM yyyy', { locale: idLocale })}, sisa ${Math.max(0, Math.ceil((new Date(pegawai.tanggal_akhir_kontrak) - new Date()) / (1000 * 60 * 60 * 24)))} hari`}
                                 />
                             )}
-                        </dl>
+                            </dl>
+                        </Card>
 
                         <Link
                             href={route('presensi.lengkapi-data')}
@@ -225,7 +244,7 @@ export default function MobileProfile({ status }) {
                         >
                             <span className="flex items-center gap-2">
                                 <IdCard className="h-4 w-4" />
-                                Lengkapi data lengkap
+                                Lengkapi data pegawai
                             </span>
                             <ChevronRight className="h-4 w-4 text-text-secondary" />
                         </Link>
@@ -246,7 +265,7 @@ export default function MobileProfile({ status }) {
                     </div>
                 )}
 
-                <Section id="edit-profil" title="Edit Profil" icon={Pencil} open={editOpen} onToggle={() => setEditOpen((v) => !v)}>
+                <Section id="edit-profil" title="Edit profil" icon={Pencil} open={editOpen} onToggle={() => setEditOpen((v) => !v)}>
                     <form onSubmit={submitEdit} className="space-y-3">
                         <TextField
                             id="nama_lengkap"
@@ -274,10 +293,10 @@ export default function MobileProfile({ status }) {
                             error={editForm.errors.no_hp}
                             autoComplete="tel"
                         />
-                        <button
+                            <button
                             type="submit"
                             disabled={editForm.processing}
-                            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3.5 text-sm font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-50"
+                                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3.5 text-sm font-bold text-white transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/25 disabled:opacity-50"
                         >
                             {editForm.processing ? 'Menyimpan...' : 'Simpan Perubahan'}
                         </button>
@@ -286,13 +305,17 @@ export default function MobileProfile({ status }) {
 
                 <Section id="notifikasi" title="Notifikasi" icon={BellRing} open={notifOpen} onToggle={() => setNotifOpen((v) => !v)}>
                     <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3">
-                            <div>
-                                <p className="text-sm font-bold text-text-primary">Pengingat presensi & status izin</p>
-                                <p className="mt-0.5 text-xs text-text-secondary">Butuh izin notifikasi browser. Untuk hasil terbaik gunakan HTTPS dan buka lewat "Add to Home Screen".</p>
+                        {notificationSupported ? (
+                            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3">
+                                <div className="min-w-0">
+                                    <p className="text-sm font-bold text-text-primary">Pengingat presensi & status izin</p>
+                                    <p className="mt-0.5 text-sm leading-relaxed text-text-secondary">{pushEnabled ? 'Notifikasi aktif di perangkat ini.' : 'Aktifkan untuk menerima pembaruan di perangkat ini.'}</p>
+                                </div>
+                                <Toggle checked={pushEnabled} onChange={handleTogglePush} disabled={pushBusy} tone="sky" aria-label="Notifikasi presensi dan izin" />
                             </div>
-                            <Toggle checked={pushEnabled} onChange={handleTogglePush} disabled={pushBusy} tone="sky" />
-                        </div>
+                        ) : (
+                            <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-700">Browser atau perangkat ini belum mendukung notifikasi. Coba buka PWA lewat browser yang mendukung notifikasi.</p>
+                        )}
                         {pushMessage && (
                             <p className={`rounded-xl px-3 py-2 text-xs font-semibold ${pushToneClass[pushMessage.tone]}`}>
                                 {pushMessage.text}
@@ -301,7 +324,7 @@ export default function MobileProfile({ status }) {
                     </div>
                 </Section>
 
-                <Section id="ubah-password" title="Ubah Kata Sandi" icon={KeyRound} open={passOpen} onToggle={() => setPassOpen((v) => !v)}>
+                <Section id="ubah-password" title="Kata sandi" icon={KeyRound} open={passOpen} onToggle={() => setPassOpen((v) => !v)}>
                     <form onSubmit={submitPass} className="space-y-3">
                         <TextField
                             id="current_password"
@@ -333,7 +356,7 @@ export default function MobileProfile({ status }) {
                         <button
                             type="submit"
                             disabled={passForm.processing}
-                            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3.5 text-sm font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-50"
+                            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3.5 text-sm font-bold text-white transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/25 disabled:opacity-50"
                         >
                             {passForm.processing ? 'Memperbarui...' : 'Perbarui Kata Sandi'}
                         </button>

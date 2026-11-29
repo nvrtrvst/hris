@@ -13,7 +13,7 @@ const MONTHS = [
 
 const STEPS = [
     { label: 'Pilih Periode', Icon: CalendarDays, active: true },
-    { label: 'Review Worksheet', Icon: ClipboardList },
+    { label: 'Periksa Draf Gaji', Icon: ClipboardList },
     { label: 'Finalisasi', Icon: Lock },
 ];
 
@@ -38,13 +38,13 @@ export default function RunPayrollIndex({ auth, units = [], canPickAll = false }
     };
 
     return (
-        <AdminShell user={auth.user} header={<h2 className="page-title">Run Payroll</h2>}>
-            <Head title="Run Payroll - Wizard" />
+        <AdminShell user={auth.user} header={<h2 className="page-title">Hitung Gaji</h2>}>
+            <Head title="Hitung Gaji" />
 
             <div className="mx-auto w-full max-w-3xl space-y-5">
                 <PageHeader
                     eyebrow="Penggajian"
-                    title="Run Payroll"
+                    title="Hitung Gaji"
                     description="Tarik data kehadiran, jam mengajar, dan komponen gaji untuk periode terpilih."
                     actions={
                         <Link href={route('penggajian.index')} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
@@ -74,7 +74,7 @@ export default function RunPayrollIndex({ auth, units = [], canPickAll = false }
                             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
                                 <Sparkles className="h-7 w-7 text-primary" />
                             </div>
-                            <h2 className="text-2xl font-extrabold text-primary">Run Payroll</h2>
+                            <h2 className="text-2xl font-extrabold text-primary">Hitung Gaji</h2>
                             <p className="mx-auto mt-2 max-w-md text-sm text-text-secondary">
                                 Sistem akan menarik data kehadiran, jam mengajar, dan menghitung komponen gaji secara otomatis.
                             </p>

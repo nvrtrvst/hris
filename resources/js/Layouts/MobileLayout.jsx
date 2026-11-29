@@ -4,7 +4,7 @@ import { initPush, disablePush, sendTestPush } from '@/push';
 import ApplicationLogo from '@/Components/ApplicationLogo';
 import Dropdown from '@/Components/Dropdown';
 import FlashToast from '@/Components/FlashToast';
-import { BarChart3, Bell, CalendarDays, Clock, CreditCard, FileText, Home, LogOut, Megaphone, User } from 'lucide-react';
+import { BarChart3, Bell, CalendarDays, Clock, FileText, Home, LogOut, Megaphone, User } from 'lucide-react';
 
 const navItems = [
     { route: 'presensi.dashboard', label: 'Beranda', match: () => route().current('presensi.dashboard'), icon: Home },
@@ -19,7 +19,6 @@ export default function MobileLayout({ user, header, children }) {
     const auth = props.auth;
     const primaryUnit = user?.pegawai?.units?.find((unit) => unit.pivot?.is_primary) ?? user?.pegawai?.units?.[0];
     const unitLabel = primaryUnit?.singkatan || primaryUnit?.nama || 'Yayasan';
-
     const [pushPermission, setPushPermission] = useState(
         typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
     );
@@ -96,18 +95,16 @@ export default function MobileLayout({ user, header, children }) {
                             </button>
                         </Dropdown.Trigger>
                         <Dropdown.Content align="right" width="48">
+                            <div className="border-b border-slate-100 px-4 py-3">
+                                <p className="truncate text-sm font-bold text-slate-900">{user?.pegawai?.nama_lengkap || user?.name || 'Pegawai'}</p>
+                                <p className="mt-0.5 truncate text-xs text-slate-600">{unitLabel}</p>
+                            </div>
                             <Dropdown.Link href={route('presensi.gaji.index')} className="flex items-center">
-                                <CreditCard className="mr-2 h-4 w-4" />
-                                Slip Gaji
+                                <FileText className="mr-2 h-4 w-4" />Slip Gaji
                             </Dropdown.Link>
                             {auth?.permissions?.includes('view_kpi_self') && <Dropdown.Link href={route('presensi.kpi')} className="flex items-center">
-                                <BarChart3 className="mr-2 h-4 w-4" />
-                                KPI Saya
+                                <BarChart3 className="mr-2 h-4 w-4" />KPI Saya
                             </Dropdown.Link>}
-                            <Dropdown.Link href={route('presensi.pengumuman')} className="flex items-center">
-                                <Megaphone className="w-4 h-4 mr-2" />
-                                Pengumuman
-                            </Dropdown.Link>
                             {typeof Notification !== 'undefined' && pushPermission !== 'unsupported' && (
                                 <button
                                     type="button"

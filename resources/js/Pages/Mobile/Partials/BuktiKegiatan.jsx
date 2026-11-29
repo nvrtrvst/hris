@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useCamera } from '@/Hooks/useCamera';
-import { Camera, RefreshCw, Send, Loader2, SwitchCamera } from 'lucide-react';
+import { Camera, RefreshCw, Send, Loader2, SwitchCamera, Image as ImageIcon } from 'lucide-react';
 
 export default function BuktiKegiatan({ presensiId, initialUrls = [], currentPosition = null, onCameraOpen, onCameraClose }) {
     const [urls, setUrls] = useState(initialUrls);
@@ -9,6 +9,7 @@ export default function BuktiKegiatan({ presensiId, initialUrls = [], currentPos
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(null);
     const [success, setSuccess] = useState(null);
+    const fileInputRef = useRef(null);
 
     const camera = useCamera({ canCapture: true, currentPosition, facingMode: 'environment' });
 
@@ -32,6 +33,22 @@ export default function BuktiKegiatan({ presensiId, initialUrls = [], currentPos
         setOpen(true);
         onCameraOpen?.();
         camera.startCamera();
+    };
+
+    const choosePhoto = async (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+
+        setError(null);
+        setSuccess(null);
+        setOpen(true);
+        onCameraOpen?.();
+        try {
+            await camera.loadPhotoFile(file);
+        } catch (e) {
+            setError(e.message || 'Foto tidak dapat dibuka.');
+        }
     };
 
     const upload = async () => {
@@ -76,7 +93,7 @@ export default function BuktiKegiatan({ presensiId, initialUrls = [], currentPos
     return (
         <div className="mb-4 rounded-2xl border border-sky-200 bg-sky-50 p-4">
             <p className="text-sm font-bold text-sky-900">Foto Kegiatan Penugasan</p>
-            <p className="mt-0.5 text-xs text-sky-700">Ambil bukti kegiatan (mis. saat rapat). Opsional, bisa beberapa foto.</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-sky-700">Bukti kegiatan opsional, bisa beberapa foto. Foto galeri diberi cap waktu dan lokasi saat diunggah.</p>
 
             {urls.length > 0 && (
                 <div className="mt-3 grid grid-cols-3 gap-2">
@@ -90,13 +107,22 @@ export default function BuktiKegiatan({ presensiId, initialUrls = [], currentPos
             {success && <p className="mt-3 text-xs font-medium text-emerald-700">{success}</p>}
 
             {!open ? (
-                <button
-                    type="button"
-                    onClick={start}
-                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 py-3 text-sm font-bold text-sky-950"
-                >
-                    <Camera className="h-5 w-5" /> Ambil Foto Kegiatan
-                </button>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button
+                        type="button"
+                        onClick={start}
+                        className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-sky-500 px-3 py-3 text-sm font-bold text-sky-950"
+                    >
+                        <Camera className="h-5 w-5" /> Kamera
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-sky-300 bg-white px-3 py-3 text-sm font-bold text-sky-900"
+                    >
+                        <ImageIcon className="h-5 w-5" /> Galeri
+                    </button>
+                </div>
             ) : (
                 <div className="mt-3">
                     <canvas ref={camera.canvasRef} className="hidden" />
@@ -175,6 +201,16 @@ export default function BuktiKegiatan({ presensiId, initialUrls = [], currentPos
                         <p className="text-xs text-rose-700">{camera.cameraError}</p>
                     )}
 
+                    {!camera.capturedPhoto && (
+                        <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-300 bg-white px-3 py-2 text-sm font-semibold text-sky-900"
+                        >
+                            <ImageIcon className="h-4 w-4" /> Pilih foto dari galeri
+                        </button>
+                    )}
+
                     <button
                         type="button"
                         onClick={() => {
@@ -188,6 +224,15 @@ export default function BuktiKegiatan({ presensiId, initialUrls = [], currentPos
                     </button>
                 </div>
             )}
+
+            <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={choosePhoto}
+                className="sr-only"
+                aria-label="Pilih foto kegiatan dari galeri"
+            />
         </div>
     );
 }

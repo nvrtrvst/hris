@@ -614,6 +614,24 @@ class MobileController extends Controller
         $isLembur = (bool) $request->input('is_lembur', false);
         $isTugasLuar = (bool) $request->input('is_tugas_luar', false);
         if ($isLembur && $request->tipe === 'masuk' && ! $this->adaLemburTerbuka($pegawai)) {
+            $presensiRegulerMasuk = Presensi::query()
+                ->where('pegawai_id', $pegawai->id)
+                ->whereDate('tanggal', Carbon::today())
+                ->where('is_lembur', false)
+                ->where('is_tugas_luar', false)
+                ->whereNotNull('jam_masuk')
+                ->exists();
+
+            if ($presensiRegulerMasuk) {
+                $message = 'Lembur tidak dapat dimulai setelah presensi masuk reguler tercatat.';
+
+                return response()->json([
+                    'success' => false,
+                    'message' => $message,
+                    'errors' => ['lembur' => [$message]],
+                ], 422);
+            }
+
             $window = HariKerja::lemburWindow($pegawai);
             if (! $window['tersedia']) {
                 return response()->json([
@@ -1308,6 +1326,24 @@ class MobileController extends Controller
         $isLembur = (bool) $request->input('is_lembur', false);
         $isTugasLuar = (bool) $request->input('is_tugas_luar', false) && ! $isLembur;
         if ($isLembur && $request->tipe === 'masuk' && ! $this->adaLemburTerbuka($pegawai)) {
+            $presensiRegulerMasuk = Presensi::query()
+                ->where('pegawai_id', $pegawai->id)
+                ->whereDate('tanggal', Carbon::today())
+                ->where('is_lembur', false)
+                ->where('is_tugas_luar', false)
+                ->whereNotNull('jam_masuk')
+                ->exists();
+
+            if ($presensiRegulerMasuk) {
+                $message = 'Lembur tidak dapat dimulai setelah presensi masuk reguler tercatat.';
+
+                return response()->json([
+                    'success' => false,
+                    'message' => $message,
+                    'errors' => ['lembur' => [$message]],
+                ], 422);
+            }
+
             $window = HariKerja::lemburWindow($pegawai);
             if (! $window['tersedia']) {
                 return response()->json([
@@ -1890,10 +1926,18 @@ class MobileController extends Controller
             ->orderBy('jam_mulai')
             ->get();
 
+        $jadwalAktif = $piketJadwals->first();
+
         $sudahMasuk = $this->sudahMasukHariIni($pegawai->id, $today);
         $baseProps = [
             'pegawai' => $pegawai,
             'sudahMasuk' => $sudahMasuk,
+            'jadwalPiketHariIni' => $jadwalAktif ? [
+                'jam_mulai' => substr((string) $jadwalAktif->jam_mulai, 0, 5),
+                'jam_selesai' => substr((string) $jadwalAktif->jam_selesai, 0, 5),
+                'unit' => $jadwalAktif->unitSekolah?->singkatan ?: $jadwalAktif->unitSekolah?->nama,
+                'lokasi' => $jadwalAktif->unitLokasi?->nama,
+            ] : null,
             'guruUnit' => [],
             'slotKosong' => [],
             'mapelUnit' => [],

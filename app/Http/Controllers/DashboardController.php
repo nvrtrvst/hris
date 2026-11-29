@@ -10,8 +10,10 @@ use App\Models\HariLibur;
 use App\Models\Jadwal;
 use App\Models\KomponenGaji;
 use App\Models\LaporanPiket;
+use App\Models\LaporanTindakLanjut;
 use App\Models\Pegawai;
 use App\Models\PengajuanIzin;
+use App\Models\PengajuanKoreksi;
 use App\Models\Penggajian;
 use App\Models\Presensi;
 use App\Models\StatusKepegawaian;
@@ -215,6 +217,18 @@ class DashboardController extends Controller
         $cached = $this->adminCachedStats($user, $unitId, $bawahanIds);
         $live = $this->adminLiveData($user, $today, $unitId, $bawahanIds);
         $bebanJp = $this->bebanMengajarMingguan($unitId);
+        $queueUnitIds = $user->can('view_all_units')
+            ? ($unitId ? [$unitId] : null)
+            : ($user->unit_sekolah_id ? [$user->unit_sekolah_id] : ($user->pegawai?->units->pluck('id')->all() ?? []));
+        $queue = [
+            'izin' => $cached['pengajuanPending'],
+            'koreksi' => PengajuanKoreksi::where('status', 'pending')
+                ->when($queueUnitIds !== null, fn ($q) => $q->whereHas('pegawai.units', fn ($unit) => $unit->whereIn('unit_sekolah.id', $queueUnitIds)))->count(),
+            'lembur' => Presensi::where('is_lembur', true)->where('lembur_status', 'pending')
+                ->when($queueUnitIds !== null, fn ($q) => $q->whereIn('unit_sekolah_id', $queueUnitIds))->count(),
+            'tindak_lanjut' => LaporanTindakLanjut::where('status', '!=', 'selesai')
+                ->when($queueUnitIds !== null, fn ($q) => $q->whereIn('unit_sekolah_id', $queueUnitIds))->count(),
+        ];
 
         $kepsekSnapshot = null;
         $kepsekUnitNama = null;
@@ -285,6 +299,7 @@ class DashboardController extends Controller
         return inertia('Dashboard', [
             'roleType' => $roleType,
             'units' => $units,
+            'workQueue' => $queue,
             'selectedUnitId' => $unitId,
             'selectedUnitNama' => $selectedUnit?->nama,
             'stats' => $this->dashboardStats($cached, $live, $bebanJp),
