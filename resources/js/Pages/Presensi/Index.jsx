@@ -402,7 +402,7 @@ const buildMapelGroups = (children) => {
     const groupByKey = new Map();
     const others = [];
     for (const c of children) {
-        if (!c.jadwal || c.is_tugas_luar) {
+        if (!c.jadwal || c.is_tugas_luar || c.jadwal.jenis_jadwal !== 'mengajar') {
             others.push(c);
             continue;
         }
@@ -422,9 +422,15 @@ const buildMapelGroups = (children) => {
     return { groups, others };
 };
 
-const RingkasChildren = React.memo(({ items, groupKey, auth, now, openReview, openAudit, openTugasLuar, setConfirmStatus }) => {
+const RingkasChildren = React.memo(({ items, groupKey, auth, now, openReview, openAudit, openTugasLuar, setConfirmStatus, pengawasUasHari = {} }) => {
     const [expandedMapel, setExpandedMapel] = React.useState({});
-    const { groups: mapelGroups, others } = React.useMemo(() => buildMapelGroups(items), [items]);
+    const isUasDay = Boolean(pengawasUasHari[groupKey.replace('__', '|')])
+        || items.some((item) => item.jadwal?.jenis_jadwal === 'pengawas_ujian');
+    const visibleItems = React.useMemo(
+        () => isUasDay ? items.filter((item) => item.jadwal?.jenis_jadwal !== 'mengajar') : items,
+        [isUasDay, items],
+    );
+    const { groups: mapelGroups, others } = React.useMemo(() => buildMapelGroups(visibleItems), [visibleItems]);
     const rows = [];
 
     others.forEach((c, ci) => {
@@ -432,7 +438,7 @@ const RingkasChildren = React.memo(({ items, groupKey, auth, now, openReview, op
         rows.push(
             <tr key={c.id} className={`bg-surface/40 ${isLast ? 'border-b-2 border-border' : ''}`}>
                 <td className="px-4 py-3 whitespace-nowrap pl-12">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted">{c.is_tugas_luar ? 'Penugasan' : 'Mengajar'}</span>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted">{c.is_tugas_luar ? 'Penugasan' : c.jadwal?.jenis_jadwal === 'pengawas_ujian' ? 'Mengawas' : c.jadwal?.jenis_jadwal === 'piket' ? 'Piket' : c.jadwal?.jenis_jadwal === 'mengajar' ? 'Mengajar' : 'Lainnya'}</span>
                 </td>
                 <td className="px-4 py-3 whitespace-nowrap"></td>
                 <td className="px-4 py-3 whitespace-nowrap">
@@ -444,7 +450,7 @@ const RingkasChildren = React.memo(({ items, groupKey, auth, now, openReview, op
                     ) : c.jadwal ? (
                         <div className="text-xs leading-tight">
                             <div className="flex items-center gap-2">
-                                <span className="font-semibold text-primary">{c.jadwal.mata_pelajaran?.nama || 'Jadwal'}</span>
+                                <span className="font-semibold text-primary">{c.jadwal.jenis_jadwal === 'pengawas_ujian' ? 'Mengawas' : c.jadwal.jenis_jadwal === 'piket' ? 'Piket' : c.jadwal.mata_pelajaran?.nama || 'Jadwal'}</span>
                                 <JadwalStatusBadge p={c} now={now} />
                             </div>
                             <div className="text-text-secondary">{c.jadwal.kelas_label || '—'}</div>
@@ -839,7 +845,7 @@ const RingkasBody = ({ data, auth, now, expanded, setExpanded, openReview, openA
                         </td>
                     )}
                 </tr>
-                {isOpen && <RingkasChildren items={children} groupKey={key} auth={auth} now={now} openReview={openReview} openAudit={openAudit} openTugasLuar={openTugasLuar} setConfirmStatus={setConfirmStatus} />}
+                {isOpen && <RingkasChildren items={children} groupKey={key} auth={auth} now={now} openReview={openReview} openAudit={openAudit} openTugasLuar={openTugasLuar} setConfirmStatus={setConfirmStatus} pengawasUasHari={pengawasUasHari} />}
             </React.Fragment>
         );
     });
