@@ -149,6 +149,7 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
     // Piket bukan sesi mengajar: keluar dari agenda slide, tugasnya lewat
     // checklist Laporan Piket (sudah presensi masuk + GPS per centang).
     const slideJadwals = useMemo(() => (jadwals || []).filter((j) => j.jenis_jadwal !== 'piket'), [jadwals]);
+    const agendaMengawas = slideJadwals.some((jadwal) => jadwal.jenis_jadwal === 'pengawas_ujian');
     const piketJadwals = useMemo(() => (jadwals || []).filter((j) => j.jenis_jadwal === 'piket'), [jadwals]);
     const sudahMasuk = useMemo(() => (presensiHariIni || []).some((p) => p.jam_masuk), [presensiHariIni]);
 
@@ -763,11 +764,13 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                 <section aria-labelledby="jadwal-heading" className="mb-4">
                     <div className="mb-2 flex items-center justify-between">
                         <h2 id="jadwal-heading" className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Agenda Hari Ini</h2>
-                        <span className="text-xs text-slate-500">{activeGroups.filter(isGroupSlid).length} dari {activeGroups.length} sudah di-slide</span>
+                        <span className="text-xs text-slate-500">{activeGroups.filter(isGroupSlid).length} dari {activeGroups.length} {agendaMengawas ? 'presensi tercatat' : 'sudah di-slide'}</span>
                     </div>
                     {phase === SLIDE_JADWAL && adaBerlangsung && !masihBisaSlide && (
                         <div className="mb-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800">
-                            Semua jadwal mengajar sudah terpenuhi. Presensi Foto pulang tersedia setelah jam mengajar selesai.
+                            {agendaMengawas
+                                ? 'Presensi mengawas sudah tercatat. Presensi keluar tersedia setelah jadwal mengawas selesai.'
+                                : 'Semua jadwal mengajar sudah terpenuhi. Presensi Foto pulang tersedia setelah jam mengajar selesai.'}
                         </div>
                     )}
                     <div className="space-y-2">
@@ -784,7 +787,7 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                                                 {g.mata_pelajaran?.nama || (g.jenis_jadwal === 'pengawas_ujian' ? 'Pengawas UAS' : 'Jadwal')}
                                             </p>
                                             <p className="mt-0.5 text-xs text-slate-500">
-                                                {g.kelas_label || ''}
+                                                {g.jenis_jadwal === 'pengawas_ujian' ? `Ruang ${g.kelas_label || 'belum ditentukan'}` : g.kelas_label || ''}
                                                 {count > 1 && <span className="ml-1 font-semibold text-primary">· {count} jam berturut</span>}
                                             </p>
                                         </div>
@@ -796,7 +799,9 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                                                 onConfirm={() => handleSlideGroup(g)}
                                                 disabled={slideLoading !== null || !geofence?.inside}
                                                 confirmed={false}
-                                                label={`Slide ${g.mata_pelajaran?.nama || (g.jenis_jadwal === 'pengawas_ujian' ? 'Pengawas UAS' : 'jadwal')}${count > 1 ? ` (${count} jam)` : ''}`}
+                                                label={g.jenis_jadwal === 'pengawas_ujian'
+                                                    ? `Presensi masuk mengawas${count > 1 ? ` (${count} jam)` : ''}`
+                                                    : `Slide ${g.mata_pelajaran?.nama || 'jadwal'}${count > 1 ? ` (${count} jam)` : ''}`}
                                             />
                                             {!geofence?.inside && (
                                                 <p className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-rose-600">
@@ -813,7 +818,7 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                                                         onConfirm={() => handleSlideGroup(g, 'keluar')}
                                                         disabled={slideLoading !== null || !geofence?.inside || piketBlokir}
                                                         confirmed={false}
-                                                        label="Selesai Mengajar"
+                                                        label={g.jenis_jadwal === 'pengawas_ujian' ? 'Selesai Mengawas' : 'Selesai Mengajar'}
                                                     />
                                                     {piketBlokir && (
                                                         <p className="mt-1.5 text-[11px] font-semibold text-sky-700">
@@ -829,23 +834,23 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                                                 </>
                                             ) : (
                                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-semibold text-emerald-700">
-                                                    <CheckCircle className="h-4 w-4" /> Presensi mengajar tercatat
+                                                    <CheckCircle className="h-4 w-4" /> {g.jenis_jadwal === 'pengawas_ujian' ? 'Presensi mengawas tercatat' : 'Presensi mengajar tercatat'}
                                                     {count > 1 && <span className="text-emerald-500">({count} jam)</span>}
                                                     <span className="text-slate-600">· tombol pulang {menitKeJam(batasPulangMenit(g, jamIzinPulangCepat))}</span>
                                                 </div>
                                             )
                                         ) : (
                                             <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700">
-                                                <CheckCircle className="h-4 w-4" /> Presensi mengajar tercatat
+                                                <CheckCircle className="h-4 w-4" /> {g.jenis_jadwal === 'pengawas_ujian' ? 'Presensi mengawas tercatat' : 'Presensi mengajar tercatat'}
                                                 {count > 1 && <span className="text-emerald-500">({count} jam)</span>}
                                             </div>
                                         )
                                     ) : done && closed ? (
                                         <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700">
-                                            <CheckCircle className="h-4 w-4" /> Presensi mengajar lengkap
+                                            <CheckCircle className="h-4 w-4" /> {g.jenis_jadwal === 'pengawas_ujian' ? 'Presensi mengawas lengkap' : 'Presensi mengajar lengkap'}
                                         </div>
                                     ) : (
-                                        <p className="text-xs text-slate-600">Slide masuk tersedia saat jam mengajar.</p>
+                                        <p className="text-xs text-slate-600">{g.jenis_jadwal === 'pengawas_ujian' ? 'Presensi mengawas tersedia saat jadwal dimulai.' : 'Slide masuk tersedia saat jam mengajar.'}</p>
                                     )}
                                 </div>
                             );

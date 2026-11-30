@@ -23,6 +23,7 @@ export default function MobileLayout({ user, header, children }) {
         typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
     );
     const [testMsg, setTestMsg] = useState(null);
+    const [pushBusy, setPushBusy] = useState(false);
 
     // Auto-subscribe: bila izin sudah 'granted' langsung subscribe; bila 'default'
     // minta izin saat buka pertama, lalu subscribe bila diberikan.
@@ -43,15 +44,25 @@ export default function MobileLayout({ user, header, children }) {
     }, []);
 
     const enablePushNotifications = async () => {
-        const ok = await initPush();
-        setPushPermission(
-            ok ? 'granted' : (typeof Notification !== 'undefined' ? Notification.permission : 'unsupported')
-        );
+        if (pushBusy) return;
+        setPushBusy(true);
+        try {
+            const ok = await initPush();
+            setPushPermission(ok ? 'granted' : (typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'));
+        } finally {
+            setPushBusy(false);
+        }
     };
 
     const disablePushNotifications = async () => {
-        await disablePush();
-        setPushPermission(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
+        if (pushBusy) return;
+        setPushBusy(true);
+        try {
+            await disablePush();
+            setPushPermission(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
+        } finally {
+            setPushBusy(false);
+        }
     };
 
     return (
@@ -82,7 +93,7 @@ export default function MobileLayout({ user, header, children }) {
                                 </span>
                             )}
                         </Link>
-                        <Dropdown>
+                        <Dropdown closeOnOutsideClick>
                         <Dropdown.Trigger>
                             <button className="flex min-h-11 min-w-11 items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" aria-label="Buka menu akun">
                                 <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-white/20 bg-white/10 text-sm font-bold text-white">
@@ -94,43 +105,50 @@ export default function MobileLayout({ user, header, children }) {
                                 </div>
                             </button>
                         </Dropdown.Trigger>
-                        <Dropdown.Content align="right" width="48">
-                            <div className="border-b border-slate-100 px-4 py-3">
+                        <Dropdown.Content align="right" width="64" contentClasses="py-1 bg-white">
+                            <div className="border-b border-slate-100 bg-slate-50 px-4 py-3">
                                 <p className="truncate text-sm font-bold text-slate-900">{user?.pegawai?.nama_lengkap || user?.name || 'Pegawai'}</p>
-                                <p className="mt-0.5 truncate text-xs text-slate-600">{unitLabel}</p>
+                                <p className="mt-0.5 truncate text-xs text-slate-600">{unitLabel} · Akun Pegawai</p>
                             </div>
                             <Dropdown.Link href={route('presensi.gaji.index')} className="flex items-center">
-                                <FileText className="mr-2 h-4 w-4" />Slip Gaji
+                                <FileText className="mr-3 h-4 w-4 shrink-0 text-slate-500" /> Slip Gaji
                             </Dropdown.Link>
                             {auth?.permissions?.includes('view_kpi_self') && <Dropdown.Link href={route('presensi.kpi')} className="flex items-center">
-                                <BarChart3 className="mr-2 h-4 w-4" />KPI Saya
+                                <BarChart3 className="mr-3 h-4 w-4 shrink-0 text-slate-500" /> KPI Saya
                             </Dropdown.Link>}
                             {typeof Notification !== 'undefined' && pushPermission !== 'unsupported' && (
                                 <button
                                     type="button"
                                     onClick={pushPermission === 'granted' ? disablePushNotifications : enablePushNotifications}
-                                    className="flex w-full items-center px-4 py-3 text-sm text-slate-700 hover:bg-slate-100"
+                                    disabled={pushBusy}
+                                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
                                 >
-                                    <Bell className="mr-2 h-4 w-4" />
-                                    {pushPermission === 'granted' ? 'Nonaktifkan Notifikasi' : 'Aktifkan Notifikasi'}
+                                    <Bell className="h-4 w-4 shrink-0 text-slate-500" />
+                                    <span>{pushBusy ? 'Memperbarui…' : pushPermission === 'granted' ? 'Matikan notifikasi push' : 'Aktifkan notifikasi push'}</span>
                                 </button>
                             )}
                             {import.meta.env.DEV && (
                                 <button
                                     type="button"
                                     onClick={async () => {
-                                        const r = await sendTestPush();
-                                        setTestMsg(r?.message || (r?.success ? 'Terkirim' : 'Gagal'));
+                                        if (pushBusy) return;
+                                        setPushBusy(true);
+                                        try {
+                                            const r = await sendTestPush();
+                                            setTestMsg(r?.message || (r?.success ? 'Notifikasi tes terkirim.' : 'Notifikasi tes gagal.'));
+                                        } finally {
+                                            setPushBusy(false);
+                                        }
                                     }}
-                                    className="flex w-full items-center px-4 py-3 text-sm text-slate-700 hover:bg-slate-100"
+                                    disabled={pushBusy}
+                                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
                                 >
-                                    <Bell className="mr-2 h-4 w-4" />
-                                    Kirim Tes Notif
+                                    <Bell className="h-4 w-4 shrink-0 text-slate-500" />
+                                    <span>{pushBusy ? 'Mengirim…' : 'Kirim tes notifikasi'}</span>
                                 </button>
                             )}
-                            <Dropdown.Link href={route('presensi.logout')} method="post" as="button" className="text-rose-700 font-bold flex items-center">
-                                <LogOut className="mr-2 h-4 w-4" />
-                                Keluar
+                            <Dropdown.Link href={route('presensi.logout')} method="post" as="button" className="mt-1 flex min-h-11 items-center border-t border-slate-100 font-bold text-rose-700">
+                                <LogOut className="mr-3 h-4 w-4 shrink-0" /> Keluar
                             </Dropdown.Link>
                         </Dropdown.Content>
                         </Dropdown>

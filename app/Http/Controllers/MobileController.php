@@ -95,13 +95,17 @@ class MobileController extends Controller
             ->orderBy('tanggal', 'desc')
             ->get();
 
-        $jadwalsHariIni = $this->rememberJadwal(Jadwal::CACHE_PREFIX.$pegawai->id.'.'.$hariIniIndo, 900, function () use ($pegawai, $hariIniIndo) {
-            return Jadwal::with(['unitSekolah', 'pegawaiMapel.mataPelajaran'])
+        $jadwalsHariIni = $this->rememberJadwal(Jadwal::CACHE_PREFIX.$pegawai->id.'.'.$hariIniIndo.'.pengawas-only-v1', 900, function () use ($pegawai, $hariIniIndo) {
+            $jadwals = Jadwal::with(['unitSekolah', 'pegawaiMapel.mataPelajaran'])
                 ->where('pegawai_id', $pegawai->id)
                 ->where('hari', $hariIniIndo)
                 ->efektifPada(Carbon::today())
                 ->orderBy('jam_mulai', 'asc')
                 ->get();
+
+            return $jadwals->contains(fn ($jadwal) => $jadwal->jenis_jadwal === 'pengawas_ujian')
+                ? $jadwals->where('jenis_jadwal', 'pengawas_ujian')->values()
+                : $jadwals;
         });
 
         $tahanPiket = $this->piketGateFor($pegawai);
@@ -259,7 +263,7 @@ class MobileController extends Controller
         $pegawai = $this->getPegawai();
         $pegawai->load('units');
 
-        $jadwals = $this->rememberJadwal(Jadwal::CACHE_PREFIX.$pegawai->id, 900, function () use ($pegawai) {
+        $jadwals = $this->rememberJadwal(Jadwal::CACHE_PREFIX.$pegawai->id.'.pengawas-only-v1', 900, function () use ($pegawai) {
             // Jadwal mingguan tetap bisa menampilkan pengawas di hari lain dalam
             // periode UAS, jadi filter efektif dihitung per tanggal minggu ini.
             $weekStart = Carbon::now()->startOfWeek(Carbon::MONDAY);
@@ -276,7 +280,11 @@ class MobileController extends Controller
                 );
             }
 
-            return $hasil->groupBy('hari');
+            return $hasil->groupBy('hari')->map(function ($items) {
+                return $items->contains(fn ($jadwal) => $jadwal->jenis_jadwal === 'pengawas_ujian')
+                    ? $items->where('jenis_jadwal', 'pengawas_ujian')->values()
+                    : $items->values();
+            });
         });
 
         // Presensi hari ini untuk status ringkasan
