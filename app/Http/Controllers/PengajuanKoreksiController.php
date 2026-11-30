@@ -85,10 +85,15 @@ class PengajuanKoreksiController extends Controller
                 $query->where('status', $request->status);
             }
 
+            $statusCounts = (clone $query)
+                ->reorder()
+                ->selectRaw('status, COUNT(*) as aggregate')
+                ->groupBy('status')
+                ->pluck('aggregate', 'status');
             $stats = [
-                'total' => (clone $query)->count(),
-                'pending' => (clone $query)->where('status', 'pending')->count(),
-                'selesai' => (clone $query)->whereIn('status', ['disetujui', 'ditolak'])->count(),
+                'total' => (int) $statusCounts->sum(),
+                'pending' => (int) ($statusCounts['pending'] ?? 0),
+                'selesai' => (int) ($statusCounts['disetujui'] ?? 0) + (int) ($statusCounts['ditolak'] ?? 0),
             ];
 
             $pengajuans = $query->orderBy('created_at', 'desc')->paginate(10)->withQueryString();

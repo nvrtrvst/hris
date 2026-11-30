@@ -33,11 +33,8 @@ const todayLocalISO = () => {
 export default function Index({ auth, pengajuans, filters, stats }) {
     const [selectedItem, setSelectedItem] = useState(null);
     const [modalType, setModalType] = useState(null);
-    const [fotoSrc, setFotoSrc] = useState(FOTO_FALLBACK);
-
-    useEffect(() => {
-        setFotoSrc(selectedItem?.bukti_foto_url || FOTO_FALLBACK);
-    }, [selectedItem]);
+    const [bulkIds, setBulkIds] = useState([]);
+    const [bulkBusy, setBulkBusy] = useState(false);
 
     const [search, setSearch] = useState(filters?.search || '');
     const [statusFilter, setStatusFilter] = useState(filters?.status || 'semua');
@@ -95,6 +92,34 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                 onSuccess: () => closeModal()
             });
         }
+    };
+
+    const bulkCandidates = pengajuans.data.filter((item) => item.status === 'pending' && item.can_act);
+    const bulkType = bulkIds.length ? bulkCandidates.find((item) => item.id === bulkIds[0])?.jenis_izin : null;
+    const toggleBulk = (item) => setBulkIds((ids) => ids.includes(item.id)
+        ? ids.filter((id) => id !== item.id)
+        : (!ids.length || bulkCandidates.find((candidate) => candidate.id === ids[0])?.jenis_izin === item.jenis_izin)
+            ? [...ids, item.id]
+            : ids);
+    const approveBulk = () => {
+        if (bulkBusy || !bulkIds.length) return;
+        if (!window.confirm(`Setujui ${bulkIds.length} pengajuan ${bulkType} yang dipilih?`)) return;
+        const ids = [...bulkIds];
+        setBulkBusy(true);
+        const approveNext = (index) => {
+            if (index >= ids.length) {
+                setBulkIds([]);
+                setBulkBusy(false);
+                return;
+            }
+            router.post(route('pengajuan-izin.approve', ids[index]), {}, {
+                preserveScroll: true,
+                onSuccess: () => approveNext(index + 1),
+                onError: () => setBulkBusy(false),
+                onCancel: () => setBulkBusy(false),
+            });
+        };
+        approveNext(0);
     };
 
     const handleFilter = (tab) => {
@@ -485,11 +510,19 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                     </div>
 
                     {/* Desktop: Table */}
+                    {bulkIds.length > 0 && <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/15 bg-primary/5 p-3">
+                        <p className="text-sm text-text-primary">{bulkIds.length} pengajuan <span className="font-semibold uppercase">{bulkType}</span> dipilih</p>
+                        <div className="flex gap-2">
+                            <button type="button" className="btn-secondary min-h-10" onClick={() => setBulkIds([])} disabled={bulkBusy}>Batal pilih</button>
+                            <button type="button" className="btn-primary min-h-10" onClick={approveBulk} disabled={bulkBusy}>{bulkBusy ? 'Memproses…' : `Setujui ${bulkIds.length}`}</button>
+                        </div>
+                    </div>}
                     <div className="hidden md:block card-table">
                         <div className="overflow-x-auto">
                             <table className="table-base">
                                 <thead className="bg-surface/50">
                                     <tr>
+                                        <th scope="col" className="w-12 px-3 py-4"><span className="sr-only">Pilih</span></th>
                                         <th scope="col" className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Tanggal Pengajuan</th>
                                         <th scope="col" className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Pegawai</th>
                                         <th scope="col" className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Jenis</th>
@@ -501,7 +534,7 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                 <tbody className="bg-white divide-y divide-border">
                                     {pengajuans.data.length === 0 ? (
                                         <tr>
-                                            <td colSpan="6" className="empty-state py-12">
+                                            <td colSpan="7" className="empty-state py-12">
                                                 <FileText className="w-12 h-12 text-border mx-auto mb-3" />
                                                 <p className="empty-state-desc">Tidak ada data pengajuan yang ditemukan.</p>
                                                 <p className="mt-1 text-xs text-text-muted">Ubah kata kunci, tanggal, atau status filter.</p>
@@ -509,6 +542,7 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                         </tr>
                                     ) : pengajuans.data.map((item) => (
                                         <tr key={item.id} className="hover:bg-surface/50 transition-colors group">
+                                            <td className="px-3 py-4">{item.status === 'pending' && item.can_act && <input type="checkbox" aria-label={`Pilih ${item.pegawai?.nama_lengkap}`} checked={bulkIds.includes(item.id)} disabled={bulkBusy || (!!bulkType && bulkType !== item.jenis_izin)} onChange={() => toggleBulk(item)} className="h-4 w-4 accent-[#0F3D3E]" />}</td>
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-text-muted">
                                                 {format(new Date(item.created_at), 'd MMM yyyy', { locale: idLocale })}
                                                 <div className="text-xs text-text-muted/60">{format(new Date(item.created_at), 'HH:mm', { locale: idLocale })}</div>
@@ -592,11 +626,11 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                     </div>
             </div>
 
-            <Modal show={selectedItem !== null} onClose={closeModal} maxWidth={modalType === 'detail' ? '2xl' : 'lg'}>
+            <Modal show={selectedItem !== null} onClose={closeModal} maxWidth={modalType === 'detail' ? '2xl' : 'lg'} scrollable={modalType === 'detail'}>
                 {selectedItem && (
-                    <div className="overflow-hidden bg-white rounded-card">
+                    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-white">
                         {/* Modal Header */}
-                        <div className={`page-card-header px-6 py-4 ${
+                        <div className={`page-card-header flex shrink-0 items-center justify-between px-4 py-3 sm:px-6 sm:py-4 ${
                             modalType === 'approve' ? 'bg-success-light border-success-light' :
                             modalType === 'reject' ? 'bg-danger-light border-danger-light' :
                             'bg-surface border-border'
@@ -619,7 +653,77 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                             </button>
                         </div>
 
-                        <div className="p-6">
+                        {modalType === 'detail' ? (
+                            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-5 p-4 sm:p-6">
+                                <section className="rounded-2xl border border-border bg-surface/50 p-4 sm:p-5" aria-label="Ringkasan pengajuan">
+                                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">Pegawai</p>
+                                            <p className="mt-1 break-words text-lg font-bold text-text-primary">{selectedItem.pegawai?.nama_lengkap || 'Nama tidak tersedia'}</p>
+                                            <p className="mt-1 text-sm text-text-secondary">Sisa cuti <span className="font-semibold text-primary">{selectedItem.pegawai?.sisa_cuti ?? 0} hari</span></p>
+                                        </div>
+                                        <span className="badge badge-info w-fit uppercase font-bold">{selectedItem.jenis_izin}</span>
+                                    </div>
+                                    <div className="mt-4 grid gap-3 border-t border-border/70 pt-4 sm:grid-cols-2">
+                                        <div>
+                                            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">Periode izin</p>
+                                            <p className="mt-1 flex items-start gap-2 text-sm font-medium text-text-primary">
+                                                <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
+                                                <span>{format(new Date(selectedItem.tanggal_mulai), 'd MMMM yyyy', { locale: idLocale })}{selectedItem.tanggal_mulai !== selectedItem.tanggal_selesai && ` – ${format(new Date(selectedItem.tanggal_selesai), 'd MMMM yyyy', { locale: idLocale })}`}</span>
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">Tahap persetujuan</p>
+                                            <div className="mt-2 flex flex-wrap items-center gap-1 text-sm">
+                                                {selectedItem.approval_stage === 'cancelled' ? <span className="badge-neutral">Dibatalkan</span> : <>
+                                                    <span className={`rounded px-2 py-0.5 text-xs font-bold ${selectedItem.approval_stage === 'pending_l1' ? 'badge-warning' : selectedItem.approval_stage === 'approved' || selectedItem.approval_stage === 'rejected' ? 'badge-neutral' : 'badge-success'}`}>L1</span>
+                                                    {(selectedItem.approver_l2_id || selectedItem.approval_stage === 'pending_l2') && <><ChevronRight className="h-4 w-4 text-border" aria-hidden="true" /><span className={`rounded px-2 py-0.5 text-xs font-bold ${selectedItem.approval_stage === 'pending_l2' ? 'badge-warning' : selectedItem.approval_stage === 'approved' ? 'badge-success' : 'badge-neutral'}`}>L2</span></>}
+                                                    {selectedItem.approval_stage === 'approved' && <><ChevronRight className="h-4 w-4 text-border" aria-hidden="true" /><span className="badge-success">Selesai</span></>}
+                                                </>}
+                                            </div>
+                                            {selectedItem.cancelled_at && <p className="mt-2 text-xs text-text-secondary">Dibatalkan {format(new Date(selectedItem.cancelled_at), 'd MMM yyyy, HH:mm', { locale: idLocale })}</p>}
+                                            {selectedItem.approved_at_l1 && <p className="mt-2 text-xs text-text-muted">Disetujui oleh {selectedItem.approver_l1?.name || 'Atasan'}{selectedItem.approved_at_l2 && `, ${selectedItem.approver_l2?.name || 'Atasan'}`}</p>}
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <div className="grid gap-4 lg:grid-cols-2">
+                                    <section className="min-w-0" aria-label="Alasan pengajuan">
+                                        <h3 className="mb-2 text-sm font-semibold text-text-primary">Alasan / keterangan</h3>
+                                        <p className="whitespace-pre-wrap break-words rounded-xl border border-border bg-white p-4 text-sm leading-relaxed text-text-secondary">{selectedItem.alasan || 'Tidak ada keterangan.'}</p>
+                                    </section>
+                                    {selectedItem.status === 'ditolak' && selectedItem.alasan_penolakan && <section className="min-w-0" aria-label="Alasan penolakan">
+                                        <h3 className="mb-2 text-sm font-semibold text-danger">Alasan penolakan</h3>
+                                        <p className="whitespace-pre-wrap break-words rounded-xl border border-danger/20 bg-danger-light p-4 text-sm leading-relaxed text-danger">{selectedItem.alasan_penolakan}</p>
+                                    </section>}
+                                    {selectedItem.catatan_approval && <section className="min-w-0" aria-label="Catatan persetujuan">
+                                        <h3 className="mb-2 text-sm font-semibold text-text-primary">Catatan persetujuan</h3>
+                                        <p className="whitespace-pre-wrap break-words rounded-xl border border-border bg-white p-4 text-sm leading-relaxed text-text-secondary">{selectedItem.catatan_approval}</p>
+                                    </section>}
+                                </div>
+
+                                {selectedItem.bukti_foto_url && <section aria-label="Bukti lampiran">
+                                    <h3 className="mb-2 text-sm font-semibold text-text-primary">Bukti lampiran</h3>
+                                    <div className="overflow-hidden rounded-xl border border-border bg-surface p-2">
+                                        <img key={selectedItem.bukti_foto_url} src={selectedItem.bukti_foto_url} alt="Bukti lampiran pengajuan" onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = FOTO_FALLBACK; }} className="mx-auto max-h-80 w-full object-contain" loading="lazy" />
+                                    </div>
+                                </section>}
+
+                                <ThreadChat
+                                    pengajuanId={selectedItem.id}
+                                    isLocked={['approved', 'rejected', 'cancelled'].includes(selectedItem.approval_stage)}
+                                    currentUserId={auth.user.id}
+                                    commentsRoute="pengajuan-izin.comments"
+                                    replyRoute="pengajuan-izin.reply"
+                                />
+
+                                <div className="shrink-0 -mx-4 border-t border-border bg-white px-4 pt-3 sm:-mx-6 sm:px-6">
+                                    <div className="flex justify-end pb-1">
+                                        <button type="button" onClick={closeModal} className="btn-secondary min-h-11">Tutup</button>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
                             <div className="bg-surface/50 rounded-card border border-border p-5 mb-6">
                                 <div className="flex flex-col md:flex-row gap-6">
                                     <div className="flex-1 space-y-4">
@@ -720,18 +824,11 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                     <div className="mt-5 pt-5 border-t border-border">
                                         <span className="section-title block mb-3">Bukti Lampiran</span>
                                         <div className="bg-gray-50/80 rounded-card overflow-hidden border border-border-light">
-                                            <img src={fotoSrc} alt="Bukti Lampiran" onError={() => setFotoSrc(FOTO_FALLBACK)} className="w-full h-auto max-h-80 object-contain" />
+                                            <img src={selectedItem.bukti_foto_url} alt="Bukti Lampiran" className="w-full h-auto max-h-80 object-contain" />
                                         </div>
                                     </div>
                                 )}
 
-                                <ThreadChat
-                                    pengajuanId={selectedItem.id}
-                                    isLocked={['approved', 'rejected', 'cancelled'].includes(selectedItem.approval_stage)}
-                                    currentUserId={auth.user.id}
-                                    commentsRoute="pengajuan-izin.comments"
-                                    replyRoute="pengajuan-izin.reply"
-                                />
                             </div>
 
                             <form onSubmit={submitAction}>
@@ -843,7 +940,7 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                     </div>
                                 )}
 
-                                <div className="flex justify-end gap-3 pt-4 border-t border-border">
+                                <div className="sticky bottom-0 -mx-4 flex justify-end gap-3 border-t border-border bg-white/95 px-4 pt-4 pb-1 backdrop-blur sm:-mx-6 sm:px-6">
                                     <button
                                         type="button"
                                         onClick={closeModal}
@@ -875,7 +972,7 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                     )}
                                 </div>
                             </form>
-                        </div>
+                        </div>}
                     </div>
                 )}
             </Modal>

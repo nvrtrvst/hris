@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
     Dialog,
     DialogPanel,
@@ -12,6 +13,7 @@ export default function Modal({
     children,
     show = false,
     maxWidth = '2xl',
+    scrollable = false,
     sheet,
     closeable = true,
     onClose = () => {},
@@ -34,6 +36,13 @@ export default function Modal({
         '3xl': 'sm:max-w-3xl',
         '4xl': 'sm:max-w-4xl',
     }[maxWidth];
+    const panelHeightClass = scrollable
+        ? sheetOnMobile
+            ? 'h-[92dvh] sm:h-[calc(100dvh-3rem)]'
+            : 'h-[calc(100dvh-3rem)]'
+        : sheetOnMobile
+            ? 'max-h-[92dvh] sm:max-h-[calc(100dvh-3rem)]'
+            : 'max-h-[calc(100dvh-3rem)]';
 
     useEffect(() => {
         if (!show) return undefined;
@@ -45,13 +54,15 @@ export default function Modal({
         };
     }, [show]);
 
-    return (
+    if (typeof document === 'undefined') return null;
+
+    return createPortal((
         <Transition show={show} leave="duration-200">
             <Dialog
                 as="div"
                 id="modal"
-                className={`fixed inset-0 z-50 flex transform justify-center overflow-y-auto transition-all ${
-                    sheetOnMobile ? 'items-end px-0 py-0 sm:items-start sm:px-0 sm:py-[10vh]' : 'items-start px-4 py-[10vh] sm:px-0'
+                className={`fixed inset-0 z-[100] flex transform justify-center overflow-hidden overscroll-contain p-0 transition-all sm:items-center sm:px-4 sm:py-6 ${
+                    sheetOnMobile ? 'items-end' : 'items-center px-4 py-6'
                 }`}
                 onClose={close}
             >
@@ -63,7 +74,7 @@ export default function Modal({
                     leaveFrom="opacity-100"
                     leaveTo="opacity-0"
                 >
-                    <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
+                    <div className="absolute inset-0 bg-slate-950/55" />
                 </TransitionChild>
 
                 <TransitionChild
@@ -75,16 +86,16 @@ export default function Modal({
                     leaveTo="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
                 >
                     <DialogPanel
-                        className={`transform bg-white shadow-elevated transition-all sm:mx-auto sm:w-full ${
+                        className={`relative flex w-full transform flex-col overflow-hidden bg-white shadow-elevated transition-all ${
                             sheetOnMobile
-                                ? 'mb-0 max-h-[90dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl pb-[env(safe-area-inset-bottom)] sm:mb-6 sm:max-h-[85vh] sm:rounded-xl sm:pb-0'
-                                : 'mb-6 max-h-[85vh] overflow-y-auto rounded-xl'
-                        } ${maxWidthClass}`}
+                                ? `rounded-t-2xl pb-[env(safe-area-inset-bottom)] sm:rounded-2xl sm:pb-0 ${panelHeightClass}`
+                                : `rounded-2xl ${panelHeightClass}`
+                        } ${sheetOnMobile ? 'sm:mb-0' : ''} ${maxWidthClass}`}
                     >
                         {children}
                     </DialogPanel>
                 </TransitionChild>
             </Dialog>
         </Transition>
-    );
+    ), document.body);
 }

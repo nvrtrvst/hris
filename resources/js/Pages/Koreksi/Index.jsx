@@ -370,9 +370,9 @@ export default function Index({ auth, pengajuans, filters, stats, tab, can_view_
                     )}
             </div>
 
-            <Modal show={selectedItem !== null} onClose={closeModal} maxWidth={modalType === 'detail' ? '2xl' : 'lg'}>
+            <Modal show={selectedItem !== null} onClose={closeModal} maxWidth={modalType === 'detail' ? '2xl' : 'lg'} scrollable>
                 {selectedItem && (
-                    <div className="p-6">
+                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
                         <div className={`rounded-card p-4 mb-5 border ${
                             modalType === 'approve' ? 'bg-success-light border-success/30' :
                             modalType === 'reject' ? 'bg-danger-light border-danger/30' :
