@@ -82,14 +82,20 @@ class PengajuanIzinController extends Controller
         // (isi / null karena ConvertEmptyStringsToNull) = hormati — kosong = lihat semua.
         $rangeFilterRequested = array_key_exists('tanggal_dari', $request->query())
             || array_key_exists('tanggal_sampai', $request->query());
+        $legacyTanggalExplicit = array_key_exists('tanggal', $request->query());
         $legacyTanggal = $request->query('tanggal');
         $defaultTanggal = now()->toDateString();
-        $tanggalDari = $rangeFilterRequested
-            ? $request->query('tanggal_dari')
-            : ($legacyTanggal ?? $defaultTanggal);
-        $tanggalSampai = $rangeFilterRequested
-            ? $request->query('tanggal_sampai')
-            : ($legacyTanggal ?? $defaultTanggal);
+        if ($rangeFilterRequested) {
+            $tanggalDari = $request->query('tanggal_dari');
+            $tanggalSampai = $request->query('tanggal_sampai');
+        } elseif ($legacyTanggalExplicit) {
+            // Query lama tetap berlaku; tanggal kosong berarti tanpa batas tanggal.
+            $tanggalDari = (string) ($legacyTanggal ?? '');
+            $tanggalSampai = (string) ($legacyTanggal ?? '');
+        } else {
+            $tanggalDari = $defaultTanggal;
+            $tanggalSampai = $defaultTanggal;
+        }
 
         $request->validate([
             'tanggal_dari' => ['nullable', 'date_format:Y-m-d'],
@@ -148,6 +154,7 @@ class PengajuanIzinController extends Controller
 
         // `tanggal` eksplisit → string ('' utk kosong, isi utk filter); URL bersih → null (FE default hari ini).
         $filters = $request->only(['search', 'status', 'tab', 'jenis_filter']);
+        $filters['tanggal'] = $legacyTanggalExplicit ? (string) ($legacyTanggal ?? '') : null;
         $filters['tanggal_dari'] = (string) ($tanggalDari ?? '');
         $filters['tanggal_sampai'] = (string) ($tanggalSampai ?? '');
 
