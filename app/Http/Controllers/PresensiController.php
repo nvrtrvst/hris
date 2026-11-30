@@ -305,8 +305,10 @@ class PresensiController extends Controller
         }
 
         $piketHari = [];
+        $pengawasUasHari = [];
         if ($request->input('display_mode') !== 'detail') {
             $piketHari = $this->piketHariMap($presensis, $startDate, $endDate);
+            $pengawasUasHari = $this->pengawasUasHariMap($presensis, $startDate, $endDate);
         }
 
         return inertia('Presensi/Index', [
@@ -315,6 +317,7 @@ class PresensiController extends Controller
             'filters' => $request->only(['start_date', 'end_date', 'unit_id', 'lembur_filter', 'lokasi_filter', 'suspicious_filter', 'status_filter', 'jadwal_filter', 'jenis_filter', 'search', 'view_mode', 'per_page']),
             'units' => $units,
             'piket_hari' => $piketHari,
+            'pengawas_uas_hari' => $pengawasUasHari,
             'userRole' => $user->roles->first()?->name ?? 'pegawai',
             'stats' => $stats,
             'is_personal' => $isPersonal,
@@ -374,6 +377,63 @@ class PresensiController extends Controller
 
             foreach ($jadwals->get($hari, collect()) as $jadwal) {
                 if ((string) $jadwal->tahun_ajaran !== $tahunAjaran || (int) $jadwal->semester !== $semester) {
+                    continue;
+                }
+
+                $map[$jadwal->pegawai_id.'|'.$tanggal] = true;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Tandai pegawai/tanggal yang punya jadwal pengawas aktif pada pekan UAS.
+     * Jadwal dicari untuk baris di halaman aktif agar label Ringkas tetap ringan.
+     *
+     * @return array<string, bool>
+     */
+    private function pengawasUasHariMap($presensis, ?string $startDate, ?string $endDate): array
+    {
+        if (! $startDate || ! $endDate) {
+            return [];
+        }
+
+        $rows = $presensis instanceof LengthAwarePaginator ? $presensis->getCollection() : $presensis;
+        $pegawaiIds = $rows->pluck('pegawai_id')->filter()->unique()->values();
+
+        if ($pegawaiIds->isEmpty()) {
+            return [];
+        }
+
+        $tanggalMulai = Carbon::parse($startDate)->startOfDay();
+        $tanggalAkhir = Carbon::parse($endDate)->startOfDay();
+
+        if ($tanggalMulai->diffInDays($tanggalAkhir) > 31) {
+            return [];
+        }
+
+        $hariByDate = [];
+        for ($cursor = $tanggalMulai->copy(); $cursor->lte($tanggalAkhir); $cursor->addDay()) {
+            $hariByDate[$cursor->toDateString()] = $cursor->locale('id')->translatedFormat('l');
+        }
+
+        $jadwals = Jadwal::query()
+            ->where('jenis_jadwal', 'pengawas_ujian')
+            ->whereIn('pegawai_id', $pegawaiIds)
+            ->whereIn('hari', array_values(array_unique($hariByDate)))
+            ->whereHas('pekanUjian', fn (Builder $query) => $query
+                ->whereDate('tanggal_mulai', '<=', $tanggalAkhir->toDateString())
+                ->whereDate('tanggal_selesai', '>=', $tanggalMulai->toDateString()))
+            ->with('pekanUjian:id,tanggal_mulai,tanggal_selesai')
+            ->get(['pegawai_id', 'hari', 'pekan_ujian_id'])
+            ->groupBy('hari');
+
+        $map = [];
+        foreach ($hariByDate as $tanggal => $hari) {
+            foreach ($jadwals->get($hari, collect()) as $jadwal) {
+                $pekan = $jadwal->pekanUjian;
+                if (! $pekan || $tanggal < $pekan->tanggal_mulai->toDateString() || $tanggal > $pekan->tanggal_selesai->toDateString()) {
                     continue;
                 }
 

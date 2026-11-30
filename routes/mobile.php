@@ -74,6 +74,7 @@ Route::middleware('auth:web_mobile')->group(function () {
         ->name('presensi.kpi.respond');
 
     // Notifikasi Mobile (F2)
+    Route::get('/notifikasi/preview', [NotificationController::class, 'preview'])->middleware('throttle:60,1')->name('presensi.notifikasi.preview');
     Route::get('/notifikasi', [NotificationController::class, 'indexMobile'])->name('presensi.notifikasi.index');
     Route::post('/notifikasi/{id}/read', [NotificationController::class, 'markRead'])->middleware('throttle:60,1')->name('presensi.notifikasi.read');
     Route::post('/notifikasi/read-all', [NotificationController::class, 'markAllRead'])->middleware('throttle:60,1')->name('presensi.notifikasi.read-all');
