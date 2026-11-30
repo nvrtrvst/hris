@@ -366,8 +366,7 @@ class DashboardController extends Controller
         bool $canViewJadwal,
         bool $canViewPegawai,
         bool $canSeeIzinQueue,
-    ): array
-    {
+    ): array {
         return [
             'total_pegawai' => $canViewPegawai ? $cached['totalPegawai'] : null,
             'total_unit' => $canViewPegawai ? $cached['totalUnit'] : null,
@@ -425,8 +424,7 @@ class DashboardController extends Controller
         bool $canViewPayroll = false,
         bool $isPayrollOperator = false,
         bool $canSeeIzinQueue = false,
-    ): array
-    {
+    ): array {
         $bawahanKey = $bawahanIds !== null ? md5(implode(',', $bawahanIds)) : 'none';
         $cacheKey = 'dashboard:admin:'.$user->id.':'.($unitId ?? 'all').':'.$bawahanKey;
 

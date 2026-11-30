@@ -221,17 +221,21 @@ export default function Pengawasan({ auth, units = [], defaults = {} }) {
 
                     {!loading && preview && summary && (
                         <>
-                            {preview.exam_rows?.length > 0 && <Card className="overflow-hidden">
+                            <Card className="overflow-hidden">
                                 <div className="border-b border-border px-4 py-3">
                                     <h3 className="text-base font-semibold text-text-primary">Pengawasan UAS</h3>
-                                    <p className="mt-1 text-sm text-text-secondary">{preview.exam_summary.hadir} dari {preview.exam_summary.sesi} sesi sudah tercatat hadir; {preview.exam_summary.belum_presensi} sesi terlewat.</p>
+                                    <p className="mt-1 text-sm text-text-secondary">Laporan pengawas ujian, terpisah dari presensi jam mengajar.</p>
                                 </div>
+                                {preview.exam_rows?.length ? <>
+                                <p className="px-4 pt-3 text-sm text-text-secondary">{preview.exam_summary.hadir} dari {preview.exam_summary.sesi} sesi tercatat hadir; {preview.exam_summary.belum_presensi} sesi belum presensi.</p>
                                 <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border px-4 py-3 text-sm text-text-secondary">
                                     <span>Hadir <strong className="text-text-primary">{preview.exam_summary.hadir}</strong></span>
                                     <span>Terlambat <strong className="text-text-primary">{preview.exam_summary.terlambat}</strong></span>
                                     <span>Belum presensi <strong className="text-text-primary">{preview.exam_summary.belum_presensi}</strong></span>
                                     <span>Akan datang <strong className="text-text-primary">{preview.exam_summary.akan_datang}</strong></span>
                                 </div>
+                                </> : <div className="px-4 py-5 text-sm text-text-secondary">Belum ada jadwal pengawasan UAS pada rentang tanggal dan filter ini. Periksa tanggal, unit, dan jenis pegawai.</div>}
+                                {preview.exam_rows?.length > 0 && <>
                                 <div className="overflow-x-auto">
                                     <table className="min-w-full divide-y divide-border text-sm">
                                         <thead className="bg-surface text-left text-xs font-medium text-text-secondary">
@@ -249,7 +253,8 @@ export default function Pengawasan({ auth, units = [], defaults = {} }) {
                                         </tbody>
                                     </table>
                                 </div>
-                            </Card>}
+                                </>}
+                            </Card>
                             <PemenuhanPanel data={preview} onSaved={() => loadPreview(appliedParams || params)} />
                             <Card className="overflow-hidden">
                                 <div className="border-b border-border bg-surface px-4 py-3">
