@@ -67,6 +67,46 @@ class LaporanPengawasanService
             ->groupBy(fn ($row) => $row->pegawai_id.'|'.Carbon::parse($row->tanggal)->toDateString());
         $actualBySlot = $this->actualBySlot($slotPresence);
         $coverageBySlot = $this->coverageBySlot($slotPresence);
+        $examRows = [];
+        $examDay = $from->copy()->startOfDay();
+        $today = Carbon::now('Asia/Jakarta');
+        while ($examDay->lte($to)) {
+            $date = $examDay->toDateString();
+            $dayName = $examDay->locale('id')->translatedFormat('l');
+            foreach ($schedules->where('jenis_jadwal', 'pengawas_ujian')->where('hari', $dayName) as $slot) {
+                $exam = $slot->pekanUjian;
+                if (! $exam || (int) $exam->unit_sekolah_id !== (int) $slot->unit_sekolah_id
+                    || $date < Carbon::parse($exam->tanggal_mulai)->toDateString()
+                    || $date > Carbon::parse($exam->tanggal_selesai)->toDateString()) {
+                    continue;
+                }
+                $presence = $actualBySlot[$date.'|'.$slot->id] ?? null;
+                $endAt = Carbon::parse($date.' '.$slot->jam_selesai, 'Asia/Jakarta');
+                $status = $presence?->status ?? ($endAt->lte($today) ? 'belum_presensi' : 'akan_datang');
+                $examRows[] = [
+                    'tanggal' => $date,
+                    'kegiatan' => $exam->nama,
+                    'ruang' => $slot->kelas_label,
+                    'unit' => $slot->unitSekolah?->nama,
+                    'pegawai' => $slot->pegawai?->nama_lengkap,
+                    'jam_mulai' => substr((string) $slot->jam_mulai, 0, 5),
+                    'jam_selesai' => substr((string) $slot->jam_selesai, 0, 5),
+                    'status' => $status,
+                    'jam_masuk' => $presence?->jam_masuk ? substr((string) $presence->jam_masuk, 0, 5) : null,
+                    'jam_keluar' => $presence?->jam_keluar ? substr((string) $presence->jam_keluar, 0, 5) : null,
+                    'presensi_id' => $presence?->id,
+                ];
+            }
+            $examDay->addDay();
+        }
+        usort($examRows, fn (array $a, array $b) => [$a['tanggal'], $a['jam_mulai'], $a['ruang']] <=> [$b['tanggal'], $b['jam_mulai'], $b['ruang']]);
+        $examSummary = [
+            'sesi' => count($examRows),
+            'hadir' => count(array_filter($examRows, fn ($row) => in_array($row['status'], ['hadir', 'telat'], true))),
+            'terlambat' => count(array_filter($examRows, fn ($row) => $row['status'] === 'telat')),
+            'belum_presensi' => count(array_filter($examRows, fn ($row) => $row['status'] === 'belum_presensi')),
+            'akan_datang' => count(array_filter($examRows, fn ($row) => $row['status'] === 'akan_datang')),
+        ];
         $piket = $this->piketEntries($unitIds, $from, $to);
 
         $alpaRows = [];
@@ -346,6 +386,8 @@ class LaporanPengawasanService
                 'singkatan' => $units->first()->singkatan,
             ] : null,
             'summary' => $summary,
+            'exam_summary' => $examSummary,
+            'exam_rows' => $examRows,
             'matrix' => $matrix,
             'units' => $unitSummary,
             'class_issues' => $classIssues,
@@ -533,7 +575,7 @@ class LaporanPengawasanService
             ->whereIn('jenis_jadwal', ['mengajar', 'pengawas_ujian'])
             ->where('tahun_ajaran', $tahunAjaran)
             ->where('semester', $semester)
-            ->with(['pegawai:id,nama_lengkap', 'pegawaiMapel.mataPelajaran:id,nama', 'unitSekolah:id,durasi_jp', 'pekanUjian'])
+            ->with(['pegawai:id,nama_lengkap', 'pegawaiMapel.mataPelajaran:id,nama', 'unitSekolah:id,nama,durasi_jp', 'pekanUjian'])
             ->get(['id', 'jenis_jadwal', 'pekan_ujian_id', 'pegawai_id', 'unit_sekolah_id', 'kelas_label', 'pegawai_mapel_id', 'hari', 'jam_mulai', 'jam_selesai']);
     }
 

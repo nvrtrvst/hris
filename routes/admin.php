@@ -92,6 +92,9 @@ Route::middleware('auth:web_admin')->group(function () {
     Route::post('absen-siswa/{sesi}/koreksi', [PresensiController::class, 'koreksiAbsenSiswa'])
         ->middleware(['can:view_presensi', 'throttle:30,1'])
         ->name('absen-siswa.koreksi');
+    Route::get('absen-siswa/{sesi}/detail', [PresensiController::class, 'detailAbsenSiswa'])
+        ->middleware('can:view_presensi')
+        ->name('absen-siswa.detail');
     Route::get('absen-siswa', [PresensiController::class, 'absenSiswaRekap'])
         ->middleware('can:view_presensi')
         ->name('absen-siswa.index');
@@ -107,6 +110,7 @@ Route::middleware('auth:web_admin')->group(function () {
 
     // Notifikasi
     Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('notifications/preview', [NotificationController::class, 'preview'])->middleware('throttle:60,1')->name('notifications.preview');
     Route::post('notifications/read-all', [NotificationController::class, 'markAllRead'])->middleware('throttle:60,1')->name('notifications.read-all');
     Route::post('notifications/{id}/read', [NotificationController::class, 'markRead'])->middleware('throttle:60,1')->name('notifications.read');
     Route::post('notifications/{id}/archive', [NotificationController::class, 'archive'])->middleware('throttle:60,1')->name('notifications.archive');

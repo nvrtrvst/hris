@@ -193,8 +193,8 @@ class DashboardController extends Controller
         //
         // Data dipisah jadi dua kelompok:
         //  - Cached (5 menit): jumlah pegawai/unit, estimasi payroll, kontrak berakhir,
-        //    pengajuan pending — jarang berubah, mahal dihitung.
-        //  - Live (per request): kehadiran hari ini, jadwal, presensi, trend — harus segar
+        //    pengajuan pending - jarang berubah, mahal dihitung.
+        //  - Live (per request): kehadiran hari ini, jadwal, presensi, trend - harus segar
         //    karena dashboard admin di-polling tiap 60 detik dari browser.
         $today = Carbon::today('Asia/Jakarta');
 
@@ -214,20 +214,42 @@ class DashboardController extends Controller
                 : [];
         }
 
-        $cached = $this->adminCachedStats($user, $unitId, $bawahanIds);
-        $live = $this->adminLiveData($user, $today, $unitId, $bawahanIds);
-        $bebanJp = $this->bebanMengajarMingguan($unitId);
+        $dashboardUnitId = $unitId;
+        if ($dashboardUnitId === null && ! $user->can('view_all_units') && $bawahanIds === null) {
+            $pegawaiUnits = $user->pegawai?->units;
+            $dashboardUnitId = $user->unit_sekolah_id
+                ?? $pegawaiUnits?->first(fn ($unit) => (bool) $unit->pivot?->is_primary)?->id
+                ?? $pegawaiUnits?->first()?->id;
+        }
+        $isPayrollOperator = $user->isPayrollOperator();
+        $isApprover = $user->isApprover();
+        $canViewPayroll = $user->can('view_payroll') || $isPayrollOperator;
+        $canViewDashboardPegawai = $user->can('view_pegawai');
+        $canSeeIzinQueue = $user->can('view_izin') || $isApprover;
+        $canViewDashboardPresensi = $user->can('view_presensi');
+        $canViewDashboardJadwal = $user->can('view_jadwal');
+        $canViewDashboardPiket = $user->can('view_piket') || $canViewDashboardPresensi;
+
+        $cached = $this->adminCachedStats($user, $dashboardUnitId, $bawahanIds, $canViewPayroll, $isPayrollOperator, $canSeeIzinQueue);
+        $live = $this->adminLiveData($user, $today, $dashboardUnitId, $bawahanIds);
+        $bebanJp = $canViewDashboardJadwal
+            ? $this->bebanMengajarMingguan($dashboardUnitId, $bawahanIds)
+            : ['total_mengajar' => 0, 'over_target' => 0, 'target' => JpCalculator::TARGET_JP_MINGGU];
         $queueUnitIds = $user->can('view_all_units')
             ? ($unitId ? [$unitId] : null)
-            : ($user->unit_sekolah_id ? [$user->unit_sekolah_id] : ($user->pegawai?->units->pluck('id')->all() ?? []));
+            : ($bawahanIds !== null
+                ? Pegawai::whereIn('id', $bawahanIds)->with('units:id')->get()->pluck('units')->flatten()->pluck('id')->unique()->values()->all()
+                : ($dashboardUnitId ? [$dashboardUnitId] : []));
         $queue = [
-            'izin' => $cached['pengajuanPending'],
-            'koreksi' => PengajuanKoreksi::where('status', 'pending')
-                ->when($queueUnitIds !== null, fn ($q) => $q->whereHas('pegawai.units', fn ($unit) => $unit->whereIn('unit_sekolah.id', $queueUnitIds)))->count(),
-            'lembur' => Presensi::where('is_lembur', true)->where('lembur_status', 'pending')
-                ->when($queueUnitIds !== null, fn ($q) => $q->whereIn('unit_sekolah_id', $queueUnitIds))->count(),
-            'tindak_lanjut' => LaporanTindakLanjut::where('status', '!=', 'selesai')
-                ->when($queueUnitIds !== null, fn ($q) => $q->whereIn('unit_sekolah_id', $queueUnitIds))->count(),
+            'izin' => $canSeeIzinQueue ? $cached['pengajuanPending'] : 0,
+            'koreksi' => $canSeeIzinQueue ? PengajuanKoreksi::where('status', 'pending')
+                ->when($bawahanIds !== null, fn ($q) => $q->whereIn('pegawai_id', $bawahanIds))
+                ->when($bawahanIds === null && $queueUnitIds !== null, fn ($q) => $q->whereHas('pegawai.units', fn ($unit) => $unit->whereIn('unit_sekolah.id', $queueUnitIds)))->count() : 0,
+            'lembur' => $user->can('view_presensi') ? Presensi::where('is_lembur', true)->where('lembur_status', 'pending')
+                ->when($bawahanIds !== null, fn ($q) => $q->whereIn('pegawai_id', $bawahanIds))
+                ->when($bawahanIds === null && $queueUnitIds !== null, fn ($q) => $q->whereIn('unit_sekolah_id', $queueUnitIds))->count() : 0,
+            'tindak_lanjut' => $user->can('view_presensi') ? LaporanTindakLanjut::where('status', '!=', 'selesai')
+                ->when($queueUnitIds !== null, fn ($q) => $q->whereIn('unit_sekolah_id', $queueUnitIds))->count() : 0,
         ];
 
         $kepsekSnapshot = null;
@@ -255,14 +277,14 @@ class DashboardController extends Controller
             }
 
             return inertia('Dashboard', [
-                'stats' => $this->dashboardStats($cached, $live, $bebanJp),
-                'trends' => $live['attendanceTrend'],
-                'jadwalHariIni' => $live['jadwalHariIni'],
-                'presensiHariIni' => $live['presensiHariIni'],
-                'kelasKosongMengajar' => $live['kelasKosongMengajar'],
-                'kelasKosongSummary' => $live['kelasKosongSummary'],
-                'kelasKosongPiket' => $live['kelasKosongPiket'],
-                'piketHariIni' => $live['piketHariIni'],
+                'stats' => $this->dashboardStats($cached, $live, $bebanJp, $canViewPayroll, $canViewDashboardPresensi, $canViewDashboardJadwal, $canViewDashboardPegawai, $canSeeIzinQueue),
+                'trends' => $canViewDashboardPresensi ? $live['attendanceTrend'] : [],
+                'jadwalHariIni' => $canViewDashboardJadwal ? $live['jadwalHariIni'] : [],
+                'presensiHariIni' => $canViewDashboardPresensi ? $live['presensiHariIni'] : [],
+                'kelasKosongMengajar' => $canViewDashboardPresensi ? $live['kelasKosongMengajar'] : [],
+                'kelasKosongSummary' => $canViewDashboardPresensi ? $live['kelasKosongSummary'] : [],
+                'kelasKosongPiket' => $canViewDashboardPiket ? $live['kelasKosongPiket'] : [],
+                'piketHariIni' => $canViewDashboardPiket ? $live['piketHariIni'] : [],
             ]);
         }
 
@@ -270,12 +292,15 @@ class DashboardController extends Controller
         $units = $user->can('view_all_units') ? UnitSekolah::orderBy('nama')->get(['id', 'nama', 'singkatan']) : collect();
         $selectedUnit = $unitId ? UnitSekolah::find($unitId) : null;
 
-        // Pengumuman terbaru (5) — admin unit hanya melihat umum + unitnya.
+        // Pengumuman terbaru (5) - admin unit hanya melihat umum + unitnya.
         $announcementQuery = Announcement::with('unitSekolah:id,nama')
             ->orderByDesc('is_pinned')
             ->orderByDesc('published_at');
-        if ($user && $user->unit_sekolah_id && ! $user->can('view_all_units')) {
-            $announcementQuery->where(fn ($q) => $q->whereNull('unit_sekolah_id')->orWhere('unit_sekolah_id', $user->unit_sekolah_id));
+        if (! $user->can('view_all_units')) {
+            $visibleUnitIds = $bawahanIds !== null
+                ? $queueUnitIds
+                : array_values(array_filter([$dashboardUnitId]));
+            $announcementQuery->where(fn ($q) => $q->whereNull('unit_sekolah_id')->orWhereIn('unit_sekolah_id', $visibleUnitIds));
         }
         $pengumuman = $announcementQuery->limit(5)->get(['id', 'title', 'unit_sekolah_id', 'is_pinned', 'published_at'])
             ->map(fn ($a) => [
@@ -291,8 +316,8 @@ class DashboardController extends Controller
                 'roleType' => $roleType,
                 'kepsekDaily' => $kepsekSnapshot,
                 'pengumuman' => $pengumuman,
-                'stats' => $this->dashboardStats($cached, $live, $bebanJp),
-                'kontrakBerakhir' => $cached['kontrakBerakhir'],
+                'stats' => $this->dashboardStats($cached, $live, $bebanJp, $canViewPayroll, $canViewDashboardPresensi, $canViewDashboardJadwal, $canViewDashboardPegawai, $canSeeIzinQueue),
+                'kontrakBerakhir' => $canViewDashboardPegawai ? $cached['kontrakBerakhir'] : [],
             ]);
         }
 
@@ -302,15 +327,15 @@ class DashboardController extends Controller
             'workQueue' => $queue,
             'selectedUnitId' => $unitId,
             'selectedUnitNama' => $selectedUnit?->nama,
-            'stats' => $this->dashboardStats($cached, $live, $bebanJp),
-            'trends' => $live['attendanceTrend'],
-            'kontrakBerakhir' => $cached['kontrakBerakhir'],
-            'jadwalHariIni' => $live['jadwalHariIni'],
-            'presensiHariIni' => $live['presensiHariIni'],
-            'kelasKosongMengajar' => $live['kelasKosongMengajar'],
-            'kelasKosongSummary' => $live['kelasKosongSummary'],
-            'kelasKosongPiket' => $live['kelasKosongPiket'],
-            'piketHariIni' => $live['piketHariIni'],
+            'stats' => $this->dashboardStats($cached, $live, $bebanJp, $canViewPayroll, $canViewDashboardPresensi, $canViewDashboardJadwal, $canViewDashboardPegawai, $canSeeIzinQueue),
+            'trends' => $canViewDashboardPresensi ? $live['attendanceTrend'] : [],
+            'kontrakBerakhir' => $canViewDashboardPegawai ? $cached['kontrakBerakhir'] : [],
+            'jadwalHariIni' => $canViewDashboardJadwal ? $live['jadwalHariIni'] : [],
+            'presensiHariIni' => $canViewDashboardPresensi ? $live['presensiHariIni'] : [],
+            'kelasKosongMengajar' => $canViewDashboardPresensi ? $live['kelasKosongMengajar'] : [],
+            'kelasKosongSummary' => $canViewDashboardPresensi ? $live['kelasKosongSummary'] : [],
+            'kelasKosongPiket' => $canViewDashboardPiket ? $live['kelasKosongPiket'] : [],
+            'piketHariIni' => $canViewDashboardPiket ? $live['piketHariIni'] : [],
             'pengumuman' => $pengumuman,
         ]);
     }
@@ -332,40 +357,50 @@ class DashboardController extends Controller
         return $props !== [] && array_diff($props, $allowed) === [];
     }
 
-    private function dashboardStats(array $cached, array $live, array $bebanJp): array
-    {
+    private function dashboardStats(
+        array $cached,
+        array $live,
+        array $bebanJp,
+        bool $canViewPayroll,
+        bool $canViewPresensi,
+        bool $canViewJadwal,
+        bool $canViewPegawai,
+        bool $canSeeIzinQueue,
+    ): array {
         return [
-            'total_pegawai' => $cached['totalPegawai'],
-            'total_unit' => $cached['totalUnit'],
-            'hadir_hari_ini_count' => $live['hadirHariIniCount'],
-            'telat_count' => $live['telatCount'],
-            'izin_count' => $live['izinCount'],
-            'sakit_count' => $live['sakitCount'],
-            'alpa_count' => $live['alpaCount'],
-            'pegawai_dijadwalkan' => $live['pegawaiDijadwalkan'],
-            'pegawai_total' => $live['pegawaiTotal'],
-            'hadir_percentage' => $live['hadirPercentage'],
-            'pengeluaran_gaji' => $cached['pengeluaranGaji'],
-            'is_estimasi_payroll' => $cached['isEstimasiPayroll'],
-            'kontrak_berakhir_count' => $cached['kontrakBerakhir_count'],
-            'pengajuan_pending' => $cached['pengajuanPending'],
-            'guru_mengajar' => $bebanJp['total_mengajar'],
-            'guru_over_jp' => $bebanJp['over_target'],
-            'target_jp_minggu' => $bebanJp['target'],
+            'total_pegawai' => $canViewPegawai ? $cached['totalPegawai'] : null,
+            'total_unit' => $canViewPegawai ? $cached['totalUnit'] : null,
+            'hadir_hari_ini_count' => $canViewPresensi ? $live['hadirHariIniCount'] : null,
+            'hadir_count' => $canViewPresensi ? $live['hadirCount'] : null,
+            'telat_count' => $canViewPresensi ? $live['telatCount'] : null,
+            'izin_count' => $canViewPresensi ? $live['izinCount'] : null,
+            'sakit_count' => $canViewPresensi ? $live['sakitCount'] : null,
+            'alpa_count' => $canViewPresensi ? $live['alpaCount'] : null,
+            'pegawai_dijadwalkan' => $canViewPresensi ? $live['pegawaiDijadwalkan'] : null,
+            'pegawai_total' => $canViewPresensi ? $live['pegawaiTotal'] : null,
+            'hadir_percentage' => $canViewPresensi ? $live['hadirPercentage'] : null,
+            'pengeluaran_gaji' => $canViewPayroll ? $cached['pengeluaranGaji'] : null,
+            'is_estimasi_payroll' => $canViewPayroll ? $cached['isEstimasiPayroll'] : null,
+            'kontrak_berakhir_count' => $canViewPegawai ? $cached['kontrakBerakhir_count'] : null,
+            'pengajuan_pending' => $canSeeIzinQueue ? $cached['pengajuanPending'] : null,
+            'guru_mengajar' => $canViewJadwal ? $bebanJp['total_mengajar'] : null,
+            'guru_over_jp' => $canViewJadwal ? $bebanJp['over_target'] : null,
+            'target_jp_minggu' => $canViewJadwal ? $bebanJp['target'] : null,
         ];
     }
 
     /**
-     * Beban mengajar mingguan (JP) per guru — metrik anti-kelebihan JP (target 24).
+     * Beban mengajar mingguan (JP) per guru - metrik anti-kelebihan JP (target 24).
      * Sumber bobot sama dengan rekap mengajar (JpCalculator). Cache 5 menit.
      */
-    private function bebanMengajarMingguan(?int $unitId = null): array
+    private function bebanMengajarMingguan(?int $unitId = null, ?array $bawahanIds = null): array
     {
-        $cacheKey = 'dashboard:beban:'.($unitId ?? 'all');
+        $cacheKey = 'dashboard:beban:'.($unitId ?? 'all').':'.($bawahanIds === null ? 'all' : md5(implode(',', $bawahanIds)));
 
-        return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($unitId) {
+        return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($unitId, $bawahanIds) {
             $perGuru = Jadwal::with('unitSekolah:id,durasi_jp')
                 ->where('jenis_jadwal', 'mengajar')
+                ->when($bawahanIds !== null, fn ($q) => $q->whereIn('pegawai_id', $bawahanIds))
                 ->when($unitId, fn ($q) => $q->where('unit_sekolah_id', $unitId))
                 ->get(['id', 'pegawai_id', 'unit_sekolah_id', 'jam_mulai', 'jam_selesai'])
                 ->groupBy('pegawai_id')
@@ -380,25 +415,40 @@ class DashboardController extends Controller
     }
 
     /**
-     * Data dashboard yang jarang berubah — cache 5 menit per user (+ unit).
+     * Data dashboard yang jarang berubah - cache 5 menit per user (+ unit).
      */
-    private function adminCachedStats(User $user, ?int $unitId = null, ?array $bawahanIds = null): array
-    {
+    private function adminCachedStats(
+        User $user,
+        ?int $unitId = null,
+        ?array $bawahanIds = null,
+        bool $canViewPayroll = false,
+        bool $isPayrollOperator = false,
+        bool $canSeeIzinQueue = false,
+    ): array {
         $bawahanKey = $bawahanIds !== null ? md5(implode(',', $bawahanIds)) : 'none';
         $cacheKey = 'dashboard:admin:'.$user->id.':'.($unitId ?? 'all').':'.$bawahanKey;
 
-        return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user, $unitId, $bawahanIds) {
+        return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user, $unitId, $bawahanIds, $canViewPayroll, $isPayrollOperator, $canSeeIzinQueue) {
             // 1. Total Pegawai Aktif + Total Unit
+            $canViewPegawai = $user->can('view_pegawai');
+            $canCountPegawai = $canViewPegawai || $canViewPayroll;
+
             $pegawaiQuery = Pegawai::where('status_aktif', 'aktif');
             if ($bawahanIds !== null) {
                 $pegawaiQuery->whereIn('id', $bawahanIds);
+            } elseif ($isPayrollOperator && ! $user->can('view_all_units')) {
+                $pegawaiQuery->whereHas('units', fn ($q) => $q->whereIn('unit_sekolah.id', $user->payrollUnitIds()));
             } elseif ($unitId) {
                 $pegawaiQuery->forUnit($unitId);
             } elseif ($user && $user->unit_sekolah_id && ! $user->can('view_all_units')) {
                 $pegawaiQuery->forUnit($user->unit_sekolah_id);
             }
-            $totalPegawai = $pegawaiQuery->count();
-            $totalUnit = $unitId ? 1 : UnitSekolah::count();
+            $totalPegawai = $canCountPegawai ? $pegawaiQuery->count() : 0;
+            $totalUnit = ! $canViewPegawai
+                ? 0
+                : ($bawahanIds !== null
+                    ? DB::table('pegawai_unit')->whereIn('pegawai_id', $bawahanIds)->distinct('unit_sekolah_id')->count('unit_sekolah_id')
+                    : ($unitId ? 1 : ($user->can('view_all_units') ? UnitSekolah::count() : (int) (bool) $user->unit_sekolah_id)));
 
             // 3. Estimasi Payroll Bulan Ini
             $currentMonthStr = date('m-Y');
@@ -406,6 +456,8 @@ class DashboardController extends Controller
             $penggajianQuery = Penggajian::where('periode_bulan', $currentMonthStr);
             if ($bawahanIds !== null) {
                 $penggajianQuery->whereIn('pegawai_id', $bawahanIds);
+            } elseif ($isPayrollOperator && ! $user->can('view_all_units')) {
+                $penggajianQuery->whereHas('pegawai.units', fn ($q) => $q->whereIn('unit_sekolah.id', $user->payrollUnitIds()));
             } elseif ($unitId) {
                 $penggajianQuery->whereHas('pegawai', fn ($q) => $q->forUnit($unitId));
             } elseif ($user && $user->unit_sekolah_id && ! $user->can('view_all_units')) {
@@ -413,16 +465,23 @@ class DashboardController extends Controller
                     $q->forUnit($user->unit_sekolah_id);
                 });
             }
-            $pengeluaranGaji = $penggajianQuery->sum('gaji_bersih');
+            $pengeluaranGaji = $canViewPayroll ? $penggajianQuery->sum('gaji_bersih') : 0;
             $isEstimasiPayroll = false;
 
-            if ($pengeluaranGaji == 0) {
+            if ($canViewPayroll && $pengeluaranGaji == 0) {
                 $isEstimasiPayroll = true;
-                $baseSalary = KomponenGaji::where('jenis', 'fixed')->sum('nilai_default');
+                $componentQuery = KomponenGaji::where('jenis', 'fixed');
+                if ($isPayrollOperator && ! $user->can('view_all_units')) {
+                    $payrollUnitIds = $user->payrollUnitIds();
+                    $componentQuery->where(fn ($q) => $q->whereNull('unit_sekolah_id')->orWhereIn('unit_sekolah_id', $payrollUnitIds));
+                } elseif ($unitId) {
+                    $componentQuery->where(fn ($q) => $q->whereNull('unit_sekolah_id')->orWhere('unit_sekolah_id', $unitId));
+                }
+                $baseSalary = $componentQuery->sum('nilai_default');
                 $pengeluaranGaji = $totalPegawai * $baseSalary;
             }
 
-            // 5. Kontrak Berakhir (30 hari ke depan) — status non-tetap (ref table).
+            // 5. Kontrak Berakhir (30 hari ke depan) - status non-tetap (ref table).
             // Visibilitas: superadmin semua (filter unit opsional); selain itu
             // HANYA bawahan langsung (aturan: kontrak hanya untuk atasan,
             // superadmin, dan dirinya sendiri).
@@ -432,21 +491,25 @@ class DashboardController extends Controller
                 ->where('tanggal_akhir_kontrak', '<=', Carbon::today('Asia/Jakarta')->addDays(30))
                 ->with('units');
 
-            if ($bawahanIds !== null) {
-                $kontrakQuery->whereIn('id', $bawahanIds);
-            } elseif ($user->can('view_all_units') || $user->can('manage_users')) {
-                if ($unitId) {
-                    $kontrakQuery->forUnit($unitId);
-                }
-            } else {
-                $userPegawaiId = $user->pegawai?->id;
-                if (! $userPegawaiId) {
-                    $kontrakQuery->whereRaw('1 = 0');
+            if ($canViewPegawai) {
+                if ($bawahanIds !== null) {
+                    $kontrakQuery->whereIn('id', $bawahanIds);
+                } elseif ($user->can('view_all_units') || $user->can('manage_users')) {
+                    if ($unitId) {
+                        $kontrakQuery->forUnit($unitId);
+                    }
                 } else {
-                    $kontrakQuery->where('atasan_langsung_id', $userPegawaiId);
+                    $userPegawaiId = $user->pegawai?->id;
+                    if (! $userPegawaiId) {
+                        $kontrakQuery->whereRaw('1 = 0');
+                    } else {
+                        $kontrakQuery->where('atasan_langsung_id', $userPegawaiId);
+                    }
                 }
+                $kontrakBerakhir = $kontrakQuery->get();
+            } else {
+                $kontrakBerakhir = collect();
             }
-            $kontrakBerakhir = $kontrakQuery->get();
 
             // Map eksplisit (unit_nama/kontrak_berakhir bukan accessor model) + sisa hari
             $kontrakBerakhirArr = $kontrakBerakhir->map(function (Pegawai $p) {
@@ -470,7 +533,7 @@ class DashboardController extends Controller
             } elseif ($user && $user->unit_sekolah_id && ! $user->can('view_all_units')) {
                 $pengajuanQuery->whereHas('pegawai', fn ($q) => $q->forUnit($user->unit_sekolah_id));
             }
-            $pengajuanPending = $pengajuanQuery->count();
+            $pengajuanPending = $canSeeIzinQueue ? $pengajuanQuery->count() : 0;
 
             return [
                 'totalPegawai' => $totalPegawai,
@@ -485,7 +548,7 @@ class DashboardController extends Controller
     }
 
     /**
-     * Data dashboard yang berubah cepat (kehadiran/jadwal/presensi/trend) —
+     * Data dashboard yang berubah cepat (kehadiran/jadwal/presensi/trend) -
      * dihitung fresh tiap request agar polling 60 detik menampilkan angka terkini.
      */
     private function adminLiveData(User $user, Carbon $today, ?int $unitId = null, ?array $bawahanIds = null): array
@@ -504,28 +567,6 @@ class DashboardController extends Controller
         }
         $pegawaiDijadwalkan = $jadwalQuery->distinct('pegawai_id')->count('pegawai_id');
 
-        $presensiQuery = Presensi::where('tanggal', $today->toDateString())->whereIn('status', ['hadir', 'telat']);
-        if ($bawahanIds !== null) {
-            $presensiQuery->whereIn('pegawai_id', $bawahanIds);
-        } elseif ($scopedUnit) {
-            $presensiQuery->where('unit_sekolah_id', $scopedUnit);
-        }
-        $hadirHariIniCount = (clone $presensiQuery)->distinct('pegawai_id')->count('pegawai_id');
-
-        // Status breakdown untuk card kehadiran
-        $statusBreakdown = Presensi::where('tanggal', $today->toDateString())
-            ->selectRaw('status, COUNT(DISTINCT pegawai_id) as total');
-        if ($bawahanIds !== null) {
-            $statusBreakdown->whereIn('pegawai_id', $bawahanIds);
-        } elseif ($scopedUnit) {
-            $statusBreakdown->where('unit_sekolah_id', $scopedUnit);
-        }
-        $statusCounts = $statusBreakdown->groupBy('status')->pluck('total', 'status');
-        $telatCount = (int) ($statusCounts->get('telat', 0));
-        $izinCount = (int) ($statusCounts->get('izin', 0));
-        $sakitCount = (int) ($statusCounts->get('sakit', 0));
-        $alpaCount = (int) ($statusCounts->get('alpa', 0));
-
         // Total pegawai aktif dalam scope untuk % yang masuk akal (hadir <= total)
         $pegawaiTotalQuery = Pegawai::where('status_aktif', 'aktif');
         if ($bawahanIds !== null) {
@@ -536,9 +577,6 @@ class DashboardController extends Controller
             $pegawaiTotalQuery->forUnit($unitId);
         }
         $pegawaiTotal = $pegawaiTotalQuery->count();
-        $hadirPercentage = $pegawaiTotal > 0
-            ? min(100, round(($hadirHariIniCount / $pegawaiTotal) * 100))
-            : 0;
 
         // 4. Trend Kehadiran 7 Hari Terakhir
         $hariMap = [
@@ -556,7 +594,7 @@ class DashboardController extends Controller
 
         $trendQuery = Presensi::whereBetween('tanggal', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
             ->whereIn('status', ['hadir', 'telat'])
-            ->selectRaw('tanggal, count(*) as total')
+            ->selectRaw('tanggal, count(DISTINCT pegawai_id) as total')
             ->groupBy('tanggal');
 
         if ($bawahanIds !== null) {
@@ -594,7 +632,7 @@ class DashboardController extends Controller
         } elseif ($scopedUnit) {
             $jadwalHariIniQuery->where('unit_sekolah_id', $scopedUnit);
         }
-        // `jp` = bobot JP baris (durasi ÷ durasi_jp unit), sama dengan rekap mengajar.
+        // `jp` = bobot JP baris (durasi / durasi_jp unit), sama dengan rekap mengajar.
         $jadwalHariIni = $jadwalHariIniQuery->get()
             ->map(fn (Jadwal $j) => array_merge($j->toArray(), ['jp' => JpCalculator::weightFromJadwal($j)]))
             ->values()
@@ -621,13 +659,35 @@ class DashboardController extends Controller
             })
             ->toArray();
 
-        // Kelas kosong & piket — terpisah mengajar vs piket
+        // Pakai presensi terakhir per pegawai, sama dengan ringkasan di tabel jadwal.
+        $presensiTerakhir = [];
+        foreach ($presensiHariIni as $presensi) {
+            $pegawaiId = $presensi['pegawai_id'];
+            if (! isset($presensiTerakhir[$pegawaiId])
+                || ($presensi['jam_masuk'] ?? '') > ($presensiTerakhir[$pegawaiId]['jam_masuk'] ?? '')) {
+                $presensiTerakhir[$pegawaiId] = $presensi;
+            }
+        }
+        $statusCounts = collect($presensiTerakhir)->countBy('status');
+        $hadirHariIniCount = collect($presensiTerakhir)->whereIn('status', ['hadir', 'telat'])->count();
+        $hadirCount = (int) $statusCounts->get('hadir', 0);
+        $telatCount = (int) $statusCounts->get('telat', 0);
+        $izinCount = (int) $statusCounts->get('izin', 0);
+        $sakitCount = (int) $statusCounts->get('sakit', 0);
+        $alpaCount = (int) $statusCounts->get('alpa', 0);
+        $hadirPercentage = $pegawaiTotal > 0
+            ? min(100, round(($hadirHariIniCount / $pegawaiTotal) * 100))
+            : 0;
+
+        // Kelas kosong & piket - terpisah mengajar vs piket
         $presensiJadwalIds = Presensi::where('tanggal', $today->toDateString())
             ->whereNotNull('jadwal_id')
             ->where(function ($query) {
                 $query->whereNull('tugas_luar_id')
                     ->orWhereNotIn('status', ['hadir', 'telat']);
             })
+            ->when($bawahanIds !== null, fn ($q) => $q->whereIn('pegawai_id', $bawahanIds))
+            ->when($scopedUnit && $bawahanIds === null, fn ($q) => $q->where('unit_sekolah_id', $scopedUnit))
             ->pluck('jadwal_id')
             ->toArray();
         $penugasanByJadwal = collect($presensiHariIni)
@@ -730,6 +790,7 @@ class DashboardController extends Controller
             'pegawaiDijadwalkan' => $pegawaiDijadwalkan,
             'pegawaiTotal' => $pegawaiTotal,
             'hadirHariIniCount' => $hadirHariIniCount,
+            'hadirCount' => $hadirCount,
             'hadirPercentage' => $hadirPercentage,
             'telatCount' => $telatCount,
             'izinCount' => $izinCount,

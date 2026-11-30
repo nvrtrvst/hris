@@ -1,4 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 import MobileLayout from '@/Layouts/MobileLayout';
@@ -53,7 +54,13 @@ function toMinutes(hms) {
 
 export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null, presensiSeminggu = [], jadwalsHariIni = [], alasanLibur = null, piketGate = null }) {
     const { flash = {} } = usePage().props;
-    const today = format(new Date(), 'EEEE, d MMMM yyyy', { locale: id });
+    const [clockNow, setClockNow] = useState(() => new Date());
+    useEffect(() => {
+        const timer = window.setInterval(() => setClockNow(new Date()), 30_000);
+        return () => window.clearInterval(timer);
+    }, []);
+
+    const today = format(clockNow, 'EEEE, d MMMM yyyy', { locale: id });
     const primaryUnit = pegawai?.units?.find((unit) => unit.pivot?.is_primary) ?? pegawai?.units?.[0];
     const displayName = pegawai?.nama_lengkap || auth?.user?.name || 'Pegawai';
     const firstName = displayName.split(' ')[0];
@@ -61,7 +68,7 @@ export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null,
     const jadwals = Array.isArray(jadwalsHariIni) ? jadwalsHariIni : [];
     const sedangMengawas = jadwals.some((jadwal) => jadwal.jenis_jadwal === 'pengawas_ujian');
     const records = Array.isArray(presensiSeminggu) ? presensiSeminggu : Object.values(presensiSeminggu || {}).flat();
-    const now = new Date();
+    const now = clockNow;
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
     const todayStr = format(now, 'yyyy-MM-dd');
     const todayRecords = records.filter((r) => (r.tanggal || '').startsWith(todayStr));
@@ -212,7 +219,12 @@ export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null,
                         {jadwals.map((jadwal) => {
                             const lokasi = jadwal.unit_sekolah?.nama || jadwal.unit_sekolah?.nama_unit || unitName;
                             const todayStr = format(now, 'yyyy-MM-dd');
-                            const sudahLewat = toMinutes(jadwal.jam_selesai) <= nowMinutes;
+                            const menitMulai = toMinutes(jadwal.jam_mulai);
+                            const menitSelesai = toMinutes(jadwal.jam_selesai);
+                            const sudahLewat = menitSelesai <= nowMinutes;
+                            const waktuMengawas = jadwal.jenis_jadwal === 'pengawas_ujian'
+                                && nowMinutes >= menitMulai
+                                && nowMinutes < menitSelesai;
                             const rec = records.find(r => r.jadwal_id === jadwal.id && (r.tanggal || '').startsWith(todayStr));
                             const sudahMasuk = Boolean(rec?.jam_masuk);
                             // Selesai hanya setelah jam mengajar HABIS (jam_selesai lewat),
@@ -234,14 +246,17 @@ export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null,
                                                 {jadwal.jenis_jadwal === 'pengawas_ujian' ? 'Mengawas' : jadwal.mata_pelajaran?.nama || 'Pelajaran'}
                                             </p>
                                             {jadwal.jenis_jadwal === 'pengawas_ujian' ? (
-                                                <span className="inline-flex shrink-0 items-center rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-semibold text-amber-100">Mengawas</span>
+                                                <span role={waktuMengawas ? 'status' : undefined} className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${waktuMengawas ? 'bg-emerald-300/20 text-emerald-100' : 'bg-white/10 text-white/80'}`}>
+                                                    {waktuMengawas && <span className="h-1.5 w-1.5 rounded-full bg-emerald-200" aria-hidden="true" />}
+                                                    {waktuMengawas ? 'Sedang mengawas' : selesai ? 'Selesai' : bolos ? 'Tidak Hadir' : 'Mengawas'}
+                                                </span>
                                             ) : sedangMengajar && (
                                                 <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-semibold text-amber-100">
                                                     <span className="h-1.5 w-1.5 rounded-full bg-amber-300" aria-hidden="true" />
                                                     Mengajar
                                                 </span>
                                             )}
-                                            {selesai && (
+                                            {selesai && jadwal.jenis_jadwal !== 'pengawas_ujian' && (
                                                 <span className="shrink-0 rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-100">Selesai</span>
                                             )}
                                             {bolos && (

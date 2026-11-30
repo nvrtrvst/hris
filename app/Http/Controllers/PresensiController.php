@@ -197,6 +197,7 @@ class PresensiController extends Controller
             $pageGrup = max((int) $request->input('page', 1), 1);
 
             $groupQuery = (clone $query)
+                ->withoutEagerLoads()
                 ->select('pegawai_id', 'tanggal')
                 ->groupBy('pegawai_id', 'tanggal');
             if ($request->status_filter) {
@@ -210,6 +211,7 @@ class PresensiController extends Controller
             // terlempar ke halaman belakang. Join di-alias `p` supaya kolom presensi
             // (status, tanggal, id, ...) tetap tidak ambigu.
             $grupHalaman = (clone $query)
+                ->withoutEagerLoads()
                 ->join('pegawai as p', 'p.id', '=', 'presensi.pegawai_id')
                 ->select('presensi.pegawai_id', 'presensi.tanggal', 'p.nama_lengkap')
                 ->selectRaw('MIN(presensi.jam_masuk) as jam_pertama')
@@ -299,7 +301,7 @@ class PresensiController extends Controller
 
         $units = [];
         if ($user->can('view_all_units')) {
-            $units = UnitSekolah::orderBy('nama')->get();
+            $units = UnitSekolah::orderBy('nama')->get(['id', 'nama']);
         }
 
         $piketHari = [];
@@ -475,7 +477,26 @@ class PresensiController extends Controller
         }
         $unitList = $unitQuery->orderBy('nama')->get(['id', 'nama']);
 
-        $rows = AbsenSiswaSesi::with(['pegawai:id,nama_lengkap', 'unitSekolah:id,nama', 'details', 'revisi.user:id,name'])
+        $rows = AbsenSiswaSesi::with([
+            'pegawai:id,nama_lengkap',
+            'unitSekolah:id,nama',
+            'revisi' => fn ($query) => $query->select([
+                'id', 'absen_siswa_sesi_id', 'user_id', 'peran', 'ringkasan', 'alasan', 'created_at',
+            ])->latest(),
+            'revisi.user:id,name',
+        ])
+            ->withCount([
+                'details as hadir_count' => fn ($query) => $query->where('status', 'hadir'),
+                'details as telat_count' => fn ($query) => $query->where('status', 'telat'),
+                'details as izin_count' => fn ($query) => $query->where('status', 'izin'),
+                'details as sakit_count' => fn ($query) => $query->where('status', 'sakit'),
+                'details as alpa_count' => fn ($query) => $query->where('status', 'alpa'),
+                'details as total_count',
+            ])
+            ->with(['details' => fn ($query) => $query
+                ->where('status', '!=', 'hadir')
+                ->orderBy('nama_snapshot')
+                ->select(['id', 'absen_siswa_sesi_id', 'nama_snapshot', 'nis', 'status', 'keterangan'])])
             ->whereDate('tanggal', $tanggal)
             ->whereIn('unit_sekolah_id', $unitList->pluck('id'))
             ->orderBy('class_label')
@@ -485,8 +506,6 @@ class PresensiController extends Controller
             ->map(fn ($grup) => $grup->pluck('class_id')->map(fn ($id) => (string) $id)->all());
 
         $sesi = $rows->map(function (AbsenSiswaSesi $s) {
-            $counts = $s->details->countBy('status');
-
             return [
                 'id' => $s->id,
                 'class_id' => $s->class_id,
@@ -495,13 +514,13 @@ class PresensiController extends Controller
                 'pegawai' => $s->pegawai?->nama_lengkap,
                 'done_at' => $s->done_at?->format('H:i'),
                 'counts' => [
-                    'hadir' => $counts->get('hadir', 0),
-                    'telat' => $counts->get('telat', 0),
-                    'izin' => $counts->get('izin', 0),
-                    'sakit' => $counts->get('sakit', 0),
-                    'alpa' => $counts->get('alpa', 0),
+                    'hadir' => (int) $s->hadir_count,
+                    'telat' => (int) $s->telat_count,
+                    'izin' => (int) $s->izin_count,
+                    'sakit' => (int) $s->sakit_count,
+                    'alpa' => (int) $s->alpa_count,
                 ],
-                'total' => $s->details->count(),
+                'total' => (int) $s->total_count,
                 'non_hadir' => $s->details
                     ->where('status', '!=', 'hadir')
                     ->map(fn ($d) => [
@@ -511,15 +530,13 @@ class PresensiController extends Controller
                         'keterangan' => $d->keterangan,
                     ])
                     ->values(),
-                'students' => $s->details
-                    ->sortBy('nama_snapshot')
-                    ->map(fn ($d) => [
-                        'nama' => $d->nama_snapshot,
-                        'nis' => $d->nis,
-                        'status' => $d->status,
-                        'keterangan' => $d->keterangan,
-                    ])
-                    ->values(),
+                'riwayat' => $s->revisi->map(fn ($revisi) => [
+                    'user' => $revisi->user?->name ?? '-',
+                    'peran' => $revisi->peran,
+                    'waktu' => $revisi->created_at?->format('d M Y H:i'),
+                    'alasan' => $revisi->alasan,
+                    'ringkasan' => $revisi->ringkasan,
+                ])->values(),
             ];
         });
 
@@ -564,6 +581,26 @@ class PresensiController extends Controller
             'terlambat_gerbang' => $terlambatGerbang,
             'filters' => ['tanggal' => $tanggal, 'unit_id' => $request->unit_id],
             'units' => $units,
+        ]);
+    }
+
+    public function detailAbsenSiswa(Request $request, AbsenSiswaSesi $sesi)
+    {
+        $user = $request->user();
+        abort_unless($user && $user->can('view_presensi'), 403);
+        abort_if($user->unit_sekolah_id && ! $user->can('view_all_units') && (int) $user->unit_sekolah_id !== (int) $sesi->unit_sekolah_id, 403);
+
+        return response()->json([
+            'students' => $sesi->details()
+                ->orderBy('nama_snapshot')
+                ->get(['nama_snapshot', 'nis', 'status', 'keterangan'])
+                ->map(fn ($student) => [
+                    'nama' => $student->nama_snapshot,
+                    'nis' => $student->nis,
+                    'status' => $student->status,
+                    'keterangan' => $student->keterangan,
+                ])
+                ->values(),
         ]);
     }
 

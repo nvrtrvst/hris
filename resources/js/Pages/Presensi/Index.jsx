@@ -4,7 +4,13 @@ import { subscribeRouter } from '@/Utils/routerEvents';
 import useNowEveryMinute from '@/Utils/useNowEveryMinute';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, EmptyState, Input, Select } from '@/Components/AdminUI';
-import StatCard from '@/Components/StatCard';
+function StatCard({ label, value, sub, active, onClick }) {
+    return <button type="button" onClick={onClick} aria-pressed={Boolean(active)} className={`min-h-24 min-w-0 rounded-lg border px-4 py-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${active ? 'border-primary bg-primary/5' : 'border-border bg-white hover:bg-surface'}`}>
+        <span className="block text-sm text-text-secondary">{label}</span>
+        <span className="mt-2 block break-words text-2xl font-semibold tabular-nums text-text-primary">{value}</span>
+        {sub && <span className="mt-1 block text-xs text-text-secondary">{sub}</span>}
+    </button>;
+}
 import Pagination from '@/Components/Pagination';
 import Modal from '@/Components/Modal';
 import { Head, Link, router } from '@inertiajs/react';
@@ -77,8 +83,8 @@ const StatusBadge = ({ status }) => {
     const meta = STATUS_META[status] || { label: status, badge: 'bg-gray-50 text-gray-700 border-gray-200', dot: 'bg-gray-400' };
 
     return (
-        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${meta.badge}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
+        <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium border ${meta.badge}`}>
+            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
             {meta.label}
         </span>
     );
@@ -393,6 +399,7 @@ const buildGroups = (data) => {
 
 const buildMapelGroups = (children) => {
     const groups = [];
+    const groupByKey = new Map();
     const others = [];
     for (const c of children) {
         if (!c.jadwal || c.is_tugas_luar) {
@@ -402,10 +409,11 @@ const buildMapelGroups = (children) => {
         const nama = c.jadwal.mata_pelajaran?.nama || 'Lainnya';
         const kelas = c.jadwal.kelas_label || '';
         const key = `${nama}|||${kelas}`;
-        let g = groups.find((x) => x.key === key);
+        let g = groupByKey.get(key);
         if (!g) {
             g = { key, nama, kelas, items: [] };
             groups.push(g);
+            groupByKey.set(key, g);
         }
         g.items.push(c);
     }
@@ -446,12 +454,12 @@ const RingkasChildren = React.memo(({ items, groupKey, auth, now, openReview, op
                 </td>
                 <td className="px-4 py-3 whitespace-nowrap">
                     {c.jam_masuk
-                                ? <span className="font-mono text-sm font-bold text-primary">{c.jam_masuk.substring(0, 8)}</span>
+                                ? <span className="font-mono text-base font-semibold text-text-primary">{c.jam_masuk.substring(0, 8)}</span>
                         : <span className="text-sm text-text-secondary">—</span>}
                 </td>
                 <td className="px-4 py-3 whitespace-nowrap">
                     {c.jam_keluar
-                                ? <span className="font-mono text-sm font-bold text-primary">{c.jam_keluar.substring(0, 8)}</span>
+                                ? <span className="font-mono text-base font-semibold text-text-primary">{c.jam_keluar.substring(0, 8)}</span>
                         : <span className="text-sm text-text-secondary">—</span>}
                 </td>
                 <td className="hidden px-4 py-4 whitespace-nowrap lg:table-cell">
@@ -582,12 +590,12 @@ const RingkasChildren = React.memo(({ items, groupKey, auth, now, openReview, op
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                             {c.jam_masuk
-                        ? <span className="font-mono text-sm font-bold text-primary">{c.jam_masuk.substring(0, 8)}</span>
+                        ? <span className="font-mono text-base font-semibold text-text-primary">{c.jam_masuk.substring(0, 8)}</span>
                                 : <span className="text-sm text-text-secondary">—</span>}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                             {c.jam_keluar
-                        ? <span className="font-mono text-sm font-bold text-primary">{c.jam_keluar.substring(0, 8)}</span>
+                        ? <span className="font-mono text-base font-semibold text-text-primary">{c.jam_keluar.substring(0, 8)}</span>
                                 : <span className="text-sm text-text-secondary">—</span>}
                         </td>
                         <td className="px-4 py-4 whitespace-nowrap">
@@ -720,7 +728,7 @@ const RingkasBody = ({ data, auth, now, expanded, setExpanded, openReview, openA
                             </button>
                             <PegawaiAvatar pegawai={parent.pegawai} />
                             <div className="min-w-0">
-                                <div className="text-sm font-bold text-primary truncate max-w-[220px] 2xl:max-w-[280px]">{nama}</div>
+                                <div className="text-base font-semibold text-text-primary truncate max-w-[220px] 2xl:max-w-[280px]">{nama}</div>
                                 <div className="text-[11px] text-text-secondary truncate max-w-[220px] 2xl:max-w-[280px]">
                                     {parent.pegawai?.jabatans?.some(j => j.is_guru) ? 'Guru' : (parent.pegawai?.jabatans?.map(j => j.nama).filter(Boolean).join(', ') || '—')}
                                     {' • '}{parent.unit_sekolah?.nama || '—'}
@@ -746,7 +754,7 @@ const RingkasBody = ({ data, auth, now, expanded, setExpanded, openReview, openA
                     <td className="px-4 py-4 whitespace-nowrap">
                         {parent.jam_masuk ? (
                             <div className="flex flex-col">
-                                <span className="font-mono text-sm font-bold text-primary">{parent.jam_masuk.substring(0, 8)}</span>
+                                <span className="font-mono text-base font-semibold text-text-primary">{parent.jam_masuk.substring(0, 8)}</span>
                                 {presensiLokasiLabel(parent, 'masuk') ? (
                                     <span className="text-[11px] lowercase text-slate-500" title={parent.foto_masuk && new Date(parent.created_at) < new Date('2026-09-23T12:00:00') ? 'Foto overlay mungkin berbeda (data sebelum 23 Sep)' : undefined}>{presensiLokasiLabel(parent, 'masuk').toLowerCase()}</span>
                                 ) : null}
@@ -756,7 +764,7 @@ const RingkasBody = ({ data, auth, now, expanded, setExpanded, openReview, openA
                     <td className="px-4 py-4 whitespace-nowrap">
                         {parent.jam_keluar ? (
                             <div className="flex flex-col">
-                                <span className="font-mono text-sm font-bold text-primary">{parent.jam_keluar.substring(0, 8)}</span>
+                                <span className="font-mono text-base font-semibold text-text-primary">{parent.jam_keluar.substring(0, 8)}</span>
                                 {presensiLokasiLabel(parent, 'keluar') ? (
                                     <span className="text-[11px] lowercase text-slate-500" title={parent.foto_keluar && new Date(parent.created_at) < new Date('2026-09-23T12:00:00') ? 'Foto overlay mungkin berbeda (data sebelum 23 Sep)' : undefined}>{presensiLokasiLabel(parent, 'keluar').toLowerCase()}</span>
                                 ) : null}
@@ -873,7 +881,7 @@ const RingkasCards = ({ data, auth, expanded, setExpanded, openTugasLuar, setCon
                         <div className="flex items-start gap-3">
                             <PegawaiAvatar pegawai={parent.pegawai} sizeClass="h-10 w-10" textClass="text-xs" />
                             <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-bold text-primary">{nama}</p>
+                                <p className="truncate text-base font-semibold text-text-primary">{nama}</p>
                                 <p className="truncate text-[11px] text-text-secondary">{jabatan} · {parent.unit_sekolah?.nama || '—'}</p>
                                 <p className="text-[11px] text-text-muted">
                                     {format(parseDate(parent.tanggal), 'd MMM yyyy', { locale: id })} · {format(parseDate(parent.tanggal), 'EEEE', { locale: id })}
@@ -905,12 +913,12 @@ const RingkasCards = ({ data, auth, expanded, setExpanded, openTugasLuar, setCon
                         <dl className="mt-2.5 grid grid-cols-2 gap-2">
                             <div className="rounded-xl border border-border/60 bg-surface/80 px-3 py-2.5">
                                 <dt className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Masuk</dt>
-                                <dd className="font-mono text-sm font-bold text-primary">{parent.jam_masuk ? parent.jam_masuk.substring(0, 5) : '—'}</dd>
+                                <dd className="font-mono text-base font-semibold text-text-primary">{parent.jam_masuk ? parent.jam_masuk.substring(0, 5) : '—'}</dd>
                                 {presensiLokasiLabel(parent, 'masuk') && <dd className="truncate text-[11px] lowercase text-slate-500">{presensiLokasiLabel(parent, 'masuk').toLowerCase()}</dd>}
                             </div>
                             <div className="rounded-xl border border-border/60 bg-surface/80 px-3 py-2.5">
                                 <dt className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Keluar</dt>
-                                <dd className="font-mono text-sm font-bold text-primary">{parent.jam_keluar ? parent.jam_keluar.substring(0, 5) : '—'}</dd>
+                                <dd className="font-mono text-base font-semibold text-text-primary">{parent.jam_keluar ? parent.jam_keluar.substring(0, 5) : '—'}</dd>
                                 {presensiLokasiLabel(parent, 'keluar') && <dd className="truncate text-[11px] lowercase text-slate-500">{presensiLokasiLabel(parent, 'keluar').toLowerCase()}</dd>}
                             </div>
                         </dl>
@@ -1394,7 +1402,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
     };
     const canExportPersonal = is_personal && statusFilter !== 'belum_presensi';
 
-    const filterSelect = 'h-11 w-full text-xs';
+    const filterSelect = 'h-11 w-full text-sm';
 
     return (
         <AdminShell
@@ -1403,26 +1411,26 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
         >
             <Head title="Presensi" />
             <div className="bg-surface min-h-screen">
-                <div className="mx-auto w-full space-y-6">
+                <div className="mx-auto w-full max-w-[1600px] space-y-5">
                     {!is_personal && (
                         <div className="space-y-2">
                             <div className="flex flex-wrap items-end justify-between gap-2">
                                 <div>
-                                    <h2 className="text-sm font-bold text-primary">Perlu perhatian</h2>
-                                    <p className="mt-0.5 text-[11px] text-text-secondary">Triage absensi hari ini sebelum masuk ke tabel detail.</p>
+                                    <h2 className="text-base font-semibold text-text-primary">Perlu perhatian</h2>
+                                    <p className="mt-0.5 text-[11px] text-text-secondary">Pilih kategori untuk melihat pegawai yang perlu diperiksa.</p>
                                 </div>
                                 <span className="text-[10px] font-semibold text-text-muted">Filter cepat</span>
                             </div>
                             <div className="grid gap-3 sm:grid-cols-2">
                                 {attentionCards.map((card) => (
-                                    <button key={card.key} type="button" onClick={() => applyStatFilter(card.filter)} className="w-full text-left" aria-pressed={card.active}>
+                                    <button key={card.key} type="button" onClick={() => applyStatFilter(card.filter)} className="w-full rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" aria-pressed={card.active}>
                                         <Card className={`flex items-center gap-3 p-4 transition-colors hover:border-primary/30 hover:bg-surface/50 ${card.active ? 'border-primary/40 bg-primary-50/40' : ''}`}>
                                             <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${card.iconBg}`}>
                                                 <card.Icon className="h-4 w-4" />
                                             </span>
                                             <span className="min-w-0 flex-1">
-                                                <span className="block text-lg font-extrabold text-primary">{card.value}</span>
-                                                <span className="block text-[11px] font-bold text-ink">{card.label}</span>
+                                                <span className="block text-xl font-semibold tabular-nums text-text-primary">{card.value}</span>
+                                                <span className="block text-sm font-medium text-text-primary">{card.label}</span>
                                             </span>
                                             <ChevronRight className="h-4 w-4 text-text-muted" />
                                         </Card>
@@ -1433,8 +1441,8 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                     )}
 
                     <div className="flex items-center justify-between">
-                        <h2 className="text-sm font-bold text-primary">{is_personal ? 'Ringkasan saya' : 'Ringkasan kehadiran'}</h2>
-                        <span className="text-[10px] text-text-muted">Angka mengikuti filter aktif</span>
+                        <h2 className="text-base font-semibold text-text-primary">{is_personal ? 'Ringkasan saya' : 'Ringkasan kehadiran'}</h2>
+                        <span className="text-xs text-text-secondary">Angka mengikuti filter aktif</span>
                     </div>
                     <div className={summaryGridClass}>
                         {statsCards.map(({ key, ...card }) => <StatCard key={key || card.label} compact {...card} onClick={() => applyStatFilter(card.filter)} />)}
@@ -1493,7 +1501,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
                                     placeholder="Cari nama pegawai..."
-                                    className="h-11 pl-9 text-xs"
+                                    className="h-11 pl-9 text-sm"
                                     aria-label="Cari nama pegawai"
                                 />
                             </div>
@@ -1517,7 +1525,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                     {/* Filter bar: sheet di mobile, kartu biasa di desktop */}
                     <div
                         ref={filterSheetRef}
-                        className={`card p-5 ${filterSheetOpen ? 'fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-2xl rounded-b-none !border-b-0 pb-[calc(1.25rem+env(safe-area-inset-bottom))]' : 'hidden'} md:static md:block md:max-h-none md:overflow-visible md:rounded-card md:border-b md:pb-5`}
+                        className={`card p-5 ${filterSheetOpen ? 'fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-2xl rounded-b-none !border-b-0 pb-[calc(1.25rem+env(safe-area-inset-bottom))]' : 'hidden'} md:static md:block md:max-h-none md:overflow-visible md:rounded-lg md:border-b md:pb-5`}
                     >
                         <div className="sticky top-0 z-10 -mx-5 -mt-5 mb-4 flex items-center justify-between border-b border-border bg-white/95 px-5 py-3 backdrop-blur-sm md:hidden">
                             <p className="text-sm font-bold text-text-primary">Filter presensi</p>
@@ -1535,12 +1543,12 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
                                     placeholder="Cari nama pegawai..."
-                                    className="h-11 pl-9 text-xs"
+                                    className="h-11 pl-9 text-sm"
                                     aria-label="Cari nama pegawai"
                                 />
                                 </div>
                             )}
-                            <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                            <label className="flex flex-col gap-1 text-xs font-medium text-text-secondary">
                                 <span>Status</span>
                                 <Select className={filterSelect} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter status">
                                     <option value="">Semua Status</option>
@@ -1548,7 +1556,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                 </Select>
                             </label>
                             {canManage && auth.permissions?.includes('view_all_units') && (
-                                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                                <label className="flex flex-col gap-1 text-xs font-medium text-text-secondary">
                                     <span>Unit</span>
                                     <Select className={filterSelect} value={unitId} onChange={(e) => setUnitId(e.target.value)} aria-label="Filter unit">
                                         <option value="">Semua Unit</option>
@@ -1557,7 +1565,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                 </label>
                             )}
                             {canManage && (
-                                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                                <label className="flex flex-col gap-1 text-xs font-medium text-text-secondary">
                                     <span>Jenis</span>
                                     <Select className={filterSelect} value={jenisFilter} onChange={(e) => setJenisFilter(e.target.value)} aria-label="Filter jenis pegawai">
                                         <option value="">Semua Jenis</option>
@@ -1567,7 +1575,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                 </label>
                             )}
                             {canManage && (
-                                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                                <label className="flex flex-col gap-1 text-xs font-medium text-text-secondary">
                                     <span>Jadwal</span>
                                     <Select
                                         className={filterSelect}
@@ -1588,7 +1596,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                 </label>
                             )}
                             {canManage && (
-                                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                                <label className="flex flex-col gap-1 text-xs font-medium text-text-secondary">
                                     <span>Lembur</span>
                                     <Select className={filterSelect} value={lemburFilter} onChange={(e) => setLemburFilter(e.target.value)} aria-label="Filter lembur">
                                         <option value="">Semua Presensi</option>
@@ -1600,7 +1608,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                 </label>
                             )}
                             {canManage && (
-                                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                                <label className="flex flex-col gap-1 text-xs font-medium text-text-secondary">
                                     <span>Lokasi</span>
                                     <Select className={filterSelect} value={lokasiFilter} onChange={(e) => setLokasiFilter(e.target.value)} aria-label="Filter lokasi">
                                         <option value="">Semua Lokasi</option>
@@ -1611,7 +1619,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                 </label>
                             )}
                             {canManage && (
-                                <label className="flex flex-col gap-1 text-[11px] font-semibold text-text-secondary">
+                                <label className="flex flex-col gap-1 text-xs font-medium text-text-secondary">
                                     <span>GPS</span>
                                     <Select className={filterSelect} value={suspiciousFilter} onChange={(e) => setSuspiciousFilter(e.target.value)} aria-label="Filter GPS">
                                         <option value="">Semua GPS</option>
@@ -1790,7 +1798,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                             <StatusDistribution stats={s} />
                             <div className="hidden items-center justify-between border-b border-border bg-white px-4 py-3.5 md:flex sm:px-6">
                                 <div>
-                                    <h2 className="text-sm font-bold text-primary">Daftar Presensi</h2>
+                                    <h2 className="text-base font-semibold text-text-primary">Daftar Presensi</h2>
                                     <p className="mt-0.5 text-[11px] text-text-secondary">
                                         {viewMode === 'ringkas'
                                             ? `${rows.length} kelompok pegawai/tanggal di halaman ini`
@@ -1806,18 +1814,18 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                             )}
                             <div className={`overflow-x-auto lg:max-h-[72vh] lg:overflow-y-auto ${viewMode === 'ringkas' ? 'hidden md:block' : ''}`}>
                                 <table className="min-w-full divide-y divide-border">
-                                    <thead className="sticky top-0 z-10 border-b border-border bg-surface/95 backdrop-blur-sm">
+                                    <thead className="sticky top-0 z-10 border-b border-border bg-surface">
                                         <tr>
-                                            <th scope="col" onClick={() => toggleSort('nama')} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleSort('nama')} className="px-4 py-3.5 text-left text-[10px] font-bold text-text-secondary uppercase tracking-wider cursor-pointer select-none hover:text-primary">Pegawai & Unit <SortIcon col="nama" /></th>
-                                            <th scope="col" onClick={() => toggleSort('tanggal')} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleSort('tanggal')} className="px-4 py-3.5 text-left text-[10px] font-bold text-text-secondary uppercase tracking-wider cursor-pointer select-none hover:text-primary">Tanggal <SortIcon col="tanggal" /></th>
-                                            <th scope="col" className="hidden sm:table-cell px-4 py-3.5 text-left text-[10px] font-bold text-text-secondary uppercase tracking-wider">Jadwal</th>
-                                            <th scope="col" onClick={() => toggleSort('masuk')} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleSort('masuk')} className="px-4 py-3.5 text-left text-[10px] font-bold text-text-secondary uppercase tracking-wider cursor-pointer select-none hover:text-primary">Masuk <SortIcon col="masuk" /></th>
-                                            <th scope="col" onClick={() => toggleSort('keluar')} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleSort('keluar')} className="px-4 py-3.5 text-left text-[10px] font-bold text-text-secondary uppercase tracking-wider cursor-pointer select-none hover:text-primary">Keluar <SortIcon col="keluar" /></th>
-                                            <th scope="col" className="hidden md:table-cell px-4 py-3.5 text-left text-[10px] font-bold text-text-secondary uppercase tracking-wider">Foto</th>
-                                            <th scope="col" className="hidden lg:table-cell px-4 py-3.5 text-left text-[10px] font-bold text-text-secondary uppercase tracking-wider">Lembur</th>
-                                            <th scope="col" className="hidden lg:table-cell px-4 py-3.5 text-left text-[10px] font-bold text-text-secondary uppercase tracking-wider">Penugasan</th>
-                                            <th scope="col" onClick={() => toggleSort('status')} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleSort('status')} className="px-4 py-3.5 text-left text-[10px] font-bold text-text-secondary uppercase tracking-wider cursor-pointer select-none hover:text-primary">Status <SortIcon col="status" /></th>
-                                            {auth.permissions?.includes('manage_master_data') && <th scope="col" className="px-4 py-3.5 text-right text-[10px] font-bold text-text-secondary uppercase tracking-wider">Lokasi</th>}
+                                            <th scope="col" onClick={() => toggleSort('nama')} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleSort('nama')} className="px-4 py-3.5 text-left text-xs font-medium text-text-secondary cursor-pointer select-none hover:text-primary">Pegawai & Unit <SortIcon col="nama" /></th>
+                                            <th scope="col" onClick={() => toggleSort('tanggal')} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleSort('tanggal')} className="px-4 py-3.5 text-left text-xs font-medium text-text-secondary cursor-pointer select-none hover:text-primary">Tanggal <SortIcon col="tanggal" /></th>
+                                            <th scope="col" className="hidden sm:table-cell px-4 py-3.5 text-left text-xs font-medium text-text-secondary">Jadwal</th>
+                                            <th scope="col" onClick={() => toggleSort('masuk')} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleSort('masuk')} className="px-4 py-3.5 text-left text-xs font-medium text-text-secondary cursor-pointer select-none hover:text-primary">Masuk <SortIcon col="masuk" /></th>
+                                            <th scope="col" onClick={() => toggleSort('keluar')} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleSort('keluar')} className="px-4 py-3.5 text-left text-xs font-medium text-text-secondary cursor-pointer select-none hover:text-primary">Keluar <SortIcon col="keluar" /></th>
+                                            <th scope="col" className="hidden md:table-cell px-4 py-3.5 text-left text-xs font-medium text-text-secondary">Foto</th>
+                                            <th scope="col" className="hidden lg:table-cell px-4 py-3.5 text-left text-xs font-medium text-text-secondary">Lembur</th>
+                                            <th scope="col" className="hidden lg:table-cell px-4 py-3.5 text-left text-xs font-medium text-text-secondary">Penugasan</th>
+                                            <th scope="col" onClick={() => toggleSort('status')} tabIndex={0} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleSort('status')} className="px-4 py-3.5 text-left text-xs font-medium text-text-secondary cursor-pointer select-none hover:text-primary">Status <SortIcon col="status" /></th>
+                                            {auth.permissions?.includes('manage_master_data') && <th scope="col" className="px-4 py-3.5 text-right text-xs font-medium text-text-secondary">Lokasi</th>}
                                         </tr>
                                     </thead>
                                     <tbody className={`divide-y divide-border/50 ${processing ? 'opacity-60 pointer-events-none transition-opacity' : ''}`}>
@@ -1834,7 +1842,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                                         <div className="flex items-center gap-3">
                                                             <PegawaiAvatar pegawai={p.pegawai} />
                                                             <div className="min-w-0">
-                                                                <div className="text-sm font-bold text-primary truncate max-w-[220px] 2xl:max-w-[280px]">{nama}</div>
+                                                                <div className="text-base font-semibold text-text-primary truncate max-w-[220px] 2xl:max-w-[280px]">{nama}</div>
                                                                 <div className="text-[11px] text-text-secondary truncate max-w-[220px] 2xl:max-w-[280px]">
                                                                     {p.pegawai?.jabatans?.some(j => j.is_guru) ? 'Guru' : (p.pegawai?.jabatans?.map(j => j.nama).filter(Boolean).join(', ') || '—')}
                                                                     {' • '}{p.unit_sekolah?.nama || '—'}
@@ -1872,7 +1880,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                                     <td className="px-4 py-4 whitespace-nowrap">
                                                         {p.jam_masuk ? (
                                                             <div className="flex flex-col">
-                                                                <span className="font-mono text-sm font-bold text-primary">{p.jam_masuk.substring(0, 8)}</span>
+                                                                <span className="font-mono text-base font-semibold text-text-primary">{p.jam_masuk.substring(0, 8)}</span>
                                                                 {presensiLokasiLabel(p, 'masuk') ? (
                                                                     <span className="text-[11px] lowercase text-slate-500" title={p.foto_masuk && new Date(p.created_at) < new Date('2026-09-23T12:00:00') ? 'Foto overlay mungkin berbeda (data sebelum 23 Sep)' : undefined}>{presensiLokasiLabel(p, 'masuk').toLowerCase()}</span>
                                                                 ) : p.jarak_masuk_meter != null ? (
@@ -1884,7 +1892,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                                     <td className="px-4 py-4 whitespace-nowrap">
                                                         {p.jam_keluar ? (
                                                             <div className="flex flex-col">
-                                                                <span className="font-mono text-sm font-bold text-primary">{p.jam_keluar.substring(0, 8)}</span>
+                                                                <span className="font-mono text-base font-semibold text-text-primary">{p.jam_keluar.substring(0, 8)}</span>
                                                                 {presensiLokasiLabel(p, 'keluar') ? (
                                                                     <span className="text-[11px] lowercase text-slate-500" title={p.foto_keluar && new Date(p.created_at) < new Date('2026-09-23T12:00:00') ? 'Foto overlay mungkin berbeda (data sebelum 23 Sep)' : undefined}>{presensiLokasiLabel(p, 'keluar').toLowerCase()}</span>
                                                                 ) : durasi ? <span className="text-[11px] font-semibold text-emerald-600">{durasi}</span> : null}
@@ -1948,7 +1956,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                                                 <History className="h-4 w-4" />
                                                             </button>
                                                             {p.jarak_masuk_meter != null && (
-                                                                <span className="ml-1 font-mono text-[11px] font-semibold text-text-secondary">{p.jarak_masuk_meter}m</span>
+                                                                <span className="ml-1 font-mono text-xs font-medium text-text-secondary">{p.jarak_masuk_meter}m</span>
                                                             )}
                                                         </div>
                                                         {(p.lokasi_perlu_review || p.posisi_mencurigakan || p.is_pulang_awal) && (
@@ -1998,7 +2006,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                                     <CalendarDays className="h-5 w-5" />
                                                 </div>
                                                 <div>
-                                                    <div className="text-sm font-bold text-primary">{format(parseDate(p.tanggal), 'EEEE, d MMMM yyyy', { locale: id })}</div>
+                                                    <div className="text-base font-semibold text-text-primary">{format(parseDate(p.tanggal), 'EEEE, d MMMM yyyy', { locale: id })}</div>
                                                     <div className="mt-0.5 flex items-center gap-3 text-xs text-text-secondary">
                                                         <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Masuk <b className="font-mono text-primary">{p.jam_masuk?.substring(0, 8) || '—'}</b></span>
                                                         <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-rose-400" /> Keluar <b className="font-mono text-primary">{p.jam_keluar?.substring(0, 8) || '—'}</b></span>

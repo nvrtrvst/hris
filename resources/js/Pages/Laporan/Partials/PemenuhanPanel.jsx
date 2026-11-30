@@ -81,7 +81,8 @@ export default function PemenuhanPanel({ data, onSaved }) {
             <p className="mt-4 border-t border-border pt-3 text-sm">{summary.belum_tercatat} hari belum tercatat | {summary.alpa_terkonfirmasi} hari alpa terkonfirmasi | {summary.kejadian} temuan terbuka</p>
         </Card>
         <Card className="p-4 sm:p-5">
-            <h2 className="text-lg font-semibold">Target dan realisasi pegawai</h2>
+            <details>
+            <summary className="min-h-11 cursor-pointer text-lg font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Target dan realisasi pegawai <span className="ml-2 text-sm font-normal text-text-secondary">{data.matrix.length} pegawai</span></summary>
             <p className="mt-1 text-sm text-text-secondary">Hari sah mencakup izin, sakit, cuti, dan tugas luar yang disetujui. Kuota ditampilkan per minggu penuh. Target periode menambahkan kuota hanya untuk minggu yang tercakup penuh; minggu berjalan masih sementara.</p>
             <div className="mt-3 overflow-x-auto" role="region" aria-label="Target dan realisasi pegawai" tabIndex={0}>
                 <table className="w-full min-w-[700px] text-left text-sm">
@@ -97,6 +98,7 @@ export default function PemenuhanPanel({ data, onSaved }) {
                 </table>
             </div>
             {!data.matrix.length && <p className="py-3 text-sm">Tidak ada pegawai dalam cakupan ini.</p>}
+            </details>
         </Card>
         {data.comparison && <Card className="p-4 sm:p-5"><h2 className="text-lg font-semibold">Dibanding periode sebelumnya</h2><p className="text-sm text-text-secondary">{data.comparison.period.from} sampai {data.comparison.period.to}. Selisih dalam poin persentase; perbedaan hari wajib terlihat pada penyebut.</p><dl className="mt-3 grid gap-3 sm:grid-cols-3">{Object.entries(data.comparison.metrics).map(([key, value]) => <div key={key}><dt className="font-medium">{metrics[key]}</dt><dd className="text-sm">{value.current}/{value.denominator} vs {value.previous}/{value.previous_denominator} | {value.delta_pp === null ? 'Tidak berlaku' : (value.delta_pp > 0 ? '+' : '') + value.delta_pp + ' pp'}</dd></div>)}</dl></Card>}
         <Card className="p-4 sm:p-5">
