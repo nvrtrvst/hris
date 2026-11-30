@@ -76,6 +76,13 @@ const statusLabel = {
     penugasan: 'Penugasan',
 };
 
+const statusUas = {
+    hadir: 'Hadir',
+    telat: 'Terlambat',
+    belum_presensi: 'Belum presensi',
+    akan_datang: 'Akan datang',
+};
+
 export default function Pengawasan({ auth, units = [], defaults = {} }) {
     const initial = useRef(false);
     const previewAbort = useRef(null);
@@ -214,6 +221,35 @@ export default function Pengawasan({ auth, units = [], defaults = {} }) {
 
                     {!loading && preview && summary && (
                         <>
+                            {preview.exam_rows?.length > 0 && <Card className="overflow-hidden">
+                                <div className="border-b border-border px-4 py-3">
+                                    <h3 className="text-base font-semibold text-text-primary">Pengawasan UAS</h3>
+                                    <p className="mt-1 text-sm text-text-secondary">{preview.exam_summary.hadir} dari {preview.exam_summary.sesi} sesi sudah tercatat hadir; {preview.exam_summary.belum_presensi} sesi terlewat.</p>
+                                </div>
+                                <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border px-4 py-3 text-sm text-text-secondary">
+                                    <span>Hadir <strong className="text-text-primary">{preview.exam_summary.hadir}</strong></span>
+                                    <span>Terlambat <strong className="text-text-primary">{preview.exam_summary.terlambat}</strong></span>
+                                    <span>Belum presensi <strong className="text-text-primary">{preview.exam_summary.belum_presensi}</strong></span>
+                                    <span>Akan datang <strong className="text-text-primary">{preview.exam_summary.akan_datang}</strong></span>
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="min-w-full divide-y divide-border text-sm">
+                                        <thead className="bg-surface text-left text-xs font-medium text-text-secondary">
+                                            <tr>{['Tanggal / kegiatan', 'Sesi', 'Ruang', 'Pengawas', 'Status', 'Masuk / keluar'].map((label) => <th key={label} className="px-4 py-3">{label}</th>)}</tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-border">
+                                            {preview.exam_rows.map((row) => <tr key={`${row.presensi_id || row.pegawai}-${row.tanggal}-${row.jam_mulai}-${row.ruang}`}>
+                                                <td className="px-4 py-3"><span className="font-medium text-text-primary">{fmtDate(row.tanggal)}</span><span className="mt-1 block text-xs text-text-secondary">{row.kegiatan}</span></td>
+                                                <td className="whitespace-nowrap px-4 py-3 tabular-nums">{row.jam_mulai}–{row.jam_selesai}</td>
+                                                <td className="px-4 py-3">{row.ruang || '—'}<span className="mt-1 block text-xs text-text-secondary">{row.unit}</span></td>
+                                                <td className="px-4 py-3">{row.pegawai || 'Belum ditentukan'}</td>
+                                                <td className="px-4 py-3"><span className={`badge ${row.status === 'hadir' ? 'badge-success' : row.status === 'telat' ? 'badge-warning' : row.status === 'belum_presensi' ? 'badge-danger' : 'badge-neutral'}`}>{statusUas[row.status] || row.status}</span></td>
+                                                <td className="whitespace-nowrap px-4 py-3 tabular-nums">{row.jam_masuk || '—'} / {row.jam_keluar || '—'}</td>
+                                            </tr>)}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </Card>}
                             <PemenuhanPanel data={preview} onSaved={() => loadPreview(appliedParams || params)} />
                             <Card className="overflow-hidden">
                                 <div className="border-b border-border bg-surface px-4 py-3">

@@ -480,20 +480,20 @@ class PresensiController extends Controller
         $rows = AbsenSiswaSesi::with([
             'pegawai:id,nama_lengkap',
             'unitSekolah:id,nama',
-            'revisi' => fn (Builder $query) => $query->select([
+            'revisi' => fn ($query) => $query->select([
                 'id', 'absen_siswa_sesi_id', 'user_id', 'peran', 'ringkasan', 'alasan', 'created_at',
             ])->latest(),
             'revisi.user:id,name',
         ])
             ->withCount([
-                'details as hadir_count' => fn (Builder $query) => $query->where('status', 'hadir'),
-                'details as telat_count' => fn (Builder $query) => $query->where('status', 'telat'),
-                'details as izin_count' => fn (Builder $query) => $query->where('status', 'izin'),
-                'details as sakit_count' => fn (Builder $query) => $query->where('status', 'sakit'),
-                'details as alpa_count' => fn (Builder $query) => $query->where('status', 'alpa'),
+                'details as hadir_count' => fn ($query) => $query->where('status', 'hadir'),
+                'details as telat_count' => fn ($query) => $query->where('status', 'telat'),
+                'details as izin_count' => fn ($query) => $query->where('status', 'izin'),
+                'details as sakit_count' => fn ($query) => $query->where('status', 'sakit'),
+                'details as alpa_count' => fn ($query) => $query->where('status', 'alpa'),
                 'details as total_count',
             ])
-            ->with(['details' => fn (Builder $query) => $query
+            ->with(['details' => fn ($query) => $query
                 ->where('status', '!=', 'hadir')
                 ->orderBy('nama_snapshot')
                 ->select(['id', 'absen_siswa_sesi_id', 'nama_snapshot', 'nis', 'status', 'keterangan'])])

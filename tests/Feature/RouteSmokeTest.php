@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Announcement;
+use App\Models\AbsenSiswaSesi;
 use App\Models\Dokumen;
 use App\Models\HariLibur;
 use App\Models\Jabatan;
@@ -676,6 +677,13 @@ class RouteSmokeTest extends TestCase
             'jam_mulai' => '07:00',
             'jam_selesai' => '15:00',
             'status' => 'open',
+        ]);
+        $this->absenSiswaSesi = AbsenSiswaSesi::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'pegawai_id' => $this->pegawai->id,
+            'tanggal' => now()->toDateString(),
+            'class_id' => 'smoke-class',
+            'class_label' => 'Kelas Smoke',
         ]);
         $this->piketSiswaTerlambat = PiketSiswaTerlambat::create([
             'unit_sekolah_id' => $this->unit->id,
@@ -1798,6 +1806,7 @@ class RouteSmokeTest extends TestCase
             'user' => $this->adminUnit->id,
             'unit_sekolah' => $this->unit->id,
             'jadwal' => $routeName === 'jadwal.destroy' ? $this->jadwal2->id : $this->jadwal->id,
+            'sesi' => $this->absenSiswaSesi->id,
             'pekan_ujian' => $this->pekanUjian->id,
             'presensi' => match ($routeName) {
                 'presensi.approveLembur' => $this->presensiLembur->id,
