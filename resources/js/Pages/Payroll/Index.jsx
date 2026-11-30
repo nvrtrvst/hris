@@ -157,14 +157,19 @@ export default function Index({ auth, penggajians, stats = {}, periodeOptions = 
                         <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                             <div>
                                 <h4 className="text-sm font-bold text-primary">Hapus Draft</h4>
-                                <p className="mt-1 text-xs text-text-secondary">Hapus semua data draft periode ini</p>
+                                <p className="mt-1 text-xs text-text-secondary">
+                                    {filterPeriode
+                                        ? `Hapus semua draft periode ${filterPeriode} ${auth.permissions?.includes('view_all_units') ? 'di semua unit.' : 'dalam cakupan unit Anda.'}`
+                                        : 'Pilih satu periode pada filter sebelum menghapus draft.'}
+                                </p>
                             </div>
                             <Button
                                 variant="secondary"
                                 size="sm"
+                                disabled={!filterPeriode || processing}
                                 onClick={() => {
-                                    if (confirm(`Yakin hapus semua draft slip gaji periode ${filterPeriode}?`)) {
-                                        router.delete(route('penggajian.destroyPeriod'), { preserveState: true, preserveScroll: true, body: { periode_bulan: filterPeriode } });
+                                    if (confirm(`Hapus semua draft payroll periode ${filterPeriode}${auth.permissions?.includes('view_all_units') ? ' di semua unit' : ' dalam cakupan unit Anda'}? Draft yang sudah final atau dibayar tetap aman.`)) {
+                                        router.delete(route('penggajian.destroy-period'), { data: { periode_bulan: filterPeriode }, preserveState: true, preserveScroll: true });
                                     }
                                 }}
                             >

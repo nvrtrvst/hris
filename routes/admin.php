@@ -247,6 +247,9 @@ Route::middleware('auth:web_admin')->group(function () {
     // tidak diimplementasikan; UI memakai modal di index). Menghindari GET → 500.
     Route::resource('komponen-gaji', KomponenGajiController::class)->only(['index', 'store', 'update', 'destroy'])->middleware(['throttle:60,1', 'can:manage_payroll']);
     Route::resource('skala-masa-bakti', SkalaMasaBaktiController::class)->only(['index', 'store', 'destroy'])->middleware(['throttle:60,1', 'can:manage_payroll']);
+    Route::put('skala-masa-bakti/{skalaMasaBakti}', [SkalaMasaBaktiController::class, 'update'])
+        ->middleware(['throttle:60,1', 'can:manage_payroll'])
+        ->name('skala-masa-bakti.update');
     Route::resource('tugas-luar', TugasLuarController::class)->only(['index', 'store', 'destroy'])->middleware(['throttle:60,1', 'can:manage_master_data']);
 
     // Payroll Reference (lookup_reference komponen gaji)
@@ -266,11 +269,13 @@ Route::middleware('auth:web_admin')->group(function () {
     // Atur Nominal Spesifik per Pegawai (Manual / Import Excel)
     Route::get('komponen-gaji/{komponen_gaji}/pegawai', [PegawaiKomponenController::class, 'index'])->name('komponen-gaji.pegawai.index');
     Route::post('komponen-gaji/{komponen_gaji}/pegawai/batch', [PegawaiKomponenController::class, 'updateBatch'])
-        ->middleware('throttle:60,1')
+        ->middleware(['throttle:60,1', 'can:manage_payroll'])
         ->name('komponen-gaji.pegawai.batch');
-    Route::get('komponen-gaji/{komponen_gaji}/pegawai/template', [PegawaiKomponenController::class, 'downloadTemplate'])->name('komponen-gaji.pegawai.template');
+    Route::get('komponen-gaji/{komponen_gaji}/pegawai/template', [PegawaiKomponenController::class, 'downloadTemplate'])
+        ->middleware('can:manage_payroll')
+        ->name('komponen-gaji.pegawai.template');
     Route::post('komponen-gaji/{komponen_gaji}/pegawai/import', [PegawaiKomponenController::class, 'import'])
-        ->middleware('throttle:30,1')
+        ->middleware(['throttle:30,1', 'can:manage_payroll'])
         ->name('komponen-gaji.pegawai.import');
 
     // Penggajian — Run Payroll Wizard
@@ -288,6 +293,7 @@ Route::middleware('auth:web_admin')->group(function () {
         ->name('penggajian.run.worksheet_finalize');
 
     Route::delete('penggajian/destroy-period', [PenggajianController::class, 'destroyPeriod'])
+        ->middleware('throttle:30,1')
         ->name('penggajian.destroy-period');
     Route::delete('penggajian/{id}', [PenggajianController::class, 'destroy'])
         ->middleware('throttle:60,1')
@@ -488,7 +494,9 @@ Route::middleware('auth:web_admin')->group(function () {
 
     // PDF slip gaji + export bank (F3)
     Route::get('penggajian/{id}/pdf', [PenggajianController::class, 'pdf'])->whereNumber('id')->name('penggajian.pdf');
-    Route::get('penggajian/export-bank', [PenggajianController::class, 'exportBank'])->name('penggajian.export-bank');
+    Route::get('penggajian/export-bank', [PenggajianController::class, 'exportBank'])
+        ->middleware(['throttle:10,1', 'can:view_sensitive_data'])
+        ->name('penggajian.export-bank');
 
     // Pengaturan Master (Superadmin)
     Route::middleware('can:manage_master_data')->group(function () {

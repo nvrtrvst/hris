@@ -29,6 +29,7 @@ use App\Services\KeuanganClient;
 use App\Services\LaporanPdfService;
 use App\Services\PresensiPersonalReportService;
 use App\Services\TugasLuarCoverageService;
+use App\Services\UasDutyCalendar;
 use App\Traits\CalculatesDistance;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -785,7 +786,7 @@ class PresensiController extends Controller
     {
         $user = auth()->user();
         $pegawais = Pegawai::where('status_aktif', 'aktif')
-            ->with(['units.presensiModeHistories', 'jabatans', 'mapels', 'jadwals:id,pegawai_id,hari,jenis_jadwal']);
+            ->with(['units.presensiModeHistories', 'jabatans', 'mapels', 'jadwals:id,pegawai_id,unit_sekolah_id,hari,jenis_jadwal']);
         $request = $request ?? request();
 
         if ($this->isPimpinanReadOnly($user)) {
@@ -885,6 +886,15 @@ class PresensiController extends Controller
             ->get()
             ->groupBy('pegawai_id');
 
+        $calendarEmployees = $jadwals->map(fn ($items) => $items->first()->pegawai)->filter()->values();
+        $calendarEmployees->loadMissing(['units', 'jabatans', 'mapels']);
+        $uasCalendar = app(UasDutyCalendar::class)->forEmployees(
+            $calendarEmployees,
+            $jadwals->flatten()->pluck('unit_sekolah_id')->filter()->unique()->map(fn ($id) => (int) $id)->all(),
+            $tanggalMulai,
+            $tanggalAkhir,
+        );
+
         if ($jadwals->isEmpty()) {
             return $presensis;
         }
@@ -925,6 +935,11 @@ class PresensiController extends Controller
 
                 foreach ($tanggalList as $tanggal => $hari) {
                     if ($jadwal->hari !== $hari) {
+                        continue;
+                    }
+
+                    if ($pegawai->isPendidik()
+                        && UasDutyCalendar::state($uasCalendar, $pegawaiId, $unitId, $tanggal) !== null) {
                         continue;
                     }
 
@@ -1024,6 +1039,45 @@ class PresensiController extends Controller
         }
 
         $hariMengajar = $pegawai->hariJadwalMengajar();
+        $pegawai->loadMissing('jadwals');
+
+        $units = $pegawai->relationLoaded('units') ? $pegawai->units : $pegawai->units()->get();
+        $uasCalendar = app(UasDutyCalendar::class)->forEmployees(
+            collect([$pegawai]),
+            $units->pluck('id')->map(fn ($id) => (int) $id)->all(),
+            $start,
+            $end,
+        );
+
+        $tanggalAktifNonLibur = false;
+        for ($date = $start->copy()->startOfDay(); $date->lte($end); $date->addDay()) {
+            $states = $units->mapWithKeys(fn ($item) => [
+                (int) $item->id => UasDutyCalendar::state($uasCalendar, $pegawai->id, $item->id, $date),
+            ]);
+            if ($states->contains(UasDutyCalendar::MENGAWAS)) {
+                return true;
+            }
+            $primaryState = $states->get((int) $unit->id);
+            $hari = $date->locale('id')->translatedFormat('l');
+            if ($primaryState === UasDutyCalendar::LIBUR) {
+                $adaJadwalUnitLain = $pegawai->jadwals->contains(fn ($jadwal) => (int) $jadwal->unit_sekolah_id !== (int) $unit->id
+                    && $jadwal->hari === $hari
+                    && $jadwal->jenis_jadwal !== 'piket'
+                    && UasDutyCalendar::state($uasCalendar, $pegawai->id, $jadwal->unit_sekolah_id, $date) === null
+                );
+                if ($adaJadwalUnitLain) {
+                    return true;
+                }
+
+                continue;
+            }
+
+            $tanggalAktifNonLibur = true;
+        }
+
+        if (! $tanggalAktifNonLibur) {
+            return false;
+        }
 
         foreach ($unit->modeSegments($start, $end) as $segment) {
             if ($segment['mode'] !== UnitPresensiModeHistory::MODE_HANYA_JADWAL) {
@@ -1062,7 +1116,7 @@ class PresensiController extends Controller
         $endDate = $request->end_date ?? Carbon::today()->toDateString();
 
         $pegawais = Pegawai::where('status_aktif', 'aktif')
-            ->with(['units.presensiModeHistories', 'jabatans', 'mapels', 'jadwals:id,pegawai_id,hari,jenis_jadwal']);
+            ->with(['units.presensiModeHistories', 'jabatans', 'mapels', 'jadwals:id,pegawai_id,unit_sekolah_id,hari,jenis_jadwal']);
         $this->scopeBelumPresensi($pegawais, $startDate, $endDate);
 
         $selfPegawai = $isPersonal ? Pegawai::where('user_id', auth()->id())->first() : null;
@@ -1190,7 +1244,7 @@ class PresensiController extends Controller
         $endDate = $validated['end_date'] ?? $startDate;
 
         $pegawais = Pegawai::where('status_aktif', 'aktif')
-            ->with(['units.presensiModeHistories', 'jabatans', 'mapels', 'jadwals:id,pegawai_id,hari,jenis_jadwal']);
+            ->with(['units.presensiModeHistories', 'jabatans', 'mapels', 'jadwals:id,pegawai_id,unit_sekolah_id,hari,jenis_jadwal']);
         $this->scopeBelumPresensi($pegawais, $startDate, $endDate);
 
         // Scope unit sama dengan handleBelumPresensi()

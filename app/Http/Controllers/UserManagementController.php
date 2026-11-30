@@ -15,7 +15,10 @@ class UserManagementController extends Controller
     public function index(Request $request)
     {
         $search = $request->input('search');
-        $query = User::with(['roles', 'permissions', 'unitSekolah']);
+        $query = User::with(['roles', 'unitSekolah']);
+        if (! $request->user()->can('view_all_units')) {
+            $query->whereDoesntHave('roles', fn ($roles) => $roles->where('name', 'superadmin'));
+        }
 
         if ($search) {
             $query->where(function ($q) use ($search) {
@@ -41,7 +44,10 @@ class UserManagementController extends Controller
 
     public function create()
     {
-        $allRoles = Role::all();
+        $allRoles = Role::query()
+            ->when(! auth()->user()->can('view_all_units'), fn ($query) => $query->where('name', '!=', 'superadmin'))
+            ->with('permissions')
+            ->orderBy('name')->get();
         $unitSekolah = UnitSekolah::all();
 
         return Inertia::render('Users/Create', [
@@ -79,9 +85,13 @@ class UserManagementController extends Controller
 
     public function edit(User $user)
     {
+        abort_if($user->hasRole('superadmin') && ! auth()->user()->can('view_all_units'), 403);
         $user->load(['roles', 'permissions', 'unitSekolah']);
-        $allPermissions = Permission::all();
-        $allRoles = Role::all();
+        $allPermissions = auth()->user()->can('view_all_units') ? Permission::orderBy('name')->get() : collect();
+        $allRoles = Role::query()
+            ->when(! auth()->user()->can('view_all_units'), fn ($query) => $query->where('name', '!=', 'superadmin'))
+            ->with('permissions')
+            ->orderBy('name')->get();
 
         return Inertia::render('Users/Edit', [
             'userData' => $user, // Avoid conflict with auth.user
@@ -92,6 +102,7 @@ class UserManagementController extends Controller
 
     public function update(Request $request, User $user)
     {
+        abort_if($user->hasRole('superadmin') && ! $request->user()->can('view_all_units'), 403);
         $request->validate([
             'role' => 'nullable|string|exists:roles,name',
             'permissions' => 'nullable|array',
@@ -116,8 +127,6 @@ class UserManagementController extends Controller
                 abort(403, 'Hanya Super Admin yang dapat mengubah permission langsung.');
             }
             $user->syncPermissions($request->permissions);
-        } else {
-            $user->syncPermissions([]); // Revoke all direct permissions if array is missing/empty
         }
 
         if ($request->filled('password')) {

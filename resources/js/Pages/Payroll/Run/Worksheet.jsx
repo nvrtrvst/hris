@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, Input, Label, PageHeader } from '@/Components/AdminUI';
 import Modal from '@/Components/Modal';
 import axios from 'axios';
 import { formatRupiah } from '@/Utils/format';
+import RupiahInput from '@/Components/RupiahInput';
 import {
     ArrowLeft,
     ArrowRight,
@@ -38,6 +39,7 @@ const pegawaiInitials = (nama = '') =>
     nama.split(' ').map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
 
 export default function RunPayrollWorksheet({ auth, month, year, periode, unit = null }) {
+    const canEdit = !auth.permissions?.includes('view_all_units');
     const [rows, setRows] = useState([]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
@@ -46,6 +48,15 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
     // Status simpan per baris: undefined | 'saving' | 'saved' | 'error'
     const [saveState, setSaveState] = useState({});
     const [dirtyIds, setDirtyIds] = useState(() => new Set());
+    const rowsRef = useRef(rows);
+    const dirtyRef = useRef(dirtyIds);
+    const inFlightRef = useRef(new Map());
+    const editVersionRef = useRef(new Map());
+    rowsRef.current = rows;
+    dirtyRef.current = dirtyIds;
+    const [confirmAction, setConfirmAction] = useState(null);
+    const [confirmBusy, setConfirmBusy] = useState(false);
+    const [confirmError, setConfirmError] = useState('');
 
     // Modal tambah komponen khusus (ad-hoc)
     const [adHocTipe, setAdHocTipe] = useState(null); // null | 'pendapatan' | 'potongan'
@@ -139,14 +150,19 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
         const idx = detailIndexByRow.get(rowId)?.get(col.key);
         if (idx === undefined) return;
 
-        setRows((prev) => prev.map((r) => {
+        const nextRows = rowsRef.current.map((r) => {
             if (r.id !== rowId) return r;
             const details = [...r.details];
             details[idx] = { ...details[idx], nominal: value === '' ? 0 : Number(value) };
 
             return { ...r, details };
-        }));
-        setDirtyIds((prev) => new Set(prev).add(rowId));
+        });
+        rowsRef.current = nextRows;
+        setRows(nextRows);
+        editVersionRef.current.set(rowId, (editVersionRef.current.get(rowId) || 0) + 1);
+        const nextDirty = new Set(dirtyRef.current).add(rowId);
+        dirtyRef.current = nextDirty;
+        setDirtyIds(nextDirty);
         setSaveState((prev) => {
             const next = { ...prev };
             delete next[rowId];
@@ -157,29 +173,41 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
 
     // ── Simpan per baris (hanya jika dirty) ──
     const saveRow = (row) => {
-        if (!dirtyIds.has(row.id)) return;
+        if (!dirtyRef.current.has(row.id)) return Promise.resolve(true);
+        const inFlight = inFlightRef.current.get(row.id);
+        if (inFlight) return inFlight.then((ok) => ok && dirtyRef.current.has(row.id)
+            ? saveRow(rowsRef.current.find((item) => item.id === row.id) || row)
+            : ok);
 
+        const current = rowsRef.current.find((item) => item.id === row.id) || row;
+        const version = editVersionRef.current.get(row.id) || 0;
         setSaveState((prev) => ({ ...prev, [row.id]: 'saving' }));
-        axios.post(route('penggajian.run.worksheet_save', { month, year }), {
-            penggajian_id: row.id,
-            details: row.details,
+        const request = axios.post(route('penggajian.run.worksheet_save', { month, year }), {
+            penggajian_id: current.id,
+            details: current.details,
         }).then(() => {
-            setDirtyIds((prev) => {
-                const next = new Set(prev);
+            if ((editVersionRef.current.get(row.id) || 0) === version) {
+                const next = new Set(dirtyRef.current);
                 next.delete(row.id);
-
+                dirtyRef.current = next;
+                setDirtyIds(next);
+                setSaveState((prev) => ({ ...prev, [row.id]: 'saved' }));
+            }
+            return true;
+        }).catch(() => {
+            setSaveState((prev) => ({ ...prev, [row.id]: 'error' }));
+            return false;
+        }).finally(() => inFlightRef.current.delete(row.id));
+        inFlightRef.current.set(row.id, request);
+        return request.then((ok) => {
+            if (ok && dirtyRef.current.has(row.id)) return saveRow(rowsRef.current.find((item) => item.id === row.id) || row);
+            if (ok) setTimeout(() => setSaveState((prev) => {
+                const next = { ...prev };
+                delete next[row.id];
                 return next;
-            });
-            setSaveState((prev) => ({ ...prev, [row.id]: 'saved' }));
-            setTimeout(() => {
-                setSaveState((prev) => {
-                    const next = { ...prev };
-                    delete next[row.id];
-
-                    return next;
-                });
-            }, 2500);
-        }).catch(() => setSaveState((prev) => ({ ...prev, [row.id]: 'error' })));
+            }), 2500);
+            return ok;
+        });
     };
 
     /**
@@ -188,58 +216,18 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
      * Baris yang sedang 'saving' dilewati (hindari double-POST dgn saveRow blur).
      */
     const saveAllDirty = async () => {
-        const pending = rows.filter((r) => dirtyIds.has(r.id) && saveState[r.id] !== 'saving');
-        if (pending.length === 0) return true;
-
-        pending.forEach((r) => setSaveState((prev) => ({ ...prev, [r.id]: 'saving' })));
-
-        const results = await Promise.all(pending.map(async (r) => {
-            try {
-                await axios.post(
-                    route('penggajian.run.worksheet_save', { month, year }),
-                    { penggajian_id: r.id, details: r.details },
-                );
-                setDirtyIds((prev) => {
-                    const next = new Set(prev);
-                    next.delete(r.id);
-
-                    return next;
-                });
-                setSaveState((prev) => ({ ...prev, [r.id]: 'saved' }));
-                setTimeout(() => {
-                    setSaveState((prev) => {
-                        const next = { ...prev };
-                        delete next[r.id];
-
-                        return next;
-                    });
-                }, 2500);
-
-                return true;
-            } catch {
-                setSaveState((prev) => ({ ...prev, [r.id]: 'error' }));
-
-                return false;
-            }
-        }));
-
-        return results.every(Boolean);
-    };
-
-    const finalize = async () => {
-        if (dirtyCount > 0) {
-            if (!confirm(`Masih ada ${dirtyCount} baris belum disimpan. Simpan dulu sebelum mengunci payroll?`)) return;
-            const allSaved = await saveAllDirty();
-            if (!allSaved) {
-                alert('Gagal menyimpan sebagian perubahan. Baris yang error ditandai merah — perbaiki lalu coba lagi.');
-
-                return;
-            }
+        while (dirtyRef.current.size > 0) {
+            const pending = [...dirtyRef.current]
+                .map((id) => rowsRef.current.find((row) => row.id === id))
+                .filter(Boolean);
+            if (!pending.length) return false;
+            const results = await Promise.all(pending.map(saveRow));
+            if (results.some((ok) => !ok)) return false;
         }
-        if (!confirm('Kunci Penggajian? Setelah dikunci, data tidak bisa diubah dan slip gaji siap didownload.')) return;
-
-        router.post(route('penggajian.run.worksheet_finalize', { month, year }));
+        return true;
     };
+
+    const finalize = () => setConfirmAction({ type: 'finalize' });
 
     // ── Komponen khusus (ad-hoc) ──
     const openAdHoc = (tipe) => {
@@ -262,24 +250,51 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
             return;
         }
 
-        setRows((prev) => prev.map((r) => ({
+        const nextRows = rowsRef.current.map((r) => ({
             ...r,
             details: [...r.details, { komponen_gaji_id: null, nama_komponen: nama, tipe: adHocTipe, nominal: 0 }],
-        })));
-        setDirtyIds((prev) => new Set([...prev, ...rows.map((r) => r.id)]));
+        }));
+        rowsRef.current = nextRows;
+        setRows(nextRows);
+        const nextDirty = new Set([...dirtyRef.current, ...rows.map((r) => r.id)]);
+        dirtyRef.current = nextDirty;
+        setDirtyIds(nextDirty);
         setAdHocTipe(null);
         setAdHocName('');
         setAdHocError('');
     };
 
-    const removeAdHocColumn = (col) => {
-        if (!confirm(`Hapus kolom "${col.nama_komponen}" dari semua pegawai?`)) return;
+    const removeAdHocColumn = (col) => setConfirmAction({ type: 'remove-column', column: col });
 
-        setRows((prev) => prev.map((r) => ({
-            ...r,
-            details: r.details.filter((d) => keyOf(d) !== col.key),
-        })));
-        setDirtyIds((prev) => new Set([...prev, ...rows.map((r) => r.id)]));
+    const runConfirmedAction = async () => {
+        setConfirmBusy(true);
+        setConfirmError('');
+        if (confirmAction?.type === 'finalize') {
+            const allSaved = await saveAllDirty();
+            if (!allSaved) {
+                setConfirmBusy(false);
+                setConfirmError('Sebagian perubahan gagal disimpan. Periksa baris bertanda gagal, lalu coba lagi.');
+                return;
+            }
+            router.post(route('penggajian.run.worksheet_finalize', { month, year }), unit ? { unit } : {}, {
+                onFinish: () => {
+                    setConfirmBusy(false);
+                    setConfirmAction(null);
+                },
+            });
+            return;
+        }
+        if (confirmAction?.type === 'remove-column') {
+            const { column } = confirmAction;
+            const nextRows = rowsRef.current.map((r) => ({ ...r, details: r.details.filter((d) => keyOf(d) !== column.key) }));
+            rowsRef.current = nextRows;
+            setRows(nextRows);
+            const nextDirty = new Set([...dirtyRef.current, ...rowsRef.current.map((r) => r.id)]);
+            dirtyRef.current = nextDirty;
+            setDirtyIds(nextDirty);
+        }
+        setConfirmBusy(false);
+        setConfirmAction(null);
     };
 
     const SaveStateChip = ({ row }) => {
@@ -352,23 +367,23 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                         <p className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
                             <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" /> Periode {periode}</span>
                             <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">Draft</span>
-                            <span className="text-[11px] text-text-muted">Edit sel → tersimpan otomatis saat sel ditinggalkan.</span>
+                            <span className="text-[11px] text-text-muted">{canEdit ? 'Edit sel → tersimpan otomatis saat sel ditinggalkan.' : 'Akses baca saja. Perubahan payroll dilakukan operator unit.'}</span>
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
-                            <Button variant="secondary" size="sm" className="border-emerald-200 text-emerald-700 hover:bg-emerald-50" onClick={() => openAdHoc('pendapatan')}>
+                            {canEdit && <Button variant="secondary" size="sm" className="border-emerald-200 text-emerald-700 hover:bg-emerald-50" onClick={() => openAdHoc('pendapatan')}>
                                 <Plus className="h-3.5 w-3.5" /> Pendapatan Khusus
-                            </Button>
-                            <Button variant="secondary" size="sm" className="border-rose-200 text-rose-600 hover:bg-rose-50" onClick={() => openAdHoc('potongan')}>
+                            </Button>}
+                            {canEdit && <Button variant="secondary" size="sm" className="border-rose-200 text-rose-600 hover:bg-rose-50" onClick={() => openAdHoc('potongan')}>
                                 <Minus className="h-3.5 w-3.5" /> Potongan Khusus
-                            </Button>
-                            {dirtyCount > 0 && (
+                            </Button>}
+                            {canEdit && dirtyCount > 0 && (
                                 <Button variant="secondary" size="sm" onClick={() => saveAllDirty()}>
                                     <Save className="h-3.5 w-3.5" /> Simpan Semua ({dirtyCount})
                                 </Button>
                             )}
-                            <Button size="sm" onClick={finalize}>
+                            {canEdit && <Button size="sm" onClick={finalize}>
                                 <Lock className="h-3.5 w-3.5" /> Finalisasi (Kunci)
-                            </Button>
+                            </Button>}
                         </div>
                     </div>
 
@@ -407,7 +422,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                 <div className="flex flex-col gap-3 border-b border-border bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                                     <p className="text-xs text-text-secondary">
                                         <b className="text-primary">{rows.length}</b> pegawai · <b className="text-emerald-600">{columns.filter((c) => c.tipe === 'pendapatan').length}</b> kolom pendapatan · <b className="text-rose-600">{columns.filter((c) => c.tipe === 'potongan').length}</b> kolom potongan
-                                        <span className="ml-2 hidden text-[11px] text-text-muted md:inline">Sel kosong = tidak dihitung. Set 0 = pakai nilai default.</span>
+                                        <span className="ml-2 hidden text-[11px] text-text-muted md:inline">Nilai 0 menghilangkan komponen itu dari total payroll.</span>
                                     </p>
                                     <div className="relative w-full sm:w-64">
                                         <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-text-muted" />
@@ -433,7 +448,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                                     <th key={col.key} className={`sticky top-0 bg-surface z-30 px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wider border-b border-border border-r min-w-[110px] ${col.tipe === 'pendapatan' ? 'text-emerald-600' : 'text-rose-600'}`}>
                                                         <span className="inline-flex items-center gap-1">
                                                             {col.tipe === 'pendapatan' ? '+' : '−'} {col.nama_komponen}
-                                                            {col.isAdHoc && (
+                                                                    {canEdit && col.isAdHoc && (
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => removeAdHocColumn(col)}
@@ -479,13 +494,11 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                                                     <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2">
                                                                         <span className="text-[9px] text-text-muted">Rp</span>
                                                                     </div>
-                                                                    <input
-                                                                        type="number"
-                                                                        min="0"
-                                                                        step="0.01"
+                                                                    <RupiahInput
+                                                                        readOnly={!canEdit}
                                                                         className="input-field w-full rounded-none border-0 border-b border-transparent bg-transparent py-1 pl-5 pr-2 text-right text-[11px] shadow-none hover:border-border focus:border-primary focus:ring-0"
                                                                         value={detail.nominal}
-                                                                        onChange={(e) => updateCell(p.id, col, e.target.value)}
+                                                                        onChange={(value) => updateCell(p.id, col, value)}
                                                                         onBlur={() => saveRow(p)}
                                                                         onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
                                                                     />
@@ -558,7 +571,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                     )}
             </div>
 
-            <Modal show={adHocTipe !== null} onClose={() => setAdHocTipe(null)} maxWidth="sm">
+            <Modal show={canEdit && adHocTipe !== null} onClose={() => setAdHocTipe(null)} maxWidth="sm">
                 <form onSubmit={submitAdHoc} className="px-6 py-5">
                     <div className="flex items-center gap-3 mb-4">
                         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${adHocTipe === 'pendapatan' ? 'bg-emerald-100' : 'bg-rose-100'}`}>
@@ -591,6 +604,34 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                         <Button type="submit">Tambah Kolom</Button>
                     </div>
                 </form>
+            </Modal>
+            <Modal show={canEdit && Boolean(confirmAction)} onClose={() => !confirmBusy && setConfirmAction(null)} maxWidth="md">
+                <div className="space-y-4 p-6">
+                    <h2 className="text-lg font-bold text-text-primary">
+                        {confirmAction?.type === 'finalize' ? 'Finalisasi payroll?' : 'Hapus kolom komponen khusus?'}
+                    </h2>
+                    {confirmAction?.type === 'finalize' ? (
+                        <>
+                            <p className="text-sm text-text-secondary">
+                                Payroll {periode}{unit ? ' untuk unit terpilih' : ''}, {rows.length} pegawai, total bersih {formatRupiah(summary.bersih)}.
+                            </p>
+                            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                                {dirtyCount > 0 ? `${dirtyCount} baris belum tersimpan. Sistem menyimpan semuanya sebelum mengunci.` : 'Draf akan dikunci dan siap dibayar. Setelah dikunci, nominal tidak dapat diedit.'}
+                            </div>
+                        </>
+                    ) : (
+                        <p className="text-sm text-text-secondary">
+                            Kolom “{confirmAction?.column?.nama_komponen}” dihapus dari seluruh {rows.length} pegawai. Simpan perubahan agar penghapusan tercatat.
+                        </p>
+                    )}
+                    {confirmError && <p role="alert" className="text-sm text-danger">{confirmError}</p>}
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="secondary" disabled={confirmBusy} onClick={() => setConfirmAction(null)}>Batal</Button>
+                        <Button type="button" disabled={confirmBusy} onClick={runConfirmedAction}>
+                            {confirmBusy ? 'Memproses…' : confirmAction?.type === 'finalize' ? 'Simpan & kunci' : 'Hapus kolom'}
+                        </Button>
+                    </div>
+                </div>
             </Modal>
         </AdminShell>
     );

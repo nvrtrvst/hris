@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Jabatan;
+use App\Models\Jadwal;
 use App\Models\Pegawai;
+use App\Models\PekanUjian;
 use App\Models\Presensi;
 use App\Models\UnitSekolah;
 use App\Models\User;
@@ -92,6 +94,33 @@ class PresensiBelumPresensiStatsTest extends TestCase
                 ->where('presensis.data.0.pegawai_id', $bawahan->id)
                 ->where('stats.belum_presensi', 1)
             );
+    }
+
+    public function test_jadwal_uas_tidak_membuat_presensi_500_saat_unit_jadwal_dimuat(): void
+    {
+        $pegawai = $this->buatPegawai('Guru Jadwal Lama');
+        PekanUjian::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'nama' => 'UAS',
+            'tanggal_mulai' => Carbon::today()->toDateString(),
+            'tanggal_selesai' => Carbon::today()->toDateString(),
+        ]);
+        Jadwal::create([
+            'pegawai_id' => $pegawai->id,
+            'unit_sekolah_id' => $this->unit->id,
+            'kelas_label' => '7A',
+            'hari' => Carbon::today()->locale('id')->translatedFormat('l'),
+            'jam_mulai' => '07:00:00',
+            'jam_selesai' => '08:00:00',
+            'jenis_jadwal' => 'mengajar',
+            'tahun_ajaran' => '2026/2027',
+            'semester' => 1,
+        ]);
+
+        $this->actingAs($this->superadmin, 'web_admin')
+            ->get(route('presensi.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('stats.belum_presensi', 0));
     }
 
     private function buatPegawai(string $nama, ?User $user = null): Pegawai

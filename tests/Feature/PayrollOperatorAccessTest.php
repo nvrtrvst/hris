@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Exports\PegawaiKomponenExport;
 use App\Models\Jabatan;
+use App\Models\KomponenGaji;
 use App\Models\Pegawai;
 use App\Models\Penggajian;
 use App\Models\UnitSekolah;
@@ -190,6 +192,19 @@ class PayrollOperatorAccessTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_superadmin_tidak_bisa_mengubah_detail_worksheet(): void
+    {
+        [$month, $year] = explode('-', $this->periode);
+        $this->actingAs($this->superadmin, 'web_admin')
+            ->post(route('penggajian.run.worksheet_save', ['month' => $month, 'year' => $year]), [
+                'penggajian_id' => $this->draftA->id,
+                'details' => [['komponen_gaji_id' => null, 'nama_komponen' => 'Bonus', 'tipe' => 'pendapatan', 'nominal' => 100000]],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('penggajian', ['id' => $this->draftA->id, 'gaji_bersih' => 2000000]);
+    }
+
     public function test_operator_finalize_hanya_draft_unitnya(): void
     {
         [$month, $year] = explode('-', $this->periode);
@@ -218,5 +233,126 @@ class PayrollOperatorAccessTest extends TestCase
             ->assertForbidden();
 
         $this->assertDatabaseHas('penggajian', ['id' => $this->draftB->id, 'status' => 'draft']);
+    }
+
+    public function test_operator_tidak_bisa_simpan_worksheet_pegawai_unit_lain(): void
+    {
+        [$month, $year] = explode('-', $this->periode);
+
+        $this->actingAs($this->operator, 'web_admin')
+            ->post(route('penggajian.run.worksheet_save', ['month' => $month, 'year' => $year]), [
+                'penggajian_id' => $this->draftB->id,
+                'details' => [['komponen_gaji_id' => null, 'nama_komponen' => 'Bonus', 'tipe' => 'pendapatan', 'nominal' => 100000]],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('penggajian', ['id' => $this->draftB->id, 'gaji_bersih' => 2000000]);
+    }
+
+    public function test_override_komponen_menolak_pegawai_dari_unit_lain(): void
+    {
+        $this->adminUnit->givePermissionTo('manage_payroll');
+        $component = KomponenGaji::create([
+            'nama' => 'Tunjangan Uji', 'tipe' => 'pendapatan', 'jenis' => 'fixed',
+            'nilai_default' => 100000, 'unit_sekolah_id' => $this->unitA->id,
+            'is_taxable' => false, 'is_active' => true, 'tampil_di_matrix' => true,
+        ]);
+
+        $this->actingAs($this->adminUnit, 'web_admin')
+            ->post(route('komponen-gaji.pegawai.batch', $component->id), [
+                'pegawai_data' => [['id' => $this->pegawaiB->id, 'nominal' => 500000]],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('pegawai_komponen_gaji', [
+            'pegawai_id' => $this->pegawaiB->id,
+            'komponen_gaji_id' => $component->id,
+        ]);
+    }
+
+    public function test_pegawai_tanpa_manage_payroll_tidak_bisa_mengakses_template_nominal(): void
+    {
+        $component = KomponenGaji::create([
+            'nama' => 'Tunjangan Uji', 'tipe' => 'pendapatan', 'jenis' => 'fixed',
+            'nilai_default' => 100000, 'unit_sekolah_id' => $this->unitA->id,
+            'is_taxable' => false, 'is_active' => true, 'tampil_di_matrix' => true,
+        ]);
+
+        $this->actingAs($this->operator, 'web_admin')
+            ->get(route('komponen-gaji.pegawai.template', $component->id))
+            ->assertForbidden();
+    }
+
+    public function test_matrix_nominal_tidak_mengirim_field_pribadi_pegawai(): void
+    {
+        $this->adminUnit->givePermissionTo('manage_payroll');
+
+        $this->actingAs($this->adminUnit, 'web_admin')
+            ->get(route('komponen-gaji.matrix'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Payroll/Matrix')
+                ->where('pegawais.0.id', $this->pegawaiA->id)
+                ->missing('pegawais.0.nik')
+                ->missing('pegawais.0.no_rekening')
+                ->missing('pegawais.0.npwp'));
+    }
+
+    public function test_matrix_menyimpan_nominal_format_ribuan(): void
+    {
+        $this->adminUnit->givePermissionTo('manage_payroll');
+        $component = KomponenGaji::create([
+            'nama' => 'Tunjangan Uji', 'tipe' => 'pendapatan', 'jenis' => 'fixed',
+            'nilai_default' => 100000, 'unit_sekolah_id' => $this->unitA->id,
+            'is_taxable' => false, 'is_active' => true, 'tampil_di_matrix' => true,
+        ]);
+
+        $this->actingAs($this->adminUnit, 'web_admin')
+            ->post(route('komponen-gaji.matrix.update'), [
+                'pegawai_data' => [[
+                    'pegawai_id' => $this->pegawaiA->id,
+                    'komponens' => [$component->id => '1,250,000'],
+                ]],
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(1250000.0, (float) $this->pegawaiA->fresh()->komponenGaji()->first()->pivot->nominal);
+    }
+
+    public function test_template_override_nominal_memakai_id_pegawai_bukan_nik(): void
+    {
+        $headings = (new PegawaiKomponenExport(1))->headings();
+
+        $this->assertSame(['Pegawai ID', 'Nama Lengkap', 'Nominal'], $headings);
+        $this->assertNotContains('NIK', $headings);
+    }
+
+    public function test_operator_payroll_tidak_bisa_ekspor_rekening_bank(): void
+    {
+        $this->actingAs($this->operator, 'web_admin')
+            ->get(route('penggajian.export-bank', ['periode_bulan' => $this->periode]))
+            ->assertForbidden();
+    }
+
+    public function test_superadmin_dengan_izin_data_sensitif_bisa_ekspor_bank(): void
+    {
+        $this->actingAs($this->superadmin, 'web_admin')
+            ->get(route('penggajian.export-bank', ['periode_bulan' => $this->periode]))
+            ->assertOk()
+            ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    }
+
+    public function test_finalisasi_worksheet_menghormati_unit_yang_dipilih(): void
+    {
+        $bendahara = Jabatan::where('is_payroll_operator', true)->firstOrFail();
+        $this->pegawaiA->units()->attach($this->unitB->id, ['jabatan_id' => $bendahara->id, 'is_primary' => false]);
+        [$month, $year] = explode('-', $this->periode);
+
+        $this->actingAs($this->operator, 'web_admin')
+            ->post(route('penggajian.run.worksheet_finalize', ['month' => $month, 'year' => $year]), ['unit' => $this->unitA->id])
+            ->assertRedirect(route('penggajian.index'));
+
+        $this->assertSame('finalized', $this->draftA->fresh()->status);
+        $this->assertSame('draft', $this->draftB->fresh()->status);
     }
 }

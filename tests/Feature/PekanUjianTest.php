@@ -57,14 +57,14 @@ class PekanUjianTest extends TestCase
         $piket = $this->jadwal('Senin', '09:00:00', '10:00:00', 'piket');
 
         $dalamPeriode = Jadwal::where('pegawai_id', $this->guru->id)->efektifPada('2026-11-02')->pluck('id')->all();
-        $this->assertEqualsCanonicalizing([$pengawas->id, $piket->id], $dalamPeriode);
+        $this->assertSame([$pengawas->id], $dalamPeriode);
 
         $luarPeriode = Jadwal::where('pegawai_id', $this->guru->id)->efektifPada('2026-11-09')->pluck('id')->all();
         $this->assertEqualsCanonicalizing([$mengajar->id, $piket->id], $luarPeriode);
 
         $efektifPegawai = $this->guru->jadwalsEfektifPada('2026-11-03');
         $this->assertTrue($efektifPegawai->contains('id', $pengawas->id));
-        $this->assertTrue($efektifPegawai->contains('id', $piket->id));
+        $this->assertFalse($efektifPegawai->contains('id', $piket->id));
         $this->assertFalse($efektifPegawai->contains('id', $mengajar->id));
     }
 
@@ -125,6 +125,77 @@ class PekanUjianTest extends TestCase
             'status' => 'alpa',
             'tanggal' => '2026-11-05',
         ]);
+    }
+
+    public function test_guru_tanpa_jadwal_mengawas_libur_dan_tidak_dibuatkan_alpa_kantor(): void
+    {
+        Carbon::setTestNow('2026-11-02 07:00:00');
+        Cache::flush();
+        PekanUjian::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'nama' => 'UAS Ganjil',
+            'tanggal_mulai' => '2026-11-02',
+            'tanggal_selesai' => '2026-11-06',
+        ]);
+        $this->jadwal('Senin', '07:00:00', '07:45:00', 'mengajar');
+        $this->jadwal('Senin', '09:00:00', '10:00:00', 'piket');
+
+        $this->actingAs($this->guru->user, 'web_mobile')
+            ->get(route('presensi.absen'))
+            ->assertInertia(fn ($page) => $page
+                ->component('Mobile/Absen')
+                ->where('jadwals', fn ($rows) => collect($rows)->isEmpty())
+                ->where('liburUas', true)
+                ->where('officeAttendance', false));
+
+        $this->artisan('presensi:finalize-alpa', ['--date' => '2026-11-02'])->assertSuccessful();
+        $this->assertDatabaseMissing('presensi', ['pegawai_id' => $this->guru->id, 'tanggal' => '2026-11-02', 'status' => 'alpa']);
+        Carbon::setTestNow();
+    }
+
+    public function test_reconcile_hanya_menghapus_alpa_otomatis_saat_libur_uas(): void
+    {
+        $pekan = PekanUjian::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'nama' => 'UAS Ganjil',
+            'tanggal_mulai' => '2026-11-02',
+            'tanggal_selesai' => '2026-11-06',
+        ]);
+        $pengawas = $this->jadwal('Kamis', '07:00:00', '08:30:00', 'pengawas_ujian', $pekan->id);
+        $otomatisLibur = Presensi::create([
+            'pegawai_id' => $this->guru->id,
+            'unit_sekolah_id' => $this->unit->id,
+            'tanggal' => '2026-11-04',
+            'tipe_presensi' => 'kantor',
+            'keterangan' => 'Tidak hadir (otomatis)',
+        ]);
+        $otomatisMengawas = Presensi::create([
+            'pegawai_id' => $this->guru->id,
+            'unit_sekolah_id' => $this->unit->id,
+            'jadwal_id' => $pengawas->id,
+            'tanggal' => '2026-11-05',
+            'tipe_presensi' => 'mengajar',
+            'keterangan' => 'Tidak hadir (otomatis)',
+        ]);
+        $manual = Presensi::create([
+            'pegawai_id' => $this->guru->id,
+            'unit_sekolah_id' => $this->unit->id,
+            'tanggal' => '2026-11-03',
+            'tipe_presensi' => 'kantor',
+            'keterangan' => 'Ditandai admin',
+        ]);
+        foreach ([$otomatisLibur, $otomatisMengawas, $manual] as $row) {
+            $row->status = 'alpa';
+            $row->save();
+        }
+
+        $this->artisan('presensi:reconcile-uas-libur')->expectsOutputToContain('1 alpa otomatis teridentifikasi')->assertSuccessful();
+        $this->assertDatabaseHas('presensi', ['id' => $otomatisLibur->id]);
+
+        $this->artisan('presensi:reconcile-uas-libur', ['--apply' => true])->assertSuccessful();
+        $this->assertDatabaseMissing('presensi', ['id' => $otomatisLibur->id]);
+        $this->assertDatabaseHas('presensi', ['id' => $otomatisMengawas->id]);
+        $this->assertDatabaseHas('presensi', ['id' => $manual->id]);
     }
 
     public function test_honor_pengawasan_dihitung_dari_sesi_hadir(): void

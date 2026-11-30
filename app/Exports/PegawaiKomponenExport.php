@@ -11,41 +11,29 @@ class PegawaiKomponenExport implements FromCollection, WithHeadings, WithMapping
 {
     use FormulaEscapable;
 
-    protected $komponenId;
-
-    public function __construct($komponenId)
-    {
-        $this->komponenId = $komponenId;
-    }
+    public function __construct(private readonly int $komponenId, private readonly ?array $unitIds = null) {}
 
     public function collection()
     {
-        return Pegawai::where('status_aktif', 'aktif')
-            ->with(['komponenGaji' => function ($q) {
-                $q->where('komponen_gaji_id', $this->komponenId);
-            }])->get();
+        $query = Pegawai::where('status_aktif', 'aktif')
+            ->with(['komponenGaji' => fn ($q) => $q->where('komponen_gaji_id', $this->komponenId)])
+            ->orderBy('nama_lengkap');
+        if ($this->unitIds !== null) {
+            $query->whereHas('units', fn ($q) => $q->whereIn('unit_sekolah.id', $this->unitIds));
+        }
+
+        return $query->get();
     }
 
     public function headings(): array
     {
-        return [
-            'NIK',
-            'Nama Lengkap',
-            'Nominal',
-        ];
+        return ['Pegawai ID', 'Nama Lengkap', 'Nominal'];
     }
 
     public function map($pegawai): array
     {
         $pivot = $pegawai->komponenGaji->first();
-        $nominal = $pivot ? $pivot->pivot->nominal : '';
-
-        $row = [
-            // Tambahkan petik satu agar NIK dibaca sebagai teks (tidak diubah jadi scientific E+ oleh Excel)
-            "'".$pegawai->nik,
-            $pegawai->nama_lengkap,
-            $nominal,
-        ];
+        $row = [$pegawai->id, $pegawai->nama_lengkap, $pivot?->pivot?->nominal ?? ''];
 
         return array_map([self::class, 'escapeFormula'], $row);
     }

@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Jabatan;
 use App\Models\KomponenGaji;
+use App\Models\Pegawai;
+use App\Models\StatusKepegawaian;
 use App\Models\UnitSekolah;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,19 +20,41 @@ class KomponenGajiController extends Controller
         $jabatans = Jabatan::orderBy('nama')->get(['id', 'nama']);
         $jabatanMappings = DB::table('komponen_jabatan')->get(['komponen_gaji_id', 'jabatan_id', 'nominal'])
             ->groupBy('komponen_gaji_id');
+        $statusGroups = StatusKepegawaian::query()
+            ->where('is_active', true)
+            ->get(['kode', 'label', 'is_tetap', 'is_guru'])
+            ->groupBy(fn ($status) => match (true) {
+                (bool) $status->is_tetap => 'tetap',
+                (bool) $status->is_guru => 'guru',
+                default => 'non_guru',
+            });
+        $cakupanStatus = [
+            'tetap' => $statusGroups->get('tetap', collect())->pluck('kode')->values(),
+            'honorer' => StatusKepegawaian::where('is_active', true)->where('is_tetap', false)->pluck('kode')->values(),
+            'guru' => $statusGroups->get('guru', collect())->pluck('kode')->values(),
+            'non_guru' => $statusGroups->get('non_guru', collect())->pluck('kode')->values(),
+        ];
+        $jumlahPegawaiPerUnit = Pegawai::query()
+            ->where('status_aktif', 'aktif')
+            ->join('pegawai_unit', 'pegawai_unit.pegawai_id', '=', 'pegawai.id')
+            ->select('pegawai_unit.unit_sekolah_id', DB::raw('count(distinct pegawai.id) as total'))
+            ->groupBy('pegawai_unit.unit_sekolah_id')
+            ->pluck('total', 'pegawai_unit.unit_sekolah_id');
 
         return inertia('Payroll/Komponen', [
             'komponens' => $komponens,
             'units' => $units,
             'jabatans' => $jabatans,
             'jabatanMappings' => $jabatanMappings,
+            'cakupanStatus' => $cakupanStatus,
+            'jumlahPegawaiPerUnit' => $jumlahPegawaiPerUnit,
         ]);
     }
 
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'nama' => 'required|string',
+            'nama' => 'required|string|max:255',
             'kode' => 'nullable|string|max:50',
             'tipe' => 'required|in:pendapatan,potongan',
             'jenis' => 'required|in:fixed,persentase,dinamis_kehadiran,dinamis_jam_mengajar,dinamis_masa_bakti,dinamis_lembur,dinamis_jabatan,dinamis_piket,dinamis_ekskul,dinamis_pengawasan,lookup_reference',
@@ -47,7 +71,7 @@ class KomponenGajiController extends Controller
             'applies_to_status_kepegawaian' => 'nullable|in:tetap,honorer,guru,non_guru',
             'syarat_bayar_jam_mengajar' => 'nullable|in:semua_jadwal,hanya_hadir,hadir_harian,hadir_harian_pagi',
             'persentase_base' => 'nullable|in:taxable,gaji_pokok,total_pendapatan',
-            'nilai_default' => 'nullable|numeric',
+            'nilai_default' => 'nullable|numeric|min:0|max:9999999999999',
             'unit_sekolah_id' => 'nullable|exists:unit_sekolah,id',
             'is_taxable' => 'boolean',
             'is_active' => 'boolean',
@@ -86,7 +110,7 @@ class KomponenGajiController extends Controller
     {
         $komponen = KomponenGaji::findOrFail($id);
         $validated = $request->validate([
-            'nama' => 'required|string',
+            'nama' => 'required|string|max:255',
             'kode' => 'nullable|string|max:50',
             'tipe' => 'required|in:pendapatan,potongan',
             'jenis' => 'required|in:fixed,persentase,dinamis_kehadiran,dinamis_jam_mengajar,dinamis_masa_bakti,dinamis_lembur,dinamis_jabatan,dinamis_piket,dinamis_ekskul,dinamis_pengawasan,lookup_reference',
@@ -103,7 +127,7 @@ class KomponenGajiController extends Controller
             'applies_to_status_kepegawaian' => 'nullable|in:tetap,honorer,guru,non_guru',
             'syarat_bayar_jam_mengajar' => 'nullable|in:semua_jadwal,hanya_hadir,hadir_harian,hadir_harian_pagi',
             'persentase_base' => 'nullable|in:taxable,gaji_pokok,total_pendapatan',
-            'nilai_default' => 'nullable|numeric',
+            'nilai_default' => 'nullable|numeric|min:0|max:9999999999999',
             'unit_sekolah_id' => 'nullable|exists:unit_sekolah,id',
             'is_taxable' => 'boolean',
             'is_active' => 'boolean',

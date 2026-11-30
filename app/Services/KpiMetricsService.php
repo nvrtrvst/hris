@@ -33,6 +33,9 @@ class KpiMetricsService
         $units = $assignments->pluck('unitSekolah')->filter()->unique('id')->keyBy('id');
         $units->each(fn (UnitSekolah $unit) => $unit->loadMissing('presensiModeHistories'));
         $unitIds = $units->keys();
+        $employees = $assignments->pluck('pegawai')->filter()->unique('id')->values();
+        $employees->each(fn (Pegawai $pegawai) => $pegawai->loadMissing(['units', 'jabatans', 'mapels', 'jadwals']));
+        $uasCalendar = app(UasDutyCalendar::class)->forEmployees($employees, $unitIds->all(), $start, $end);
         $dates = [];
         for ($date = $start->copy()->startOfDay(); $date->lte($end); $date->addDay()) {
             $dates[] = $date->toDateString();
@@ -108,6 +111,10 @@ class KpiMetricsService
             $unitWorkingDates = [];
             foreach ($dates as $date) {
                 $carbon = Carbon::parse($date);
+                $uasState = UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $carbon);
+                if ($uasState === UasDutyCalendar::LIBUR) {
+                    continue;
+                }
                 if (isset($nationalHolidays[$date])
                     || isset($unitHolidays[$unit->id][$date])
                     || isset($leaveDates[$pegawai->id][$date])) {
@@ -131,12 +138,20 @@ class KpiMetricsService
             $schedulesForAssignment = $schedules->get($key, collect());
             $scheduledDates = [];
             $scheduledMengajarDates = [];
+            $scheduledUasDutyDates = [];
             foreach ($schedulesForAssignment as $schedule) {
                 foreach ($datesByDay->get($schedule->hari, []) as $date) {
-                    if (in_array($date, $validDates, true)) {
+                    if (in_array($date, $validDates, true)
+                        && (UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $date) === null
+                            || $schedule->jenis_jadwal === 'pengawas_ujian')) {
                         $scheduledDates[$date] = true;
-                        if ($schedule->jenis_jadwal === 'mengajar') {
+                        if ($schedule->jenis_jadwal === 'mengajar'
+                            && UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $date) === null) {
                             $scheduledMengajarDates[$date] = true;
+                        }
+                        if ($schedule->jenis_jadwal === 'pengawas_ujian'
+                            && UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $date) === UasDutyCalendar::MENGAWAS) {
+                            $scheduledUasDutyDates[$date] = true;
                         }
                     }
                 }
@@ -147,7 +162,7 @@ class KpiMetricsService
                 $hanyaJadwal = $pegawai->isPendidik()
                     && $unit->modePresensiPada($date) === UnitPresensiModeHistory::MODE_HANYA_JADWAL;
                 if ($hanyaJadwal) {
-                    if (isset($scheduledMengajarDates[$date])) {
+                    if (isset($scheduledMengajarDates[$date]) || isset($scheduledUasDutyDates[$date])) {
                         $expected[$date] = true;
                     }
 
@@ -160,7 +175,7 @@ class KpiMetricsService
             }
 
             $validDateSet = array_flip($validDates);
-            $quotaWeeks = HariKerja::mingguKerjaGuru($pegawai, $unit, $start, $end, $holidayMap);
+            $quotaWeeks = HariKerja::mingguKerjaGuru($pegawai, $unit, $start, $end, $holidayMap, $uasCalendar);
             foreach ($quotaWeeks as $week) {
                 foreach ($week['segments'] as $segment) {
                     if (($segment['mode'] ?? null) !== UnitPresensiModeHistory::MODE_HANYA_JADWAL
@@ -171,7 +186,7 @@ class KpiMetricsService
                     $scheduledInSegment = 0;
                     foreach ($validDates as $date) {
                         if ($date >= $segment['from'] && $date <= $segment['to']
-                            && isset($scheduledMengajarDates[$date])) {
+                            && (isset($scheduledMengajarDates[$date]) || isset($scheduledUasDutyDates[$date]))) {
                             $scheduledInSegment++;
                         }
                     }

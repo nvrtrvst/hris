@@ -16,177 +16,233 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class PegawaiKomponenController extends Controller
 {
-    /**
-     * Menampilkan daftar pegawai beserta nominal komponen gajinya.
-     */
     public function index(Request $request, $komponenId)
     {
-        $komponen = KomponenGaji::findOrFail($komponenId);
-
-        // Ambil semua pegawai beserta nilai pivot jika ada
-        $pegawais = Pegawai::where('status_aktif', 'aktif')
-            ->with(['komponenGaji' => function ($q) use ($komponenId) {
-                $q->where('komponen_gaji_id', $komponenId);
-            }, 'units'])
-            ->get()
+        $komponen = $this->componentForCurrentUser($komponenId);
+        $pegawais = $this->employeesQuery()->where('status_aktif', 'aktif')
+            ->with(['komponenGaji' => fn ($q) => $q->where('komponen_gaji_id', $komponen->id), 'units'])
+            ->orderBy('nama_lengkap')->get()
             ->map(function ($pegawai) {
                 $pivot = $pegawai->komponenGaji->first();
 
                 return [
                     'id' => $pegawai->id,
-                    // NIK plaintext TIDAK pernah dikirim ke frontend — hanya versi masked.
                     'nik_masked' => $pegawai->nik_masked,
                     'nama_lengkap' => $pegawai->nama_lengkap,
                     'unit' => $pegawai->units->first()->nama ?? '-',
-                    'nominal' => $pivot ? $pivot->pivot->nominal : null,
+                    'nominal' => $pivot?->pivot?->nominal,
                 ];
             });
 
-        return Inertia::render('Payroll/PegawaiKomponen', [
-            'komponen' => $komponen,
-            'pegawais' => $pegawais,
-        ]);
+        return Inertia::render('Payroll/PegawaiKomponen', ['komponen' => $komponen, 'pegawais' => $pegawais]);
     }
 
-    /**
-     * Update nominal komponen gaji secara masal dari UI (Manual Input).
-     */
     public function updateBatch(Request $request, $komponenId)
     {
-        $komponen = KomponenGaji::findOrFail($komponenId);
-
-        $request->validate([
-            'pegawai_data' => 'required|array',
-            'pegawai_data.*.id' => 'required|exists:pegawai,id',
-            'pegawai_data.*.nominal' => 'nullable|numeric|min:0',
+        $komponen = $this->componentForCurrentUser($komponenId);
+        $validated = $request->validate([
+            'pegawai_data' => ['required', 'array', 'min:1', 'max:1000'],
+            'pegawai_data.*.id' => ['required', 'integer', 'distinct', 'exists:pegawai,id'],
+            'pegawai_data.*.nominal' => ['nullable', 'numeric', 'min:0', 'max:9999999999999'],
         ]);
 
-        foreach ($request->pegawai_data as $data) {
-            $pegawai = Pegawai::find($data['id']);
-            if ($data['nominal'] !== null && $data['nominal'] !== '') {
-                $pegawai->komponenGaji()->syncWithoutDetaching([
-                    $komponen->id => ['nominal' => $data['nominal']],
-                ]);
-            } else {
-                // Jika dikosongkan, hapus dari pivot agar kembali menggunakan nilai default
-                $pegawai->komponenGaji()->detach($komponen->id);
-            }
-        }
+        $employees = $this->employeesQuery()->whereIn('id', collect($validated['pegawai_data'])->pluck('id'))->get()->keyBy('id');
+        abort_if($employees->count() !== count($validated['pegawai_data']), 403, 'Sebagian pegawai di luar unit yang dapat dikelola.');
 
-        return redirect()->back()->with('message', 'Perubahan nominal berhasil disimpan.');
+        DB::transaction(function () use ($validated, $komponen) {
+            $timestamp = now();
+            $upserts = [];
+            $defaultIds = [];
+            foreach ($validated['pegawai_data'] as $data) {
+                if ($data['nominal'] !== null && $data['nominal'] !== '') {
+                    $upserts[] = [
+                        'pegawai_id' => $data['id'],
+                        'komponen_gaji_id' => $komponen->id,
+                        'nominal' => $data['nominal'],
+                        'created_at' => $timestamp,
+                        'updated_at' => $timestamp,
+                    ];
+                } else {
+                    $defaultIds[] = $data['id'];
+                }
+            }
+            if ($upserts) {
+                foreach (array_chunk($upserts, 150) as $chunk) {
+                    DB::table('pegawai_komponen_gaji')->upsert(
+                        $chunk,
+                        ['pegawai_id', 'komponen_gaji_id'],
+                        ['nominal', 'updated_at'],
+                    );
+                }
+            }
+            if ($defaultIds) {
+                DB::table('pegawai_komponen_gaji')->where('komponen_gaji_id', $komponen->id)->whereIn('pegawai_id', $defaultIds)->delete();
+            }
+        });
+
+        return back()->with('message', 'Perubahan nominal berhasil disimpan.');
     }
 
-    /**
-     * Mengunduh template CSV/Excel untuk komponen ini.
-     */
     public function downloadTemplate($komponenId)
     {
-        $komponen = KomponenGaji::findOrFail($komponenId);
+        $komponen = $this->componentForCurrentUser($komponenId);
         $filename = 'Template_Nominal_'.str_replace(' ', '_', $komponen->nama).'.xlsx';
 
-        return Excel::download(new PegawaiKomponenExport($komponenId), $filename);
+        return Excel::download(new PegawaiKomponenExport($komponen->id, $this->unitScope()), $filename);
     }
 
-    /**
-     * Proses import dari Excel/CSV.
-     */
     public function import(Request $request, $komponenId)
     {
-        $request->validate([
-            'file' => 'required|mimes:csv,txt,xls,xlsx',
-        ]);
+        $komponen = $this->componentForCurrentUser($komponenId);
+        $validated = $request->validate(['file' => ['required', 'file', 'mimes:csv,txt,xls,xlsx', 'max:10240']]);
 
-        Excel::import(new PegawaiKomponenImport($komponenId), $request->file('file'));
+        try {
+            DB::transaction(fn () => Excel::import(
+                new PegawaiKomponenImport($komponen->id, $this->unitScope()),
+                $validated['file'],
+            ));
+        } catch (\RuntimeException $exception) {
+            return back()->withErrors(['file' => $exception->getMessage()]);
+        }
 
         return back()->with('message', 'Data nominal berhasil di-import dari Excel.');
     }
 
-    /**
-     * Menampilkan halaman Matrix untuk edit massal semua komponen
-     */
     public function matrix(Request $request)
     {
-        $user = auth()->user();
-
-        $query = Pegawai::where('status_aktif', 'aktif')->with(['komponenGaji', 'units']);
-        if ($user && $user->unit_sekolah_id && ! $user->can('view_all_units')) {
-            $query->whereHas('units', function ($q) use ($user) {
-                $q->where('unit_sekolah.id', $user->unit_sekolah_id);
-            });
-        }
-        $pegawais = $query->get();
-        // Matrix now uses 'tampil_di_matrix' and 'urutan' for flexibility
-        $komponens = KomponenGaji::where('is_active', true)
-            ->where('tampil_di_matrix', true)
-            ->orderBy('urutan', 'asc')
+        $user = $request->user();
+        $unitIds = $this->unitScope();
+        $pegawais = $this->employeesQuery()
+            ->select(['pegawai.id', 'nama_lengkap', 'nuptk', 'status_aktif', 'tmt_mengajar'])
+            ->where('status_aktif', 'aktif')
+            ->with(['komponenGaji', 'units'])
+            ->orderBy('nama_lengkap')
             ->get();
+        $komponensQuery = KomponenGaji::where('is_active', true)->where('tampil_di_matrix', true)->orderBy('urutan');
+        if ($unitIds !== null) {
+            $komponensQuery->where(fn ($q) => $q->whereNull('unit_sekolah_id')->orWhereIn('unit_sekolah_id', $unitIds));
+        }
+        $komponens = $komponensQuery->get();
+        $skalas = SkalaMasaBakti::orderByDesc('masa_kerja_tahun')->get();
+        $masaBaktiIds = $komponens->where('jenis', 'dinamis_masa_bakti')->pluck('id')->all();
 
-        $skalas = SkalaMasaBakti::orderBy('masa_kerja_tahun', 'desc')->get();
-        $masaBaktiKomponens = $komponens->where('jenis', 'dinamis_masa_bakti')->pluck('id')->toArray();
-
-        $pegawais = $pegawais->map(function ($pegawai) use ($skalas, $masaBaktiKomponens) {
-            $dynamic_defaults = [];
-            if ($pegawai->tmt_mengajar && ! empty($masaBaktiKomponens)) {
-                $yearsOfService = Carbon::parse($pegawai->tmt_mengajar)->diffInYears(Carbon::now());
-                $skala = $skalas->firstWhere('masa_kerja_tahun', '<=', $yearsOfService);
-                $nominal = $skala ? $skala->nominal_gaji : 0;
-
-                foreach ($masaBaktiKomponens as $compId) {
-                    $dynamic_defaults[$compId] = $nominal;
-                }
+        $pegawais = $pegawais->map(function ($pegawai) use ($skalas, $masaBaktiIds) {
+            $nominal = 0;
+            if ($pegawai->tmt_mengajar && $masaBaktiIds) {
+                $years = Carbon::parse($pegawai->tmt_mengajar)->diffInYears(now());
+                $nominal = $skalas->first(fn ($skala) => $skala->masa_kerja_tahun <= $years)?->nominal_gaji ?? 0;
             }
-            $pegawai->setAttribute('dynamic_defaults', $dynamic_defaults);
+            $pegawai->setAttribute('dynamic_defaults', array_fill_keys($masaBaktiIds, $nominal));
 
             return $pegawai;
         });
 
-        $unitSekolahs = UnitSekolah::all();
+        $units = $unitIds === null ? UnitSekolah::orderBy('nama')->get() : UnitSekolah::whereIn('id', $unitIds)->orderBy('nama')->get();
 
-        return inertia('Payroll/Matrix', [
+        return Inertia::render('Payroll/Matrix', [
             'pegawais' => $pegawais,
             'komponens' => $komponens,
-            'unitSekolahs' => $unitSekolahs,
+            'unitSekolahs' => $units,
+            'canPickAll' => $user->can('view_all_units'),
         ]);
     }
 
-    /**
-     * Menyimpan perubahan dari halaman Matrix
-     */
     public function updateMatrix(Request $request)
     {
-        $request->validate([
-            'pegawai_data' => 'required|array',
+        $validated = $request->validate([
+            'pegawai_data' => ['required', 'array', 'min:1', 'max:1000'],
+            'pegawai_data.*.pegawai_id' => ['required', 'integer', 'distinct', 'exists:pegawai,id'],
+            'pegawai_data.*.komponens' => ['required', 'array', 'max:200'],
+            'pegawai_data.*.komponens.*' => [
+                'nullable', 'string', 'regex:/^(?:\d+|\d{1,3}(?:,\d{3})+)$/', 'max:17',
+                function ($attribute, $value, $fail) {
+                    if ($value !== null && strlen(str_replace(',', '', $value)) > 13) {
+                        $fail('Nominal tidak boleh melebihi 13 digit.');
+                    }
+                },
+            ],
         ]);
 
-        DB::transaction(function () use ($request) {
-            foreach ($request->pegawai_data as $data) {
-                $pegawai = Pegawai::find($data['pegawai_id']);
-                if (! $pegawai) {
-                    continue;
-                }
+        $pegawaiIds = collect($validated['pegawai_data'])->pluck('pegawai_id');
+        $employees = $this->employeesQuery()->whereIn('id', $pegawaiIds)->get()->keyBy('id');
+        abort_if($employees->count() !== $pegawaiIds->count(), 403, 'Sebagian pegawai di luar unit yang dapat dikelola.');
 
-                if (! isset($data['komponens']) || ! is_array($data['komponens'])) {
-                    continue;
-                }
+        $submittedComponentIds = collect($validated['pegawai_data'])->flatMap(fn ($row) => array_keys($row['komponens']))->unique();
+        $componentsQuery = KomponenGaji::where('is_active', true)->where('tampil_di_matrix', true)->whereIn('id', $submittedComponentIds);
+        $unitIds = $this->unitScope();
+        if ($unitIds !== null) {
+            $componentsQuery->where(fn ($q) => $q->whereNull('unit_sekolah_id')->orWhereIn('unit_sekolah_id', $unitIds));
+        }
+        $allowedComponentIds = $componentsQuery->pluck('id')->map(fn ($id) => (string) $id)->all();
+        abort_if(count($allowedComponentIds) !== $submittedComponentIds->count(), 403, 'Sebagian komponen tidak dapat dikelola.');
 
-                $syncData = [];
-                foreach ($data['komponens'] as $komponenId => $nominal) {
-                    if ($nominal !== null && $nominal !== '') {
-                        $syncData[$komponenId] = ['nominal' => preg_replace('/[^0-9]/', '', $nominal)];
+        DB::transaction(function () use ($validated, $pegawaiIds, $allowedComponentIds) {
+            DB::table('pegawai_komponen_gaji')
+                ->whereIn('pegawai_id', $pegawaiIds)
+                ->whereIn('komponen_gaji_id', $allowedComponentIds)
+                ->delete();
+
+            $timestamp = now();
+            $upserts = [];
+            foreach ($validated['pegawai_data'] as $data) {
+                foreach ($data['komponens'] as $componentId => $nominal) {
+                    if ($nominal === null || $nominal === '') {
+                        continue;
                     }
+                    $upserts[] = [
+                        'pegawai_id' => $data['pegawai_id'],
+                        'komponen_gaji_id' => $componentId,
+                        'nominal' => str_replace(',', '', $nominal),
+                        'created_at' => $timestamp,
+                        'updated_at' => $timestamp,
+                    ];
                 }
-
-                // Hapus hanya komponen-komponen yang ada dalam matriks ini dari pivot
-                $komponenIds = array_keys($data['komponens']);
-                $pegawai->komponenGaji()->detach($komponenIds);
-
-                // Attach kembali yang ada nilainya
-                if (! empty($syncData)) {
-                    $pegawai->komponenGaji()->attach($syncData);
-                }
+            }
+            foreach (array_chunk($upserts, 150) as $chunk) {
+                DB::table('pegawai_komponen_gaji')->upsert(
+                    $chunk,
+                    ['pegawai_id', 'komponen_gaji_id'],
+                    ['nominal', 'updated_at'],
+                );
             }
         });
 
-        return redirect()->back()->with('message', 'Perubahan matriks gaji berhasil disimpan secara massal.');
+        return back()->with('message', 'Perubahan matriks gaji berhasil disimpan.');
+    }
+
+    private function componentForCurrentUser($id): KomponenGaji
+    {
+        $query = KomponenGaji::query();
+        $unitIds = $this->unitScope();
+        if ($unitIds !== null) {
+            $query->where(fn ($q) => $q->whereNull('unit_sekolah_id')->orWhereIn('unit_sekolah_id', $unitIds));
+        }
+
+        return $query->findOrFail($id);
+    }
+
+    /** Null means all units; an empty list means no unit access. */
+    private function unitScope(): ?array
+    {
+        $user = request()->user();
+        abort_unless($user && $user->can('manage_payroll'), 403);
+        if ($user->can('view_all_units')) {
+            return null;
+        }
+
+        $ids = $user->isPayrollOperator() ? $user->payrollUnitIds() : ($user->unit_sekolah_id ? [$user->unit_sekolah_id] : []);
+
+        return array_values(array_unique(array_map('intval', $ids)));
+    }
+
+    private function employeesQuery()
+    {
+        $query = Pegawai::query();
+        $unitIds = $this->unitScope();
+        if ($unitIds !== null) {
+            $query->whereHas('units', fn ($q) => $q->whereIn('unit_sekolah.id', $unitIds));
+        }
+
+        return $query;
     }
 }

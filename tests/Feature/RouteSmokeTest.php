@@ -79,6 +79,7 @@ class RouteSmokeTest extends TestCase
         'laporan.pengawasan.preview',    // butuh rentang tanggal
         'laporan.pengawasan.pdf',        // side-effect: generate PDF download
         'laporan.pengawasan.excel',      // side-effect: generate Excel download
+        'penggajian.export-bank',        // berkas rekening sensitif; diuji khusus
     ];
 
     /** Route yang bergantung pada API eksternal (keuangan) — bukan bug 500. */
@@ -466,7 +467,8 @@ class RouteSmokeTest extends TestCase
             'announcements.data.*.unit_sekolah_count' => false,
         ],
         'roles.index' => [
-            'roles.data.*.permissions' => false,
+            'roles.data.*.permissions_count' => false,
+            'roles.data.*.users_count' => false,
         ],
         'unit-sekolah.index' => [
             'units.*.pegawais_count' => false,
@@ -1440,10 +1442,8 @@ class RouteSmokeTest extends TestCase
             return $this->mobileUser;
         }
 
-        // Route yang sengaja membatasi superadmin (hanya payroll operator):
-        // export-bank, destroy payroll, destroy_period, finalize worksheet.
+        // Aksi payroll operator/unit: hapus draf dan finalisasi worksheet.
         if (in_array($name, [
-            'penggajian.export-bank',
             'penggajian.destroy',
             'penggajian.destroy-period',
             'penggajian.run.worksheet_finalize',
@@ -1815,6 +1815,7 @@ class RouteSmokeTest extends TestCase
             },
             'komponen_gaji' => $routeName === 'komponen-gaji.destroy' ? $this->disposableKomponen->id : $this->komponen->id,
             'skala_masa_bakti' => $this->disposableSkala->id,
+            'skalaMasaBakti' => $this->disposableSkala->id,
             'reference_type' => $this->disposableReferenceType->id,
             'value' => $this->disposableReferenceValue->id,
             'mata_pelajaran' => $routeName === 'mata-pelajaran.destroy' ? $this->disposableMapel->id : $this->mapel->id,
