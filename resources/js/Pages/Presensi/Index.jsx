@@ -665,10 +665,11 @@ const presensiLokasiLabel = (presensi, key) => {
     return loc?.nama || null;
 };
 
-const buildRingkasLabel = ({ hasKantor, hasMengajar, hasPiket, hasTugasLuar, hasLembur }) => {
+const buildRingkasLabel = ({ hasKantor, hasMengajar, hasMengawas, hasPiket, hasTugasLuar, hasLembur }) => {
     const parts = [];
     if (hasKantor) parts.push('Kantor');
-    if (hasMengajar) parts.push('Mengajar');
+    if (hasMengawas) parts.push('Mengawas');
+    else if (hasMengajar) parts.push('Mengajar');
     if (hasPiket) parts.push('Piket');
 
     if (parts.length === 0) {
@@ -683,7 +684,7 @@ const buildRingkasLabel = ({ hasKantor, hasMengajar, hasPiket, hasTugasLuar, has
     return `${parts[0]}, ${parts[1]}, dan ${parts[2]}`;
 };
 
-const RingkasBody = ({ data, auth, now, expanded, setExpanded, openReview, openAudit, openTugasLuar, setConfirmStatus, piketHari = {} }) => {
+const RingkasBody = ({ data, auth, now, expanded, setExpanded, openReview, openAudit, openTugasLuar, setConfirmStatus, piketHari = {}, pengawasUasHari = {} }) => {
     const groups = React.useMemo(() => buildGroups(data), [data]);
 
     return groups.map((group) => {
@@ -704,12 +705,15 @@ const RingkasBody = ({ data, auth, now, expanded, setExpanded, openReview, openA
             || (parent.tipe_presensi === 'kantor' && !parent.is_lembur && !parent.is_tugas_luar);
         const hasMengajar = (parent.jadwal?.jenis_jadwal === 'mengajar' && !parent.is_tugas_luar && !parent.is_lembur)
             || children.some((c) => c.jadwal?.jenis_jadwal === 'mengajar' && !c.is_tugas_luar && !c.is_lembur);
+        const hasMengawas = Boolean(pengawasUasHari[piketKey])
+            || parent.jadwal?.jenis_jadwal === 'pengawas_ujian'
+            || children.some((c) => c.jadwal?.jenis_jadwal === 'pengawas_ujian');
         const hasPiket = Boolean(piketHari[piketKey])
             || parent.jadwal?.jenis_jadwal === 'piket'
             || children.some((c) => c.jadwal?.jenis_jadwal === 'piket');
         const hasTugasLuar = Boolean(parent.is_tugas_luar || children.some((c) => c.is_tugas_luar));
         const hasLembur = Boolean(parent.is_lembur || children.some((c) => c.is_lembur));
-        const jenisLabel = buildRingkasLabel({ hasKantor, hasMengajar, hasPiket, hasTugasLuar, hasLembur });
+        const jenisLabel = buildRingkasLabel({ hasKantor, hasMengajar, hasMengawas, hasPiket, hasTugasLuar, hasLembur });
 
         return (
             <React.Fragment key={key}>
@@ -1105,7 +1109,7 @@ const JadwalStatusBadge = ({ p, now }) => {
 const fmtDateInput = (d) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-export default function Index({ auth, presensis, pegawai, filters = {}, units, stats, is_personal = false, is_pimpinan = false, piket_hari = {} }) {
+export default function Index({ auth, presensis, pegawai, filters = {}, units, stats, is_personal = false, is_pimpinan = false, piket_hari = {}, pengawas_uas_hari = {} }) {
     const isAdmin = auth.permissions?.includes('view_presensi');
     const canManage = isAdmin && !is_personal;
     const [processing, setProcessing] = React.useState(false);
@@ -1830,7 +1834,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                     </thead>
                                     <tbody className={`divide-y divide-border/50 ${processing ? 'opacity-60 pointer-events-none transition-opacity' : ''}`}>
                                         {rows.length === 0 ? null : viewMode === 'ringkas' ? (
-                                            <RingkasBody data={rows} auth={auth} now={now} expanded={expanded} setExpanded={setExpanded} openReview={openReview} openAudit={openAudit} openTugasLuar={openTugasLuar} setConfirmStatus={setConfirmStatus} piketHari={piket_hari} />
+                                            <RingkasBody data={rows} auth={auth} now={now} expanded={expanded} setExpanded={setExpanded} openReview={openReview} openAudit={openAudit} openTugasLuar={openTugasLuar} setConfirmStatus={setConfirmStatus} piketHari={piket_hari} pengawasUasHari={pengawas_uas_hari} />
                                         ) : rows.map((p) => {
                                             const durasi = kerjaDurasi(p.jam_masuk, p.jam_keluar);
                                             const flagReview = p.lokasi_perlu_review || p.posisi_mencurigakan || p.motion_suspect;
