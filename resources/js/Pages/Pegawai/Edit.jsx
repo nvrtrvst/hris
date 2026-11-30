@@ -135,6 +135,12 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
     const updateMapel = (index, field, value) => {
         const next = [...data.mapels];
         next[index] = { ...next[index], [field]: value };
+        if (field === 'unit_sekolah_id') {
+            const selectedMapel = mapels.find((item) => item.id == next[index].mata_pelajaran_id);
+            if (selectedMapel?.unit_sekolah_id && selectedMapel.unit_sekolah_id != value) {
+                next[index].mata_pelajaran_id = '';
+            }
+        }
         setData('mapels', next);
     };
     const addMapel = () => setData('mapels', [...data.mapels, { mata_pelajaran_id: '', unit_sekolah_id: '' }]);

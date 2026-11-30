@@ -42,14 +42,16 @@ export default function Edit({ auth, jadwal, pegawais, units, mapel, lokalis, pe
         if (!data.unit_sekolah_id) return [];
         return (pekanUjians || []).filter((p) => p.unit_sekolah_id == data.unit_sekolah_id);
     }, [data.unit_sekolah_id, pekanUjians]);
+    const filteredMapel = React.useMemo(() => (mapel || []).filter((m) => !m.unit_sekolah_id || (data.unit_sekolah_id && m.unit_sekolah_id == data.unit_sekolah_id)), [data.unit_sekolah_id, mapel]);
 
     const prevUnit = React.useRef(data.unit_sekolah_id);
     React.useEffect(() => {
         if (prevUnit.current !== data.unit_sekolah_id) {
             prevUnit.current = data.unit_sekolah_id;
             setData('pegawai_id', '');
+            if (data.mata_pelajaran_id && !filteredMapel.some((m) => m.id == data.mata_pelajaran_id)) setData('mata_pelajaran_id', '');
         }
-    }, [data.unit_sekolah_id]);
+    }, [data.unit_sekolah_id, filteredMapel]);
 
     const filteredLokalis = React.useMemo(() => {
         if (!data.unit_sekolah_id) return [];
@@ -202,9 +204,9 @@ export default function Edit({ auth, jadwal, pegawais, units, mapel, lokalis, pe
                                             </div>
                                             <div>
                                                 <label className="form-label text-primary">Mata Pelajaran <span className="text-red-500">*</span></label>
-                                                <select value={data.mata_pelajaran_id} onChange={e => setData('mata_pelajaran_id', e.target.value)} className={`select-field ${errors.mata_pelajaran_id ? 'input-error' : ''}`} required>
-                                                    <option value="">Pilih Mapel</option>
-                                                    {mapel.map(m => (
+                                                <select value={data.mata_pelajaran_id} onChange={e => setData('mata_pelajaran_id', e.target.value)} className={`select-field ${errors.mata_pelajaran_id ? 'input-error' : ''}`} required disabled={!data.unit_sekolah_id}>
+                                                    <option value="">{data.unit_sekolah_id ? 'Pilih Mata Pelajaran' : 'Pilih unit dulu'}</option>
+                                                    {filteredMapel.map(m => (
                                                         <option key={m.id} value={m.id}>{m.nama}</option>
                                                     ))}
                                                 </select>

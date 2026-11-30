@@ -24,9 +24,9 @@ class MapelDedupService
         $merged = 0;
         $deleted = 0;
 
-        // Grup berdasarkan nama (case-insensitive, trim).
+        // Nama sama pada unit berbeda adalah entitas berbeda.
         $groups = MataPelajaran::all()
-            ->groupBy(fn ($m) => mb_strtolower(trim($m->nama)))
+            ->groupBy(fn ($m) => ($m->unit_sekolah_id ?? 'umum').'|'.mb_strtolower(trim($m->nama)))
             ->filter(fn ($g) => $g->count() > 1);
 
         foreach ($groups as $group) {

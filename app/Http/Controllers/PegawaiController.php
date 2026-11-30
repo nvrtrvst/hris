@@ -12,11 +12,13 @@ use App\Models\Jabatan;
 use App\Models\KomponenGaji;
 use App\Models\MataPelajaran;
 use App\Models\Pegawai;
+use App\Models\PegawaiMapel;
 use App\Models\StatusKepegawaian;
 use App\Models\UnitLokasi;
 use App\Models\UnitSekolah;
 use App\Models\User;
 use App\Services\LaporanPdfService;
+use App\Services\MataPelajaranScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -514,7 +516,7 @@ class PegawaiController extends Controller
             $unitSekolahs = UnitSekolah::select('id', 'nama')->orderBy('nama')->get();
             $jabatans = Jabatan::select('id', 'nama', 'hierarchy_level')->orderBy('nama')->get();
         }
-        $mapels = MataPelajaran::select('id', 'nama')->orderBy('nama')->get();
+        $mapels = MataPelajaran::select('id', 'nama', 'unit_sekolah_id')->orderBy('nama')->get();
 
         // Ambil semua lokasi dari unit-unit yang di-assign pegawai ini
         // Sort by nama asc: "Kampus 1" selalu di atas = "(Titik Utama)"
@@ -630,6 +632,17 @@ class PegawaiController extends Controller
             'no_rekening' => 'nullable|string|max:50',
             'role' => 'nullable|in:pegawai,admin_unit,pimpinan',
         ]);
+
+        $mapelScope = app(MataPelajaranScope::class);
+        foreach ($request->input('mapels', []) as $index => $assignment) {
+            if (! empty($assignment['mata_pelajaran_id']) && ! empty($assignment['unit_sekolah_id'])) {
+                try {
+                    $mapelScope->assertAvailable($assignment['mata_pelajaran_id'], $assignment['unit_sekolah_id']);
+                } catch (ValidationException $exception) {
+                    throw ValidationException::withMessages(["mapels.{$index}.mata_pelajaran_id" => 'Mapel tidak tersedia untuk unit pilihan.']);
+                }
+            }
+        }
 
         // Admin unit: atasan wajib pegawai di unitnya sendiri (anti-bypass).
         if ($user && $user->unit_sekolah_id && ! $user->can('view_all_units') && ! empty($validated['atasan_langsung_id'])) {
@@ -752,11 +765,23 @@ class PegawaiController extends Controller
             if (empty($m['mata_pelajaran_id']) || empty($m['unit_sekolah_id'])) {
                 continue;
             }
-            $syncMapels[$m['mata_pelajaran_id']] = [
+            $syncMapels[$m['mata_pelajaran_id'].'_'.$m['unit_sekolah_id']] = [
+                'mata_pelajaran_id' => $m['mata_pelajaran_id'],
                 'unit_sekolah_id' => $m['unit_sekolah_id'],
             ];
         }
-        $pegawai->mapels()->sync($syncMapels);
+        $existingMapels = PegawaiMapel::where('pegawai_id', $pegawai->id)->get();
+        foreach ($existingMapels as $existing) {
+            $key = $existing->mata_pelajaran_id.'_'.$existing->unit_sekolah_id;
+            if (! isset($syncMapels[$key])) {
+                $existing->delete();
+            } else {
+                unset($syncMapels[$key]);
+            }
+        }
+        foreach ($syncMapels as $assignment) {
+            PegawaiMapel::create(['pegawai_id' => $pegawai->id] + $assignment);
+        }
 
         // Sinkronisasi lokasi yang diizinkan
         $pilihan = $validated['lokasi_pilihan'] ?? 'primary';

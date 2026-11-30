@@ -15,6 +15,7 @@ export default function GenerateModal({
     errors,
     generating,
 }) {
+    const availableMapel = (mapel || []).filter((item) => !item.unit_sekolah_id || (genData.unit_sekolah_id && item.unit_sekolah_id == genData.unit_sekolah_id));
     return (
         <Modal show={show} onClose={onClose} maxWidth="md">
             <div className="max-h-[90dvh] overflow-y-auto px-5 py-5 sm:px-6">
@@ -39,7 +40,7 @@ export default function GenerateModal({
                             <label className="form-label mb-1">Unit Sekolah</label>
                             <Select
                                 value={genData.unit_sekolah_id}
-                                onChange={(e) => setGenData({ ...genData, unit_sekolah_id: e.target.value })}
+                                onChange={(e) => setGenData({ ...genData, unit_sekolah_id: e.target.value, mata_pelajaran_id: '' })}
                             >
                                 <option value="">Semua Unit</option>
                                 {units.map((unit) => <option key={unit.id} value={unit.id}>{unit.nama}</option>)}
@@ -69,7 +70,7 @@ export default function GenerateModal({
                             required
                         >
                             <option value="">Pilih Mapel</option>
-                            {mapel.map((m) => <option key={m.id} value={m.id}>{m.nama}</option>)}
+                            {availableMapel.map((m) => <option key={m.id} value={m.id}>{m.nama}{!m.unit_sekolah_id ? ' · Umum' : ''}</option>)}
                         </Select>
                         {errors?.mata_pelajaran_id && <p className="mt-1 text-xs font-semibold text-rose-600">{errors.mata_pelajaran_id}</p>}
                     </div>
