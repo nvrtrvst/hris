@@ -7,6 +7,7 @@ use App\Models\KomponenGaji;
 use App\Models\Pegawai;
 use App\Models\StatusKepegawaian;
 use App\Models\UnitSekolah;
+use App\Services\MataPelajaranScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -82,6 +83,10 @@ class KomponenGajiController extends Controller
             'jabatan_nominals.*.nominal' => 'required|numeric|min:0',
         ]);
 
+        if (($validated['jenis'] ?? null) === 'dinamis_ekskul') {
+            app(MataPelajaranScope::class)->assertAvailable($validated['mata_pelajaran_id'], $validated['unit_sekolah_id'] ?? null);
+        }
+
         if (($validated['jenis'] ?? null) !== 'lookup_reference') {
             $validated['payroll_reference_type_id'] = null;
         }
@@ -137,6 +142,10 @@ class KomponenGajiController extends Controller
             'jabatan_nominals.*.jabatan_id' => 'required|exists:jabatan,id',
             'jabatan_nominals.*.nominal' => 'required|numeric|min:0',
         ]);
+
+        if (($validated['jenis'] ?? null) === 'dinamis_ekskul') {
+            app(MataPelajaranScope::class)->assertAvailable($validated['mata_pelajaran_id'], $validated['unit_sekolah_id'] ?? null);
+        }
 
         if (($validated['jenis'] ?? null) !== 'lookup_reference') {
             $validated['payroll_reference_type_id'] = null;

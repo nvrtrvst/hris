@@ -15,6 +15,7 @@ use App\Models\UnitLokasi;
 use App\Models\UnitSekolah;
 use App\Models\User;
 use App\Services\JpCalculator;
+use App\Services\MataPelajaranScope;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
@@ -115,7 +116,7 @@ class JadwalController extends Controller
             $unitsQuery->where('id', $unitId);
         }
         $units = $unitsQuery->get();
-        $mapel = MataPelajaran::all(['id', 'nama']);
+        $mapel = MataPelajaran::all(['id', 'nama', 'unit_sekolah_id']);
 
         // Get Pegawai for Matrix Rows — HANYA kolom yang dibutuhkan frontend
         $pegawaiQuery = Pegawai::with(['units:id,singkatan'])
@@ -263,7 +264,7 @@ class JadwalController extends Controller
         return inertia('Jadwal/Create', [
             'pegawais' => $pegawais->orderBy('nama_lengkap')->get(),
             'units' => $units->get(),
-            'mapel' => MataPelajaran::all(['id', 'nama']),
+            'mapel' => MataPelajaran::all(['id', 'nama', 'unit_sekolah_id']),
             'lokalis' => UnitLokasi::where('is_active', true)->get(['id', 'unit_sekolah_id', 'nama']),
             'pekanUjians' => $pekanUjians,
         ]);
@@ -296,6 +297,10 @@ class JadwalController extends Controller
             'tahun_ajaran' => 'required|string|max:10',
             'semester' => 'required|integer|in:1,2',
         ]);
+
+        if ($validated['jenis_jadwal'] === 'mengajar') {
+            app(MataPelajaranScope::class)->assertAvailable($validated['mata_pelajaran_id'], $validated['unit_sekolah_id']);
+        }
 
         $this->assertPengawasPeriod($validated);
 
@@ -398,7 +403,7 @@ class JadwalController extends Controller
             'jadwal' => $jadwal,
             'pegawais' => $pegawais->orderBy('nama_lengkap')->get(),
             'units' => $units->get(),
-            'mapel' => MataPelajaran::all(['id', 'nama']),
+            'mapel' => MataPelajaran::all(['id', 'nama', 'unit_sekolah_id']),
             'lokalis' => UnitLokasi::where('is_active', true)->get(['id', 'unit_sekolah_id', 'nama']),
             'pekanUjians' => $pekanUjians,
         ]);
@@ -432,6 +437,10 @@ class JadwalController extends Controller
             'tahun_ajaran' => 'required|string|max:10',
             'semester' => 'required|integer|in:1,2',
         ]);
+
+        if ($validated['jenis_jadwal'] === 'mengajar') {
+            app(MataPelajaranScope::class)->assertAvailable($validated['mata_pelajaran_id'], $validated['unit_sekolah_id']);
+        }
 
         $this->assertPengawasPeriod($validated);
 
@@ -501,7 +510,7 @@ class JadwalController extends Controller
         }
 
         // Generate SELALU membuat jadwal mengajar → mapel wajib (konsisten dgn store/update).
-        $request->validate([
+        $validated = $request->validate([
             'tahun_ajaran' => 'required|string|max:10',
             'semester' => 'required|integer|in:1,2',
             'unit_sekolah_id' => 'nullable|exists:unit_sekolah,id',
@@ -514,6 +523,7 @@ class JadwalController extends Controller
         if ($user && $user->unit_sekolah_id && ! $user->can('view_all_units')) {
             $unitId = $user->unit_sekolah_id;
         }
+        app(MataPelajaranScope::class)->assertAvailable($validated['mata_pelajaran_id'], $unitId);
 
         // Get pegawais to generate for
         $pegawaiQuery = Pegawai::where('status_aktif', 'aktif');
@@ -1538,8 +1548,8 @@ class JadwalController extends Controller
         $entries = $data['jadwal'];
 
         $pegawaiByName = Pegawai::select('id', 'nama_lengkap')->get()->keyBy('nama_lengkap');
-        $mapelByNama = MataPelajaran::select('id', 'nama')
-            ->where('unit_sekolah_id', $unitId)->orWhereNull('unit_sekolah_id')
+        $mapelByNama = app(MataPelajaranScope::class)->availableForUnit($unitId)
+            ->select('id', 'nama', 'unit_sekolah_id')->orderByRaw('unit_sekolah_id IS NOT NULL')
             ->get()->keyBy('nama');
         $pmlPairs = PegawaiMapel::select('id', 'pegawai_id', 'mata_pelajaran_id')
             ->where('unit_sekolah_id', $unitId)

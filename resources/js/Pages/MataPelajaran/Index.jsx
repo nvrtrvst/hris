@@ -28,21 +28,24 @@ function CountBadge({ count, tone, label, onClick, ariaLabel }) {
     return <span className={className}>{count} {label}</span>;
 }
 
-export default function Index({ auth, mapels, stats }) {
+export default function Index({ auth, mapels, stats, units = [], unitCounts = {}, selectedUnitId = '' }) {
     const [showModal, setShowModal] = useState(false);
     const [editing, setEditing] = useState(null);
     const [guruMapel, setGuruMapel] = useState(null);
-    const { data, setData, post, put, processing, errors, reset } = useForm({ nama: '' });
+    const { data, setData, post, put, processing, errors, reset } = useForm({ nama: '', unit_sekolah_id: '' });
+
+    const filterUnit = (value) => router.get(route('mata-pelajaran.index'), value ? { unit_sekolah_id: value } : {}, { preserveState: true, preserveScroll: true, replace: true });
 
     const openCreate = () => {
         setEditing(null);
         reset();
+        setData({ nama: '', unit_sekolah_id: selectedUnitId && selectedUnitId !== 'umum' ? selectedUnitId : '' });
         setShowModal(true);
     };
 
     const openEdit = (m) => {
         setEditing(m);
-        setData({ nama: m.nama });
+        setData({ nama: m.nama, unit_sekolah_id: m.unit_sekolah_id || '' });
         setShowModal(true);
     };
 
@@ -85,6 +88,18 @@ export default function Index({ auth, mapels, stats }) {
                         }
                     />
 
+                    <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="w-full sm:max-w-sm">
+                            <label htmlFor="filter-unit-mapel" className="form-label">Tampilkan mapel</label>
+                            <select id="filter-unit-mapel" value={selectedUnitId || ''} onChange={(e) => filterUnit(e.target.value)} className="select-field">
+                                <option value="">Semua unit</option>
+                                <option value="umum">Mapel umum · {unitCounts.umum || 0}</option>
+                                {units.map((unit) => <option key={unit.id} value={unit.id}>{unit.singkatan || unit.nama} · {unitCounts[unit.id] || 0}</option>)}
+                            </select>
+                            <p className="form-hint">Daftar unit juga menampilkan mapel umum yang bisa dipakai bersama.</p>
+                        </div>
+                    </Card>
+
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                         <StatCard Icon={BookOpen} label="Total Mapel" value={stats?.total_mapel ?? 0} />
                         <StatCard Icon={Users} label="Penugasan Guru" value={stats?.total_penugasan_guru ?? 0} sub="Jumlah guru × mapel yang diampu" />
@@ -98,6 +113,7 @@ export default function Index({ auth, mapels, stats }) {
                                     <thead className="bg-surface">
                                         <tr>
                                             <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-text-muted">Mata Pelajaran</th>
+                                            <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-text-muted">Cakupan</th>
                                             <th className="px-6 py-3.5 text-center text-xs font-bold uppercase tracking-wider text-text-muted">Guru Pengampu</th>
                                             <th className="px-6 py-3.5 text-center text-xs font-bold uppercase tracking-wider text-text-muted">Jadwal</th>
                                             <th className="px-6 py-3.5 text-right text-xs font-bold uppercase tracking-wider text-text-muted">Aksi</th>
@@ -116,6 +132,9 @@ export default function Index({ auth, mapels, stats }) {
                                                             <p className="text-xs text-text-muted">Mapel #{m.id}</p>
                                                         </div>
                                                     </div>
+                                                </td>
+                                                <td className="whitespace-nowrap px-6 py-4 text-sm text-text-secondary">
+                                                    {m.unit_sekolah ? (m.unit_sekolah.singkatan || m.unit_sekolah.nama) : <span className="font-semibold text-primary">Umum</span>}
                                                 </td>
                                                 <td className="whitespace-nowrap px-6 py-4 text-center">
                                                     <CountBadge
@@ -222,6 +241,18 @@ export default function Index({ auth, mapels, stats }) {
                     </p>
 
                     <div className="mt-6 space-y-4">
+                        <div>
+                            <label className="form-label text-xs">Berlaku untuk</label>
+                            <select value={data.unit_sekolah_id} onChange={(e) => setData('unit_sekolah_id', e.target.value)} className="select-field" disabled={!!editing && ((editing.pegawais_count || 0) > 0 || (editing.all_jadwals_count || 0) > 0)}>
+                                <option value="">Semua unit (mapel umum)</option>
+                                {units.map((unit) => <option key={unit.id} value={unit.id}>{unit.nama}</option>)}
+                            </select>
+                            <p className="form-hint">Mapel umum tersedia di semua unit. Mapel unit hanya muncul pada unit pilihan.</p>
+                            {!!editing && ((editing.pegawais_count || 0) > 0 || (editing.all_jadwals_count || 0) > 0) && (
+                                <p className="form-hint">Cakupan terkunci karena sudah dipakai {editing.pegawais_count || 0} penugasan guru dan {editing.all_jadwals_count || 0} jadwal.</p>
+                            )}
+                            {errors.unit_sekolah_id && <p className="form-error">{errors.unit_sekolah_id}</p>}
+                        </div>
                         <div>
                             <label className="form-label text-xs">Nama Mata Pelajaran <span className="text-danger">*</span></label>
                             <input type="text" value={data.nama} onChange={(e) => setData('nama', e.target.value)}

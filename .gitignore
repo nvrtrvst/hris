@@ -5,6 +5,8 @@
 .env.production
 .phpactor.json
 .phpunit.result.cache
+/.phpunit.cache
+/.phpunit-watcher.yml
 /.codex
 /.cursor/
 /.idea
@@ -19,6 +21,9 @@
 /public/hot
 /public/storage
 /storage/*.key
+/storage/card-*.png
+/storage/*-v4.php
+/storage/test_output.txt
 /storage/pail
 /vendor
 _ide_helper.php
@@ -31,3 +36,14 @@ app-key.backup.env
 .env.backup
 *.backup.b64
 check_import*.php
+/.env.*.local
+/temp_*.json
+/temp_pr_body.md
+/test_min.php
+/build_err*.txt
+/build_error*.txt
+/scripts/prod_dump.json
+/scripts/jadwal_extracted.json
+/scripts/check_*.php
+/scripts/debug_*.php
+/scripts/check_*.py

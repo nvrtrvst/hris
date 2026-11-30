@@ -23,7 +23,7 @@ class MataPelajaranSeeder extends Seeder
         ];
 
         foreach ($mapels as $mapel) {
-            MataPelajaran::firstOrCreate(['nama' => $mapel]);
+            MataPelajaran::firstOrCreate(['nama' => $mapel, 'unit_sekolah_id' => null]);
         }
     }
 }
