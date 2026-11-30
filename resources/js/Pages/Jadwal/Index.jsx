@@ -175,6 +175,18 @@ export default function Index({ auth, jadwals, pegawais, units, mapel, kelasLabe
         return m;
     }, [jadwals]);
 
+    const jadwalByPegawaiHari = useMemo(() => {
+        const index = new Map();
+        jadwals.forEach((jadwal) => {
+            if (!index.has(jadwal.pegawai_id)) index.set(jadwal.pegawai_id, new Map());
+            const perHari = index.get(jadwal.pegawai_id);
+            if (!perHari.has(jadwal.hari)) perHari.set(jadwal.hari, []);
+            perHari.get(jadwal.hari).push(jadwal);
+        });
+
+        return index;
+    }, [jadwals]);
+
     const jadwalById = useMemo(() => {
         const m = new Map();
         jadwals.forEach((j) => m.set(j.id, j));
@@ -866,7 +878,7 @@ export default function Index({ auth, jadwals, pegawais, units, mapel, kelasLabe
                                                     </div>
                                                 </td>
                                                 {DAYS.map((day) => {
-                                                    const pJadwals = (jadwalByPegawai.get(pegawai.id) || []).filter((j) => j.hari === day);
+                                                    const pJadwals = jadwalByPegawaiHari.get(pegawai.id)?.get(day) || [];
 
                                                     return (
                                                         <td key={day} className={`border-r border-gray-100 px-2 py-2 align-top ${day === todayDay ? 'bg-primary-50/50' : 'bg-gray-50/30'}`}>

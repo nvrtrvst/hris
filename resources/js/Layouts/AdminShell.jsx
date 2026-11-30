@@ -214,6 +214,10 @@ export default function AdminShell({ user: userProp, header, children }) {
     return (
         <div className="flex min-h-screen bg-surface font-sans">
             <div
+                aria-hidden="true"
+                className={cn('hidden shrink-0 lg:block', collapsed ? 'lg:w-[76px]' : 'lg:w-[240px]')}
+            />
+            <div
                 className={cn('fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px] lg:hidden', mobileOpen ? '' : 'hidden')}
                 onClick={() => setMobileOpen(false)}
                 role="presentation"
@@ -221,7 +225,7 @@ export default function AdminShell({ user: userProp, header, children }) {
 
             <aside
                 className={cn(
-                    'fixed inset-y-0 left-0 z-50 flex w-[240px] flex-col bg-primary text-white transition-transform duration-200 lg:sticky lg:bottom-auto lg:left-auto lg:top-0 lg:z-auto lg:h-screen lg:translate-x-0 lg:self-start',
+                    'fixed inset-y-0 left-0 z-50 flex h-dvh w-[240px] flex-col bg-primary text-white transition-transform duration-200 lg:translate-x-0',
                     mobileOpen ? 'translate-x-0' : '-translate-x-full',
                     collapsed ? 'lg:w-[76px]' : 'lg:w-[240px]',
                 )}

@@ -528,9 +528,9 @@ export default function Index({ auth, pegawais, stats = {}, filters = {}, unitSe
                 </div>
 
             {/* Modal Import Excel */}
-            <Modal show={showImportModal} onClose={() => setShowImportModal(false)} maxWidth="lg">
+            <Modal show={showImportModal} onClose={() => setShowImportModal(false)} maxWidth="lg" scrollable>
                 <form onSubmit={handleImportSubmit}>
-                    <div className="p-6">
+                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
                         <div className="mb-5 flex items-start justify-between">
                             <div className="flex items-center gap-3">
                                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-600">
@@ -607,8 +607,8 @@ export default function Index({ auth, pegawais, stats = {}, filters = {}, unitSe
                 </form>
             </Modal>
 
-            <Modal show={showExportModal} onClose={() => setShowExportModal(false)} maxWidth="3xl">
-                <div className="p-6">
+            <Modal show={showExportModal} onClose={() => setShowExportModal(false)} maxWidth="3xl" scrollable>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
                     <div className="mb-5 flex items-start justify-between gap-3">
                         <div>
                             <h3 className="text-lg font-bold text-primary">Export Data Pegawai</h3>

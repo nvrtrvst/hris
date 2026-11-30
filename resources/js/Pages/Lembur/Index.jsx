@@ -334,8 +334,8 @@ export default function Index({ auth, lemburs, counts = {}, filters = {}, units 
             </div>
 
             
-            <Modal show={detail.show} onClose={() => setDetail({ show: false, loading: false, data: null })} maxWidth="3xl">
-                <div className="rounded-xl bg-white p-6">
+            <Modal show={detail.show} onClose={() => setDetail({ show: false, loading: false, data: null })} maxWidth="3xl" scrollable>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl bg-white p-4 sm:p-6">
                     <div className="mb-4 flex items-start justify-between">
                         <div>
                             <h3 className="text-lg font-bold">Detail Lembur</h3>
