@@ -4,6 +4,7 @@ import { PageHeader } from '@/Components/AdminUI';
 import FilterSheet from '@/Components/FilterSheet';
 import Modal from '@/Components/Modal';
 import { Head, Link, router } from '@inertiajs/react';
+import axios from 'axios';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale/id';
 import { ClipboardList, Search, History, Pencil, Eye, FileText, X, Clock3 } from 'lucide-react';
@@ -41,26 +42,72 @@ export default function Index({ auth, sesi = [], belum_diabsen = [], integrasi_o
     const [filterSheetOpen, setFilterSheetOpen] = React.useState(false);
     const [riwayatSesi, setRiwayatSesi] = React.useState(null);
     const [detailSesi, setDetailSesi] = React.useState(null);
+    const [detailLoading, setDetailLoading] = React.useState(false);
+    const [detailError, setDetailError] = React.useState('');
     const [koreksiSesi, setKoreksiSesi] = React.useState(null);
     const [editSiswa, setEditSiswa] = React.useState([]);
     const [alasanEdit, setAlasanEdit] = React.useState('');
+    const [savingCorrection, setSavingCorrection] = React.useState(false);
+    const [correctionLoading, setCorrectionLoading] = React.useState(false);
+    const [correctionError, setCorrectionError] = React.useState('');
+    const detailCache = React.useRef(new Map());
+
+    const bukaDetail = async (s) => {
+        setDetailSesi(s);
+        setDetailLoading(true);
+        setDetailError('');
+
+        try {
+            let students = detailCache.current.get(s.id);
+            if (!students) {
+                const response = await axios.get(route('absen-siswa.detail', s.id));
+                students = response.data.students ?? [];
+                detailCache.current.set(s.id, students);
+            }
+            setDetailSesi((current) => current?.id === s.id ? { ...current, students } : current);
+        } catch {
+            setDetailError('Daftar siswa gagal dimuat. Tutup rincian lalu coba lagi.');
+        } finally {
+            setDetailLoading(false);
+        }
+    };
 
     const bukaKoreksi = (s) => {
         setKoreksiSesi(s);
-        setEditSiswa((s.students ?? []).map((d) => ({ ...d })));
+        setEditSiswa([]);
         setAlasanEdit('');
+        setSavingCorrection(false);
+        setCorrectionLoading(true);
+        setCorrectionError('');
+        const cached = detailCache.current.get(s.id);
+        if (cached) {
+            setEditSiswa(cached.map((d) => ({ ...d })));
+            setCorrectionLoading(false);
+            return;
+        }
+        axios.get(route('absen-siswa.detail', s.id)).then(({ data }) => {
+            detailCache.current.set(s.id, data.students ?? []);
+            setEditSiswa((data.students ?? []).map((d) => ({ ...d })));
+        }).catch(() => setCorrectionError('Daftar siswa gagal dimuat. Tutup koreksi lalu coba lagi.'))
+            .finally(() => setCorrectionLoading(false));
     };
 
     const ubahEdit = (nis, patch) => setEditSiswa((prev) => prev.map((d) => (d.nis === nis ? { ...d, ...patch } : d)));
 
     const simpanKoreksi = (e) => {
         e.preventDefault();
+        if (savingCorrection) return;
+        setSavingCorrection(true);
         router.post(route('absen-siswa.koreksi', koreksiSesi.id), {
             alasan: alasanEdit,
             siswa: editSiswa,
         }, {
             preserveScroll: true,
-            onSuccess: () => setKoreksiSesi(null),
+            onSuccess: () => {
+                detailCache.current.delete(koreksiSesi.id);
+                setKoreksiSesi(null);
+            },
+            onFinish: () => setSavingCorrection(false),
         });
     };
     const activeFilterCount = [unitId, cari].filter(Boolean).length;
@@ -104,23 +151,23 @@ export default function Index({ auth, sesi = [], belum_diabsen = [], integrasi_o
                     >
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <div>
-                                <label className="mb-1 block text-[11px] font-bold text-text-secondary">Tanggal</label>
-                                <input type="date" value={tanggal} onChange={(e) => { setTanggal(e.target.value); apply({ tanggal: e.target.value }); }} className="select-field h-11 w-full text-xs" />
+                                <label htmlFor="absen-siswa-tanggal" className="mb-1 block text-[11px] font-bold text-text-secondary">Tanggal</label>
+                                <input id="absen-siswa-tanggal" type="date" value={tanggal} onChange={(e) => { setTanggal(e.target.value); apply({ tanggal: e.target.value }); }} className="select-field h-11 w-full text-xs" />
                             </div>
                             {units.length > 0 && (
                                 <div>
-                                    <label className="mb-1 block text-[11px] font-bold text-text-secondary">Unit</label>
-                                    <select value={unitId} onChange={(e) => { setUnitId(e.target.value); apply({ unit_id: e.target.value || undefined }); }} className="select-field h-11 w-full text-xs">
+                                    <label htmlFor="absen-siswa-unit" className="mb-1 block text-[11px] font-bold text-text-secondary">Unit</label>
+                                    <select id="absen-siswa-unit" value={unitId} onChange={(e) => { setUnitId(e.target.value); apply({ unit_id: e.target.value || undefined }); }} className="select-field h-11 w-full text-xs">
                                         <option value="">Semua Unit</option>
                                         {units.map((u) => <option key={u.id} value={u.id}>{u.nama}</option>)}
                                     </select>
                                 </div>
                             )}
                             <div>
-                                <label className="mb-1 block text-[11px] font-bold text-text-secondary">Cari kelas / petugas</label>
+                                <label htmlFor="absen-siswa-cari" className="mb-1 block text-[11px] font-bold text-text-secondary">Cari kelas / petugas</label>
                                 <div className="relative">
                                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary" />
-                                    <input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Mis. VII A" className="select-field h-11 w-full pl-9 text-xs" />
+                                    <input id="absen-siswa-cari" value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Mis. VII A" className="select-field h-11 w-full pl-9 text-xs" />
                                 </div>
                             </div>
                         </div>
@@ -188,7 +235,10 @@ export default function Index({ auth, sesi = [], belum_diabsen = [], integrasi_o
                     {tampil.length === 0 ? (
                         <div className="rounded-xl border border-dashed border-border bg-white px-4 py-10 text-center">
                             <ClipboardList className="mx-auto h-8 w-8 text-text-secondary" />
-                            <p className="mt-2 text-sm font-semibold text-text-secondary">Belum ada kelas yang diabsen pada tanggal ini.</p>
+                            <p className="mt-2 text-sm font-semibold text-text-secondary">
+                                {q ? 'Tidak ada kelas atau petugas yang cocok dengan pencarian.' : 'Belum ada kelas yang diabsen pada tanggal ini.'}
+                            </p>
+                            {q && <button type="button" onClick={() => setCari('')} className="mt-2 min-h-10 rounded-lg px-3 text-xs font-bold text-primary hover:bg-primary/5">Hapus pencarian</button>}
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
@@ -237,11 +287,21 @@ export default function Index({ auth, sesi = [], belum_diabsen = [], integrasi_o
                                         </p>
                                         <button
                                             type="button"
-                                            onClick={() => setDetailSesi(s)}
+                                            onClick={() => bukaDetail(s)}
                                             className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-bold text-primary hover:bg-primary/5"
                                         >
                                             <Eye className="h-4 w-4" /> Rincian
                                         </button>
+                                    </div>
+                                    <div className="mt-1 flex justify-end gap-1">
+                                        <button type="button" onClick={() => setRiwayatSesi(s)} className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-text-secondary hover:bg-surface">
+                                            <History className="h-4 w-4" /> Riwayat
+                                        </button>
+                                        {auth.permissions?.includes('view_presensi') && (
+                                            <button type="button" onClick={() => bukaKoreksi(s)} className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-primary/5">
+                                                <Pencil className="h-4 w-4" /> Koreksi
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                             ))}
@@ -265,7 +325,7 @@ export default function Index({ auth, sesi = [], belum_diabsen = [], integrasi_o
 
             <Modal show={detailSesi !== null} onClose={() => setDetailSesi(null)} maxWidth="2xl">
                 {detailSesi && (
-                    <div className="flex max-h-[90dvh] flex-col">
+                    <div className="flex max-h-[min(90dvh,900px)] min-h-0 flex-col">
                         <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
                             <div className="min-w-0">
                                 <h3 className="truncate text-base font-bold text-text-primary">Rincian {detailSesi.class_label}</h3>
@@ -275,9 +335,11 @@ export default function Index({ auth, sesi = [], belum_diabsen = [], integrasi_o
                                 <X className="h-5 w-5" />
                             </button>
                         </div>
-                        <div className="overflow-y-auto px-5 py-4">
+                        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+                            {detailLoading && <p className="py-6 text-center text-sm text-text-secondary">Memuat daftar siswa…</p>}
+                            {detailError && <p role="alert" className="py-6 text-center text-sm font-semibold text-rose-700">{detailError}</p>}
                             <ul className="divide-y divide-border/60">
-                                {(detailSesi.students ?? detailSesi.non_hadir ?? []).map((student) => {
+                                {(detailSesi.students ?? []).map((student) => {
                                     const meta = STATUS_META[student.status] || STATUS_META.alpa;
 
                                     return (
@@ -292,7 +354,7 @@ export default function Index({ auth, sesi = [], belum_diabsen = [], integrasi_o
                                     );
                                 })}
                             </ul>
-                            {(detailSesi.students ?? detailSesi.non_hadir ?? []).length === 0 && (
+                            {!detailLoading && !detailError && (detailSesi.students ?? []).length === 0 && (
                                 <p className="py-6 text-center text-sm text-text-secondary">Belum ada data siswa.</p>
                             )}
                         </div>
@@ -326,7 +388,9 @@ export default function Index({ auth, sesi = [], belum_diabsen = [], integrasi_o
                         <h3 className="text-base font-bold text-text-primary">Koreksi {koreksiSesi.class_label}</h3>
                         <p className="mt-1 text-xs text-text-muted">Perubahan dicatat di riwayat dan wajib alasan.</p>
 
-                        <div className="mt-3 max-h-[50dvh] space-y-2 overflow-y-auto pr-1">
+                        <div className="mt-3 max-h-[min(50dvh,520px)] space-y-2 overflow-y-auto overscroll-contain pr-1">
+                            {correctionLoading && <p className="py-5 text-center text-sm text-text-secondary">Memuat daftar siswa…</p>}
+                            {correctionError && <p role="alert" className="py-5 text-center text-sm font-semibold text-rose-700">{correctionError}</p>}
                             {editSiswa.map((d) => (
                                 <div key={d.nis} className="rounded-xl border border-border p-2">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -370,7 +434,7 @@ export default function Index({ auth, sesi = [], belum_diabsen = [], integrasi_o
 
                         <div className="mt-4 flex justify-end gap-2">
                             <button type="button" onClick={() => setKoreksiSesi(null)} className="btn-secondary">Batal</button>
-                            <button type="submit" className="btn-primary">Simpan koreksi</button>
+                            <button type="submit" disabled={savingCorrection || correctionLoading || !!correctionError || editSiswa.length === 0} className="btn-primary disabled:cursor-not-allowed disabled:opacity-60">{savingCorrection ? 'Menyimpan…' : 'Simpan koreksi'}</button>
                         </div>
                     </form>
                 )}

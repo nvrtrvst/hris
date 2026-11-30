@@ -42,6 +42,22 @@ class NotificationController extends Controller
         ]);
     }
 
+    /** Ringkasan ringan untuk panel lonceng di header. */
+    public function preview(Request $request)
+    {
+        $user = $request->user();
+        $notifications = $user->notifications()
+            ->whereNull('archived_at')
+            ->latest()
+            ->limit(6)
+            ->get(['id', 'data', 'read_at', 'created_at']);
+
+        return response()->json([
+            'notifications' => $notifications,
+            'unread_count' => $user->unreadNotifications()->whereNull('archived_at')->count(),
+        ]);
+    }
+
     /**
      * Inbox notifikasi di portal mobile pegawai.
      */

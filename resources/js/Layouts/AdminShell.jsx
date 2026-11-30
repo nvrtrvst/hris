@@ -1,11 +1,34 @@
 import React from 'react';
-import { Link, usePage } from '@inertiajs/react';
-import { Bell, ChevronDown, ChevronLeft, ChevronRight, LogOut, Megaphone, Menu, Search, User, X } from 'lucide-react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { Bell, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, LogOut, Megaphone, Menu, Search, User, X } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+import { id as idLocale } from 'date-fns/locale';
 import Avatar from '@/Components/AdminUI/ui/Avatar';
 import Dropdown from '@/Components/Dropdown';
 import FlashToast from '@/Components/FlashToast';
 import { cn } from '@/Components/AdminUI/lib/cn';
 import { buildAdminMenu } from '@/Layouts/adminMenu';
+
+const NOTIFICATION_TARGETS = {
+    status_izin: 'pengajuan-izin.index',
+    izin_baru: 'pengajuan-izin.index',
+    izin_reply: 'pengajuan-izin.index',
+    tembusan_izin: 'pengajuan-izin.index',
+    koreksi_baru: 'koreksi-presensi.index',
+    status_koreksi: 'koreksi-presensi.index',
+    pulang_cepat_baru: 'pulang-cepat.index',
+    status_pulang_cepat: 'pulang-cepat.index',
+    pulang_awal_baru: 'pulang-cepat.index',
+    status_lembur: 'presensi.index',
+    announcement: 'pengumuman.index',
+};
+
+const NOTIFICATION_LABELS = {
+    status_izin: 'Status izin', izin_baru: 'Pengajuan izin', izin_reply: 'Balasan izin',
+    tembusan_izin: 'Tembusan izin', koreksi_baru: 'Koreksi presensi', status_koreksi: 'Status koreksi',
+    pulang_cepat_baru: 'Pulang cepat', status_pulang_cepat: 'Status pulang cepat',
+    pulang_awal_baru: 'Pulang awal', status_lembur: 'Status lembur', announcement: 'Pengumuman', reminder: 'Pengingat',
+};
 
 export default function AdminShell({ user: userProp, header, children }) {
     const page = usePage();
@@ -16,6 +39,13 @@ export default function AdminShell({ user: userProp, header, children }) {
     const [collapsed, setCollapsed] = React.useState(false);
     const [mobileOpen, setMobileOpen] = React.useState(false);
     const [menuQuery, setMenuQuery] = React.useState('');
+    const [notificationOpen, setNotificationOpen] = React.useState(false);
+    const [notificationPreview, setNotificationPreview] = React.useState(null);
+    const [notificationLoading, setNotificationLoading] = React.useState(false);
+    const [notificationError, setNotificationError] = React.useState('');
+    const [markingNotificationsRead, setMarkingNotificationsRead] = React.useState(false);
+    const notificationPanelRef = React.useRef(null);
+    const notificationButtonRef = React.useRef(null);
     const [expandedGroups, setExpandedGroups] = React.useState(() =>
         Object.fromEntries(displayGroups.map((group) => [group.title, true])),
     );
@@ -50,6 +80,85 @@ export default function AdminShell({ user: userProp, header, children }) {
         setMobileOpen(false);
         setMenuQuery('');
     }, [url]);
+
+    React.useEffect(() => {
+        if (!notificationOpen) return undefined;
+        const controller = new AbortController();
+        setNotificationLoading(true);
+        setNotificationError('');
+
+        fetch(route('notifications.preview'), {
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+            signal: controller.signal,
+        })
+            .then((response) => {
+                if (!response.ok) throw new Error('preview_request_failed');
+                return response.json();
+            })
+            .then((data) => setNotificationPreview(data))
+            .catch((error) => {
+                if (error.name !== 'AbortError') setNotificationError('Notifikasi gagal dimuat. Coba buka kembali.');
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setNotificationLoading(false);
+            });
+
+        return () => controller.abort();
+    }, [notificationOpen]);
+
+    React.useEffect(() => {
+        if (!notificationOpen) return undefined;
+        const onPointerDown = (event) => {
+            if (!notificationPanelRef.current?.contains(event.target)) setNotificationOpen(false);
+        };
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') {
+                setNotificationOpen(false);
+                notificationButtonRef.current?.focus();
+            }
+        };
+        document.addEventListener('pointerdown', onPointerDown);
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('pointerdown', onPointerDown);
+            document.removeEventListener('keydown', onKeyDown);
+        };
+    }, [notificationOpen]);
+
+    const openNotification = (notification) => {
+        const targetName = NOTIFICATION_TARGETS[notification.data?.type];
+        const target = targetName ? route(targetName) : route('notifications.index');
+        setNotificationOpen(false);
+
+        if (notification.read_at) {
+            router.visit(target);
+            return;
+        }
+
+        router.post(route('notifications.read', notification.id), {}, {
+            preserveScroll: true,
+            onSuccess: () => router.visit(target),
+            onError: () => {
+                setNotificationOpen(true);
+                setNotificationError('Notifikasi gagal dibuka. Coba lagi.');
+            },
+        });
+    };
+
+    const markAllNotificationsRead = () => {
+        if (markingNotificationsRead || !notificationPreview?.unread_count) return;
+        setMarkingNotificationsRead(true);
+        router.post(route('notifications.read-all'), {}, {
+            preserveScroll: true,
+            onSuccess: () => setNotificationPreview((current) => current ? {
+                ...current,
+                unread_count: 0,
+                notifications: current.notifications.map((notification) => ({ ...notification, read_at: notification.read_at || new Date().toISOString() })),
+            } : current),
+            onFinish: () => setMarkingNotificationsRead(false),
+        });
+    };
 
     React.useEffect(() => {
         if (!mobileOpen) return undefined;
@@ -254,18 +363,95 @@ export default function AdminShell({ user: userProp, header, children }) {
 
                     <div className="min-w-0 flex-1">{header ?? <span className="text-sm font-bold text-primary">Admin</span>}</div>
 
-                    <Link
-                        href={route('notifications.index')}
-                        className="relative flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary hover:bg-surface hover:text-primary"
-                        aria-label="Notifikasi"
-                    >
-                        <Bell className="h-4 w-4" />
-                        {auth.unread_notifications > 0 && (
-                            <span className="absolute right-1 top-1 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[8px] font-bold leading-none text-white ring-2 ring-white">
-                                {auth.unread_notifications > 99 ? '99+' : auth.unread_notifications}
-                            </span>
+                    <div ref={notificationPanelRef} className="relative">
+                        <button
+                            ref={notificationButtonRef}
+                            type="button"
+                            onClick={() => setNotificationOpen((open) => !open)}
+                            className="relative flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            aria-label={`Notifikasi${(notificationPreview?.unread_count ?? auth.unread_notifications) > 0 ? `, ${notificationPreview?.unread_count ?? auth.unread_notifications} belum dibaca` : ''}`}
+                            aria-expanded={notificationOpen}
+                            aria-controls="admin-notification-panel"
+                        >
+                            <Bell className="h-4 w-4" />
+                                    {(notificationPreview?.unread_count ?? auth.unread_notifications) > 0 && (
+                                <span className="absolute right-1 top-1 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[8px] font-bold leading-none text-white ring-2 ring-white">
+                                            {(notificationPreview?.unread_count ?? auth.unread_notifications) > 99 ? '99+' : (notificationPreview?.unread_count ?? auth.unread_notifications)}
+                                </span>
+                            )}
+                        </button>
+                        {notificationOpen && (
+                            <section id="admin-notification-panel" aria-label="Notifikasi terbaru" className="absolute right-0 top-full z-50 mt-2 w-[min(24rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-border bg-white shadow-elevated">
+                                <div className="flex items-center justify-between gap-3 border-b border-border bg-surface/70 px-4 py-3">
+                                    <div className="min-w-0">
+                                        <h2 className="text-sm font-bold text-text-primary">Notifikasi</h2>
+                                        <p className="mt-0.5 text-xs text-text-secondary">
+                                            {notificationPreview?.unread_count ?? auth.unread_notifications} belum dibaca
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={markAllNotificationsRead}
+                                        disabled={markingNotificationsRead || notificationLoading || !notificationPreview?.unread_count}
+                                        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:text-text-muted"
+                                    >
+                                        <CheckCheck className="h-4 w-4" />
+                                        {markingNotificationsRead ? 'Menyimpan…' : 'Tandai semua dibaca'}
+                                    </button>
+                                </div>
+
+                                <div className="max-h-[min(60vh,28rem)] overflow-y-auto overscroll-contain">
+                                    {notificationLoading ? (
+                                        <p role="status" className="flex min-h-24 items-center justify-center gap-2 px-4 py-6 text-sm text-text-secondary">
+                                            <LoaderCircle className="h-4 w-4 animate-spin" /> Memuat notifikasi…
+                                        </p>
+                                    ) : notificationError ? (
+                                        <div role="alert" className="px-4 py-6 text-center">
+                                            <p className="text-sm font-medium text-rose-700">{notificationError}</p>
+                                            <button type="button" onClick={() => { setNotificationOpen(false); window.setTimeout(() => setNotificationOpen(true), 0); }} className="mt-2 min-h-10 rounded-lg px-3 text-xs font-bold text-primary hover:bg-primary/5">Coba lagi</button>
+                                        </div>
+                                    ) : (notificationPreview?.notifications ?? []).length === 0 ? (
+                                        <p className="px-4 py-8 text-center text-sm text-text-secondary">Belum ada notifikasi.</p>
+                                    ) : (
+                                        <ul className="divide-y divide-border/70">
+                                            {notificationPreview.notifications.map((notification) => {
+                                                const type = notification.data?.type;
+                                                const title = notification.data?.title || NOTIFICATION_LABELS[type] || 'Notifikasi';
+                                                const message = notification.data?.message || notification.data?.pegawai_nama || title;
+                                                const createdAt = notification.created_at ? new Date(notification.created_at) : null;
+                                                const timeLabel = createdAt && !Number.isNaN(createdAt.getTime())
+                                                    ? formatDistanceToNow(createdAt, { addSuffix: true, locale: idLocale })
+                                                    : '';
+
+                                                return (
+                                                    <li key={notification.id}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openNotification(notification)}
+                                                            className={`flex min-h-16 w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${notification.read_at ? '' : 'bg-primary/[0.025]'}`}
+                                                        >
+                                                            <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.read_at ? 'bg-transparent' : 'bg-primary'}`} aria-hidden="true" />
+                                                            <span className="min-w-0 flex-1">
+                                                                <span className="flex items-baseline justify-between gap-2">
+                                                                    <span className="truncate text-xs font-bold text-text-primary">{title}</span>
+                                                                    {timeLabel && <span className="shrink-0 text-[10px] text-text-muted">{timeLabel}</span>}
+                                                                </span>
+                                                                <span className="mt-1 line-clamp-2 block break-words text-xs leading-relaxed text-text-secondary">{message}</span>
+                                                            </span>
+                                                        </button>
+                                                    </li>
+                                                );
+                                            })}
+                                        </ul>
+                                    )}
+                                </div>
+
+                                <Link href={route('notifications.index')} onClick={() => setNotificationOpen(false)} className="flex min-h-11 items-center justify-center border-t border-border px-4 text-xs font-bold text-primary transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/30">
+                                    Lihat semua notifikasi
+                                </Link>
+                            </section>
                         )}
-                    </Link>
+                    </div>
                     {canSeeAnnouncements && (
                         <Link
                             href={route('pengumuman.index')}
