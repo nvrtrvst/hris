@@ -52,7 +52,7 @@ function toMinutes(hms) {
     return parseInt(p[0], 10) * 60 + parseInt(p[1] || 0, 10);
 }
 
-export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null, presensiSeminggu = [], jadwalsHariIni = [], alasanLibur = null, piketGate = null }) {
+export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null, presensiSeminggu = [], jadwalsHariIni = [], alasanLibur = null, liburUas = false, piketGate = null }) {
     const { flash = {} } = usePage().props;
     const [clockNow, setClockNow] = useState(() => new Date());
     useEffect(() => {
@@ -211,8 +211,8 @@ export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null,
                 </div>
                 {jadwals.length === 0 ? (
                     <div className="px-5 py-6 text-center">
-                        <p className="text-sm font-semibold text-white/90">Tidak ada jadwal hari ini</p>
-                        <p className="mt-1 text-xs text-white/70">Nikmati waktu luangmu, {firstName}.</p>
+                        <p className="text-sm font-semibold text-white/90">{liburUas ? 'Libur UAS' : 'Tidak ada jadwal hari ini'}</p>
+                        <p className="mt-1 text-xs text-white/70">{liburUas ? 'Anda tidak mendapat jadwal mengawas hari ini.' : `Tidak ada agenda presensi terjadwal, ${firstName}.`}</p>
                     </div>
                 ) : (
                     <ol className="divide-y divide-white/10">

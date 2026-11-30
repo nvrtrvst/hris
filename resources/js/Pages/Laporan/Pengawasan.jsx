@@ -5,6 +5,7 @@ import { Button, Card, Input, Label, PageHeader, Select } from '@/Components/Adm
 import { Head } from '@inertiajs/react';
 import axios from 'axios';
 import {
+    ChevronDown,
     Download,
     FileSpreadsheet,
     Loader2,
@@ -222,12 +223,20 @@ export default function Pengawasan({ auth, units = [], defaults = {} }) {
                     {!loading && preview && summary && (
                         <>
                             <Card className="overflow-hidden">
-                                <div className="border-b border-border px-4 py-3">
-                                    <h3 className="text-base font-semibold text-text-primary">Pengawasan UAS</h3>
-                                    <p className="mt-1 text-sm text-text-secondary">Laporan pengawas ujian, terpisah dari presensi jam mengajar.</p>
-                                </div>
+                                <details>
+                                    <summary className="group flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
+                                        <span className="min-w-0">
+                                            <span className="block text-base font-semibold text-text-primary">Pengawasan UAS</span>
+                                            <span className="mt-1 block text-sm text-text-secondary">
+                                                {preview.exam_rows?.length
+                                                    ? `${preview.exam_summary.hadir} dari ${preview.exam_summary.sesi} sesi hadir · ${preview.exam_summary.terlambat} terlambat · ${preview.exam_summary.belum_presensi} belum presensi · ${preview.exam_summary.akan_datang} akan datang`
+                                                    : 'Tidak ada jadwal pengawasan UAS pada filter ini'}
+                                            </span>
+                                            <span className="mt-0.5 block text-xs text-text-muted">Terpisah dari presensi jam mengajar</span>
+                                        </span>
+                                        <ChevronDown className="h-5 w-5 shrink-0 text-text-secondary transition-transform group-open:rotate-180" aria-hidden="true" />
+                                    </summary>
                                 {preview.exam_rows?.length ? <>
-                                <p className="px-4 pt-3 text-sm text-text-secondary">{preview.exam_summary.hadir} dari {preview.exam_summary.sesi} sesi tercatat hadir; {preview.exam_summary.belum_presensi} sesi belum presensi.</p>
                                 <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border px-4 py-3 text-sm text-text-secondary">
                                     <span>Hadir <strong className="text-text-primary">{preview.exam_summary.hadir}</strong></span>
                                     <span>Terlambat <strong className="text-text-primary">{preview.exam_summary.terlambat}</strong></span>
@@ -236,9 +245,9 @@ export default function Pengawasan({ auth, units = [], defaults = {} }) {
                                 </div>
                                 </> : <div className="px-4 py-5 text-sm text-text-secondary">Belum ada jadwal pengawasan UAS pada rentang tanggal dan filter ini. Periksa tanggal, unit, dan jenis pegawai.</div>}
                                 {preview.exam_rows?.length > 0 && <>
-                                <div className="overflow-x-auto">
+                                <div className="max-h-[34rem] overflow-auto">
                                     <table className="min-w-full divide-y divide-border text-sm">
-                                        <thead className="bg-surface text-left text-xs font-medium text-text-secondary">
+                                        <thead className="sticky top-0 z-10 bg-surface text-left text-xs font-medium text-text-secondary">
                                             <tr>{['Tanggal / kegiatan', 'Sesi', 'Ruang', 'Pengawas', 'Status', 'Masuk / keluar'].map((label) => <th key={label} className="px-4 py-3">{label}</th>)}</tr>
                                         </thead>
                                         <tbody className="divide-y divide-border">
@@ -254,6 +263,7 @@ export default function Pengawasan({ auth, units = [], defaults = {} }) {
                                     </table>
                                 </div>
                                 </>}
+                                </details>
                             </Card>
                             <PemenuhanPanel data={preview} onSaved={() => loadPreview(appliedParams || params)} />
                             <Card className="overflow-hidden">

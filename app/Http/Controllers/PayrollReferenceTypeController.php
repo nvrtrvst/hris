@@ -41,13 +41,19 @@ class PayrollReferenceTypeController extends Controller
 
     public function update(Request $request, $id)
     {
-        $type = PayrollReferenceType::findOrFail($id);
+        $type = PayrollReferenceType::withCount('values')->findOrFail($id);
         $validated = $request->validate([
             'kode' => 'required|string|max:50|unique:payroll_reference_types,kode,'.$type->id,
             'nama' => 'required|string|max:100',
             'source_field' => 'required|string|in:'.implode(',', PenggajianController::referenceSourceFields()),
             'is_active' => 'boolean',
         ]);
+
+        if ($type->values_count > 0 && $validated['source_field'] !== $type->source_field) {
+            return redirect()->back()
+                ->withErrors(['source_field' => 'Data pegawai tidak bisa diganti selama kelompok masih memiliki nilai. Hapus nilai lama dulu agar lookup tidak berubah diam-diam.'])
+                ->withInput();
+        }
 
         $type->update($validated);
 

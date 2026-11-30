@@ -123,8 +123,10 @@ class PekanUjian extends Model
 
         foreach ($pegawaiIds as $pegawaiId) {
             Cache::forget(Jadwal::CACHE_PREFIX.$pegawaiId);
+            Cache::forget(Jadwal::CACHE_PREFIX.$pegawaiId.'.uas-duty-v2');
             foreach (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'] as $hari) {
                 Cache::forget(Jadwal::CACHE_PREFIX.$pegawaiId.'.'.$hari);
+                Cache::forget(Jadwal::CACHE_PREFIX.$pegawaiId.'.'.$hari.'.uas-duty-v2');
             }
         }
     }

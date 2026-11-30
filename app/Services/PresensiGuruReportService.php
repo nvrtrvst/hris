@@ -25,6 +25,7 @@ class PresensiGuruReportService
         $start = Carbon::createFromFormat('Y-m', $periode)->startOfMonth();
         $end = $start->copy()->endOfMonth();
         $pegawai->loadMissing(['jadwals', 'jabatans', 'mapels', 'units.presensiModeHistories']);
+        $uasCalendar = app(UasDutyCalendar::class)->forEmployees(collect([$pegawai]), [(int) $unit->id], $start, $end);
 
         $jadwals = Jadwal::query()
             ->where('pegawai_id', $pegawai->id)
@@ -70,7 +71,7 @@ class PresensiGuruReportService
         $today = Carbon::today();
         $quotaEnd = $end->gt($today) ? $today->copy() : $end;
         $holidayMap = LaporanRekapKehadiranExport::buildHolidayWeekdayMap([(int) $unit->id], $start, $quotaEnd);
-        $quotaWeeks = HariKerja::mingguKerjaGuru($pegawai, $unit, $start, $quotaEnd, $holidayMap);
+        $quotaWeeks = HariKerja::mingguKerjaGuru($pegawai, $unit, $start, $quotaEnd, $holidayMap, $uasCalendar);
         $rows = [];
 
         for ($cursor = $start->copy(); $cursor->lte($end); $cursor->addDay()) {
@@ -79,6 +80,9 @@ class PresensiGuruReportService
             }
 
             $date = $cursor->toDateString();
+            if (UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $date) === UasDutyCalendar::LIBUR) {
+                continue;
+            }
             $dayName = $cursor->locale('id')->translatedFormat('l');
             $modeHanyaJadwal = $pegawai->presensiHanyaJadwalPada($cursor);
             $scheduled = $jadwals->where('hari', $dayName);

@@ -202,7 +202,7 @@ function PresensiSelfCard({ presensiHariIni, jadwalHariIni, jadwalPerHari, today
             ) : (
                 <Card press={false} className="px-4 py-8 text-center">
                     <Calendar className="mx-auto h-8 w-8 text-slate-500" />
-                    <p className="mt-3 text-sm font-bold text-slate-700">Tidak ada jadwal {selectedDay}</p>
+                    <p className="mt-3 text-sm font-bold text-slate-700">{liburUasPerHari[selectedDay] ? 'Libur UAS' : `Tidak ada jadwal ${selectedDay}`}</p>
                     <p className="mt-1 text-xs text-slate-500">Pilih hari lain untuk melihat agenda mengajar.</p>
                 </Card>
             );
@@ -295,7 +295,7 @@ function BawahanPresensiCard({ bawahanPresensi }) {
     );
 }
 
-export default function Jadwal({ auth, pegawai, jadwalPerHari, presensiHariIni = [], jadwalHariIni = [], bawahanPresensi = [] }) {
+export default function Jadwal({ auth, pegawai, jadwalPerHari, presensiHariIni = [], jadwalHariIni = [], liburUasPerHari = {}, bawahanPresensi = [] }) {
     const hariMap = { Senin: [], Selasa: [], Rabu: [], Kamis: [], Jumat: [], Sabtu: [], Minggu: [] };
     Object.keys(jadwalPerHari || {}).forEach((hari) => {
         if (hariMap[hari]) hariMap[hari] = jadwalPerHari[hari];

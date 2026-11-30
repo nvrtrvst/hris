@@ -3,6 +3,7 @@ import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, FormField, Input, PageHeader, Select } from '@/Components/AdminUI';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { ArrowLeft, Building2, Loader2, Mail, Save, ShieldCheck, User as UserIcon } from 'lucide-react';
+import RoleAccessSummary from './RoleAccessSummary';
 
 export default function Create({ auth, allRoles, unitSekolah }) {
     const { data, setData, post, processing, errors } = useForm({
@@ -93,6 +94,7 @@ export default function Create({ auth, allRoles, unitSekolah }) {
                                 </div>
                             </FormField>
                         </div>
+                        <RoleAccessSummary role={allRoles.find((role) => role.name === data.role)} />
                     </Card>
 
                     <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-border bg-white p-4">

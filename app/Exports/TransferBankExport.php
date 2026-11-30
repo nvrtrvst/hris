@@ -10,22 +10,25 @@ class TransferBankExport implements FromView
 {
     protected string $periodeBulan;
 
-    public function __construct(string $periodeBulan)
+    public function __construct(string $periodeBulan, private readonly ?array $unitIds = null)
     {
         $this->periodeBulan = $periodeBulan;
     }
 
     public function view(): View
     {
-        $data = Penggajian::with('pegawai')
+        $query = Penggajian::with('pegawai.units')
             ->where('periode_bulan', $this->periodeBulan)
             ->whereIn('status', ['finalized', 'paid'])
-            ->orderBy('pegawai_id')
-            ->get()
+            ->orderBy('pegawai_id');
+        if ($this->unitIds !== null) {
+            $query->whereHas('pegawai.units', fn ($units) => $units->whereIn('unit_sekolah.id', $this->unitIds));
+        }
+        $data = $query->get()
             ->map(function ($p) {
                 $pegawai = $p->pegawai;
-                $primaryUnit = $pegawai?->units()?->wherePivot('is_primary', true)->first()
-                    ?? $pegawai?->units()->first();
+                $primaryUnit = $pegawai?->units?->first(fn ($unit) => (bool) $unit->pivot?->is_primary)
+                    ?? $pegawai?->units?->first();
 
                 return [
                     'nama' => $pegawai?->nama_lengkap ?? '-',

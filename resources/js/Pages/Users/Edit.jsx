@@ -1,15 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, FormField, Input, PageHeader, Select } from '@/Components/AdminUI';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { ArrowLeft, Check, KeyRound, Loader2, Save, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { avatarTone, initials } from '@/Utils/avatar';
+import RoleAccessSummary from './RoleAccessSummary';
 
 export default function Edit({ auth, userData, allPermissions, allRoles }) {
+    const canManageDirectPermissions = auth.permissions?.includes('view_all_units');
+    const editingSelf = auth.user?.id === userData.id;
     const currentPermissions = userData.permissions.map((p) => p.name);
-    const currentRole = userData.roles.length > 0 ? userData.roles[0].name : userData.role;
+    const currentRole = userData.roles?.[0]?.name || '';
+    const [showExceptions, setShowExceptions] = useState(false);
 
-    const { data, setData, put, processing, errors } = useForm({
+    const { data, setData, put, transform, processing, errors } = useForm({
         role: currentRole || '',
         permissions: currentPermissions || [],
         password: '',
@@ -26,6 +30,11 @@ export default function Edit({ auth, userData, allPermissions, allRoles }) {
 
     const submit = (e) => {
         e.preventDefault();
+        transform((values) => canManageDirectPermissions ? values : {
+            role: values.role,
+            password: values.password,
+            password_confirmation: values.password_confirmation,
+        });
         put(route('users.update', userData.id));
     };
 
@@ -47,7 +56,7 @@ export default function Edit({ auth, userData, allPermissions, allRoles }) {
                 <PageHeader
                     eyebrow="Pengaturan"
                     title="Atur Akses User"
-                    description="Ubah role dan izin modul untuk akun ini."
+                    description="Pilih role untuk menentukan akses utama akun."
                 />
 
                 <Card className="flex items-center gap-4 p-5 sm:p-6">
@@ -72,23 +81,32 @@ export default function Edit({ auth, userData, allPermissions, allRoles }) {
                             </div>
                         </div>
 
-                        <FormField label="Role" htmlFor="role" required error={errors.role}>
-                            <Select id="role" value={data.role} onChange={(e) => setData('role', e.target.value)} className="max-w-md">
+                        <FormField label="Role" htmlFor="role" required error={errors.role} description={editingSelf ? 'Role akun sendiri tidak dapat diubah.' : undefined}>
+                            <Select id="role" value={data.role} onChange={(e) => setData('role', e.target.value)} className="max-w-md" disabled={editingSelf}>
                                 {allRoles.map((r) => (
                                     <option key={r.id} value={r.name}>{r.name.toUpperCase()}</option>
                                 ))}
                             </Select>
                         </FormField>
+                        <RoleAccessSummary role={allRoles.find((role) => role.name === data.role)} directPermissions={data.permissions} />
+                        {data.role !== currentRole && (
+                            <p className="mt-3 text-sm text-text-secondary" role="status">Perubahan role akan mengganti akses bawaan akun ini setelah disimpan.</p>
+                        )}
                     </Card>
 
-                    <Card className="p-5 sm:p-6">
+                    {canManageDirectPermissions && <div className="rounded-xl border border-border bg-white">
+                        <button type="button" aria-expanded={showExceptions} aria-controls="user-permission-exceptions" onClick={() => setShowExceptions(!showExceptions)} className="flex min-h-11 w-full items-center justify-between gap-3 px-5 py-4 text-left text-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                            <span>Pengecualian lanjutan <span className="font-normal text-text-secondary">· {data.permissions.length} izin langsung</span></span>
+                            <span aria-hidden="true">{showExceptions ? 'Tutup' : 'Buka'}</span>
+                        </button>
+                        {showExceptions && <div id="user-permission-exceptions" className="border-t border-border p-5 sm:p-6">
                         <div className="mb-5 flex items-center gap-2">
                             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
                                 <UserIcon className="h-4 w-4" />
                             </span>
                             <div>
-                                <h2 className="text-sm font-bold text-primary">Akses Modul Spesifik</h2>
-                                <p className="text-xs text-text-secondary">Centang modul yang boleh diakses akun ini.</p>
+                                <h2 className="text-sm font-bold text-primary">Izin tambahan akun</h2>
+                                <p className="text-xs text-text-secondary">Izin di sini hanya berlaku untuk akun ini. Izin yang sudah diberikan oleh role tetap aktif. Untuk mengubah akses seluruh pengguna dengan role yang sama, buka Manajemen Role.</p>
                             </div>
                         </div>
 
@@ -115,7 +133,8 @@ export default function Edit({ auth, userData, allPermissions, allRoles }) {
                                 );
                             })}
                         </div>
-                    </Card>
+                        </div>}
+                    </div>}
 
                     <Card className="p-5 sm:p-6">
                         <div className="mb-5 flex items-center gap-2">

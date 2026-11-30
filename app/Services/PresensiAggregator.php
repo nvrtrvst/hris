@@ -116,6 +116,8 @@ class PresensiAggregator
                     'tanggal' => $p->tanggal->format('Y-m-d'),
                     'jadwal_id' => $p->jadwal_id,
                     'tipe_presensi' => $p->tipe_presensi,
+                    'unit_sekolah_id' => $p->unit_sekolah_id,
+                    'keterangan' => $p->keterangan,
                 ])
                 ->values());
     }

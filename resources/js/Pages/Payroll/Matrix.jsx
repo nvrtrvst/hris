@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Input, PageHeader, Select } from '@/Components/AdminUI';
+import Modal from '@/Components/Modal';
 import { ArrowLeft, Coins, Loader2, Save, Search, X } from 'lucide-react';
 
 const fmtId = (v) => (v === '' || v == null ? '' : new Intl.NumberFormat('id-ID').format(v));
@@ -13,7 +14,8 @@ export default function Matrix({ auth, pegawais, komponens, unitSekolahs = [] })
         const compData = {};
         komponens.forEach((k) => {
             const pivot = p.komponen_gaji.find((kg) => kg.id === k.id);
-            compData[k.id] = pivot?.pivot?.nominal ? fmtId(pivot.pivot.nominal) : '';
+            const nominal = pivot?.pivot?.nominal;
+            compData[k.id] = nominal !== null && nominal !== undefined ? fmtId(nominal) : '';
         });
 
         return { pegawai_id: p.id, komponens: compData };
@@ -22,6 +24,7 @@ export default function Matrix({ auth, pegawais, komponens, unitSekolahs = [] })
     const [processing, setProcessing] = useState(false);
     const [search, setSearch] = useState('');
     const [filterUnit, setFilterUnit] = useState('');
+    const [showConfirmation, setShowConfirmation] = useState(false);
 
     // Map id pegawai → index di `data` — ganti findIndex() di dalam render
     // (dulu O(n²) per render saat filter aktif).
@@ -59,9 +62,16 @@ export default function Matrix({ auth, pegawais, komponens, unitSekolahs = [] })
 
     const submit = (e) => {
         e.preventDefault();
+        setShowConfirmation(true);
+    };
+
+    const confirmSave = () => {
         setProcessing(true);
         router.post(route('komponen-gaji.matrix.update'), { pegawai_data: data }, {
-            onFinish: () => setProcessing(false),
+            onFinish: () => {
+                setProcessing(false);
+                setShowConfirmation(false);
+            },
         });
     };
 
@@ -102,18 +112,21 @@ export default function Matrix({ auth, pegawais, komponens, unitSekolahs = [] })
                             <Link href={route('komponen-gaji.index')} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
                                 <X className="h-3.5 w-3.5" /> Batal
                             </Link>
-                            <Button type="submit" size="sm" disabled={processing}>
+                            <Button type="submit" form="payroll-matrix-form" size="sm" disabled={processing}>
                                 {processing ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Menyimpan...</> : <><Save className="h-3.5 w-3.5" /> Simpan Perubahan</>}
                             </Button>
                         </div>
                     }
                 />
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    Filter unit hanya menyaring tampilan. Tombol simpan mengirim semua {pegawais.length} pegawai; kolom kosong memakai nilai default, sedangkan 0 berarti nominal nol.
+                </p>
 
                 <Link href={route('komponen-gaji.index')} className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-secondary transition-colors hover:text-primary">
                     <ArrowLeft className="h-3.5 w-3.5" /> Kembali ke Komponen Gaji
                 </Link>
 
-                <form onSubmit={submit} className="flex min-h-0 flex-col">
+                <form id="payroll-matrix-form" onSubmit={submit} className="flex min-h-0 flex-col">
                     <div className="card flex flex-col overflow-hidden">
                         <div className="flex items-center gap-3 border-b border-border bg-surface px-4 py-2.5 text-xs text-text-secondary">
                             <span className="inline-flex items-center gap-1"><Coins className="h-3.5 w-3.5 text-primary" /> {komponens.length} kolom komponen</span>
@@ -190,6 +203,17 @@ export default function Matrix({ auth, pegawais, komponens, unitSekolahs = [] })
                     </div>
                 </form>
             </div>
+            <Modal show={showConfirmation} onClose={() => !processing && setShowConfirmation(false)} maxWidth="md">
+                <div className="space-y-4 p-6">
+                    <h2 className="text-lg font-bold text-text-primary">Simpan perubahan matrix?</h2>
+                    <p className="text-sm text-text-secondary">Nilai yang dikirim mencakup seluruh {pegawais.length} pegawai dan {komponens.length} komponen, termasuk pegawai di luar filter tampilan.</p>
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Nilai kosong menghapus nominal khusus dan mengembalikan komponen ke default.</div>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="secondary" disabled={processing} onClick={() => setShowConfirmation(false)}>Batal</Button>
+                        <Button type="button" disabled={processing} onClick={confirmSave}>{processing ? 'Menyimpan…' : 'Simpan semua'}</Button>
+                    </div>
+                </div>
+            </Modal>
         </AdminShell>
     );
 }

@@ -6,6 +6,7 @@ use App\Models\HariLibur;
 use App\Models\Pegawai;
 use App\Models\PengajuanIzin;
 use App\Models\Presensi;
+use App\Services\UasDutyCalendar;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,13 @@ class FinalizeAlpa extends Command
         $pegawais = Pegawai::with(['jadwals.pekanUjian', 'units.presensiModeHistories', 'jabatans', 'mapels'])
             ->where('status_aktif', 'aktif')
             ->get();
+        $targetDates = collect($targets)->map(fn (Carbon $target) => $target->copy()->startOfDay())->sort();
+        $uasCalendar = app(UasDutyCalendar::class)->forEmployees(
+            $pegawais,
+            $pegawais->flatMap(fn (Pegawai $pegawai) => $pegawai->units->pluck('id'))->unique()->all(),
+            $targetDates->first() ?? Carbon::today(),
+            $targetDates->last() ?? Carbon::today(),
+        );
         $hariIndo = ['Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa',
             'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'];
 
@@ -40,16 +48,43 @@ class FinalizeAlpa extends Command
 
             foreach ($targets as $target) {
                 $hariTarget = $hariIndo[$target->format('l')];
+                $tanggal = $target->format('Y-m-d');
+                $offUasUnitIds = collect($unitIds)
+                    ->filter(fn (int $unitId) => UasDutyCalendar::state($uasCalendar, $pegawai->id, $unitId, $target) === UasDutyCalendar::LIBUR)
+                    ->values();
+
+                if ($offUasUnitIds->isNotEmpty()) {
+                    Presensi::query()
+                        ->where('pegawai_id', $pegawai->id)
+                        ->whereDate('tanggal', $tanggal)
+                        ->whereIn('unit_sekolah_id', $offUasUnitIds)
+                        ->where('status', 'alpa')
+                        ->where('keterangan', 'Tidak hadir (otomatis)')
+                        ->delete();
+                }
+
+                if ($unitIds !== [] && $offUasUnitIds->count() === count($unitIds)) {
+                    $skipped++;
+
+                    continue;
+                }
                 // Hanya hari kerja unit (Senin–Jumat, + Sabtu/Minggu bila unit
                 // beroperasi) yang bisa alpa; kecuali pegawai punya jadwal di
                 // hari itu (mis. jadwal tetap berjalan walau unit libur).
                 $jadwalsEfektif = $pegawai->jadwalsEfektifPada($target);
+                $jadwalsEfektif = $jadwalsEfektif->reject(function ($jadwal) use ($uasCalendar, $pegawai, $target) {
+                    $state = UasDutyCalendar::state($uasCalendar, $pegawai->id, $jadwal->unit_sekolah_id, $target);
+
+                    return $state !== null && $jadwal->jenis_jadwal !== 'pengawas_ujian';
+                });
                 $punyaJadwalHari = $jadwalsEfektif->contains(fn ($j) => $j->hari === $hariTarget);
-                if (! $punyaJadwalHari && ! in_array($hariTarget, Pegawai::hariKerjaUnit($pegawai->unitUtama()), true)) {
+                $unitHari = $pegawai->units
+                    ->sortByDesc(fn ($unit) => (bool) ($unit->pivot->is_primary ?? false))
+                    ->first(fn ($unit) => ! $offUasUnitIds->contains((int) $unit->id))
+                    ?? $pegawai->unitUtama();
+                if (! $punyaJadwalHari && ! in_array($hariTarget, Pegawai::hariKerjaUnit($unitHari), true)) {
                     continue;
                 }
-                $tanggal = $target->format('Y-m-d');
-
                 // Hari libur (nasional unit-null atau unit terkait) -> lewati.
                 if (HariLibur::where('tanggal', $tanggal)
                     ->where(function ($q) use ($unitIds) {
@@ -152,7 +187,7 @@ class FinalizeAlpa extends Command
                 }
 
                 // Tak ada jadwal sama sekali -> alpa kehadiran (kantor).
-                $unitId = $this->resolveUnitId($pegawai);
+                $unitId = $this->resolveUnitId($pegawai, $offUasUnitIds->all());
                 if (! $unitId) {
                     $skipped++;
 
@@ -182,12 +217,16 @@ class FinalizeAlpa extends Command
      * pegawai_unit (hindari scope soft-delete di relasi units()), lalu fallback
      * ke unit_sekolah_id milik User. Null hanya jika benar-benar tak ada unit.
      */
-    private function resolveUnitId(Pegawai $pegawai): ?int
+    private function resolveUnitId(Pegawai $pegawai, array $excludeUnitIds = []): ?int
     {
-        $fromPivot = DB::table('pegawai_unit')
+        $query = DB::table('pegawai_unit')
             ->where('pegawai_id', $pegawai->id)
-            ->orderByDesc('is_primary')
-            ->value('unit_sekolah_id');
+            ->orderByDesc('is_primary');
+        if ($excludeUnitIds !== []) {
+            $query->whereNotIn('unit_sekolah_id', $excludeUnitIds);
+        }
+
+        $fromPivot = $query->value('unit_sekolah_id');
 
         if ($fromPivot) {
             return (int) $fromPivot;

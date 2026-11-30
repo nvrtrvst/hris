@@ -79,6 +79,7 @@ class RouteSmokeTest extends TestCase
         'laporan.pengawasan.preview',    // butuh rentang tanggal
         'laporan.pengawasan.pdf',        // side-effect: generate PDF download
         'laporan.pengawasan.excel',      // side-effect: generate Excel download
+        'penggajian.export-bank',        // berkas rekening sensitif; diuji khusus
     ];
 
     /** Route yang bergantung pada API eksternal (keuangan) — bukan bug 500. */
@@ -1440,10 +1441,8 @@ class RouteSmokeTest extends TestCase
             return $this->mobileUser;
         }
 
-        // Route yang sengaja membatasi superadmin (hanya payroll operator):
-        // export-bank, destroy payroll, destroy_period, finalize worksheet.
+        // Aksi payroll operator/unit: hapus draf dan finalisasi worksheet.
         if (in_array($name, [
-            'penggajian.export-bank',
             'penggajian.destroy',
             'penggajian.destroy-period',
             'penggajian.run.worksheet_finalize',

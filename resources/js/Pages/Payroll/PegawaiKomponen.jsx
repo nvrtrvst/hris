@@ -2,8 +2,10 @@ import React, { useMemo, useState } from 'react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, Input, PageHeader } from '@/Components/AdminUI';
 import { Head, useForm, Link } from '@inertiajs/react';
+import Modal from '@/Components/Modal';
 import { ArrowLeft, CheckCircle2, Download, FileSpreadsheet, Info, Loader2, Save, Search, SlidersHorizontal, Users as UsersIcon } from 'lucide-react';
 import { formatRupiah } from '@/Utils/format';
+import RupiahInput from '@/Components/RupiahInput';
 
 export default function PegawaiKomponen({ auth, komponen, pegawais }) {
     const { data, setData, post, processing } = useForm({
@@ -16,6 +18,8 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
 
     const [searchTerm, setSearchTerm] = useState('');
     const [scopeFilter, setScopeFilter] = useState('semua'); // semua | spesifik | default
+    const [confirmBatch, setConfirmBatch] = useState(false);
+    const [confirmImport, setConfirmImport] = useState(false);
 
     const handleNominalChange = (index, value) => {
         const newData = [...data.pegawai_data];
@@ -25,16 +29,29 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
 
     const handleBatchSave = (e) => {
         e.preventDefault();
+        setConfirmBatch(true);
+    };
+
+    const confirmBatchSave = () => {
         post(route('komponen-gaji.pegawai.batch', komponen.id), {
-            preserveScroll: true
+            preserveScroll: true,
+            onFinish: () => setConfirmBatch(false),
         });
     };
 
     const handleImport = (e) => {
         e.preventDefault();
+        if (!importData.file) return;
+        setConfirmImport(true);
+    };
+
+    const confirmImportUpload = () => {
         postImport(route('komponen-gaji.pegawai.import', komponen.id), {
             preserveScroll: true,
-            onSuccess: () => setImportData('file', null),
+            onSuccess: () => {
+                setImportData('file', null);
+                setConfirmImport(false);
+            },
         });
     };
 
@@ -49,7 +66,7 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                 if (!q) return true;
 
                 return p.nama_lengkap.toLowerCase().includes(q)
-                    || (p.nuptk || '').toLowerCase().includes(q);
+                    || String(p.id).includes(q);
             });
     }, [pegawais, searchTerm, scopeFilter]);
 
@@ -139,7 +156,7 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                                 </span>
                                 <div>
                                     <h3 className="text-base font-extrabold text-text-primary">Import Massal via Excel</h3>
-                                    <p className="mt-0.5 text-sm text-text-muted">Unduh template, isi nominal potongan/tambahan per NIK, lalu upload kembali ke sini.</p>
+                                    <p className="mt-0.5 text-sm text-text-muted">Unduh template, isi nominal per ID pegawai, lalu unggah kembali. Kolom ID jangan diubah.</p>
                                     {importErrors?.file && <p className="mt-2 text-sm font-semibold text-danger">{importErrors.file}</p>}
                                 </div>
                             </div>
@@ -206,7 +223,7 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                                 <table className="w-full table-fixed divide-y divide-border">
                                     <thead className="bg-surface">
                                         <tr>
-                                            <th className="hidden px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-text-muted md:table-cell md:w-32">NIK</th>
+                                            <th className="hidden px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-text-muted md:table-cell md:w-32">ID Pegawai</th>
                                             <th className="px-4 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6">Nama Pegawai</th>
                                             <th className="hidden px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-text-muted md:table-cell md:w-28">Unit</th>
                                             <th className="w-32 px-4 py-3.5 text-right text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6 md:w-52">Nominal Spesifik (Rp)</th>
@@ -215,7 +232,7 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                                     <tbody className="divide-y divide-border bg-white">
                                         {rows.map((p) => (
                                             <tr key={p.id} className={`transition-colors hover:bg-surface ${!p.isSpesifik ? 'opacity-80' : ''}`}>
-                                                <td className="hidden whitespace-nowrap px-6 py-3 font-mono text-xs text-text-muted md:table-cell">{p.nuptk || '—'}</td>
+                                                <td className="hidden whitespace-nowrap px-6 py-3 font-mono text-xs text-text-muted md:table-cell">{p.id}</td>
                                                 <td className="px-4 py-3 sm:px-6">
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <span className="text-sm font-semibold text-text-primary">{p.nama_lengkap}</span>
@@ -225,16 +242,15 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                                                             <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-500">Default</span>
                                                         )}
                                                     </div>
-                                                    <p className="mt-0.5 font-mono text-[11px] text-text-muted md:hidden">{p.nuptk || '—'} · {p.unit}</p>
+                                                    <p className="mt-0.5 font-mono text-[11px] text-text-muted md:hidden">ID {p.id} · {p.unit}</p>
                                                 </td>
                                                 <td className="hidden whitespace-nowrap px-6 py-3 text-sm text-text-muted md:table-cell">{p.unit}</td>
                                                 <td className="px-4 py-3 text-right sm:px-6">
-                                                    <Input
-                                                        type="number"
+                                            <RupiahInput
                                                         value={data.pegawai_data[p.originalIndex].nominal}
-                                                        onChange={(e) => handleNominalChange(p.originalIndex, e.target.value)}
-                                                        placeholder="Gunakan Default"
-                                                        className={`w-full text-right sm:w-44 ${p.isSpesifik ? 'border-emerald-300 focus:border-emerald-400 focus:ring-emerald-200' : ''}`}
+                                                onChange={(value) => handleNominalChange(p.originalIndex, value)}
+                                                placeholder="Default komponen"
+                                                className={`input-field w-full text-right sm:w-44 ${p.isSpesifik ? 'border-emerald-300 focus:border-emerald-400 focus:ring-emerald-200' : ''}`}
                                                     />
                                                 </td>
                                             </tr>
@@ -265,6 +281,28 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                         </Card>
                     </form>
             </div>
+            <Modal show={confirmBatch} onClose={() => !processing && setConfirmBatch(false)} maxWidth="md">
+                <div className="space-y-4 p-6">
+                    <h2 className="text-lg font-bold text-text-primary">Simpan nominal pegawai?</h2>
+                    <p className="text-sm text-text-secondary">Perubahan untuk {data.pegawai_data.length} pegawai aktif akan disimpan pada komponen {komponen.nama}.</p>
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Nominal kosong menghapus nilai khusus dan memakai default. Nilai 0 adalah nominal nol.</p>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="secondary" onClick={() => setConfirmBatch(false)}>Batal</Button>
+                        <Button type="button" disabled={processing} onClick={confirmBatchSave}>Simpan perubahan</Button>
+                    </div>
+                </div>
+            </Modal>
+            <Modal show={confirmImport} onClose={() => !importing && setConfirmImport(false)} maxWidth="md">
+                <div className="space-y-4 p-6">
+                    <h2 className="text-lg font-bold text-text-primary">Impor nominal dari file?</h2>
+                    <p className="text-sm text-text-secondary">{importData.file?.name} akan diproses. Setiap baris mengganti nominal khusus pegawai yang ID-nya ada di file.</p>
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Jika ada satu ID pegawai di luar unit atau nominal tidak valid, seluruh impor dibatalkan.</p>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="secondary" disabled={importing} onClick={() => setConfirmImport(false)}>Batal</Button>
+                        <Button type="button" disabled={importing} onClick={confirmImportUpload}>{importing ? 'Mengimpor…' : 'Impor file'}</Button>
+                    </div>
+                </div>
+            </Modal>
         </AdminShell>
     );
 }

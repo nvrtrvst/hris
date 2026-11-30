@@ -16,7 +16,7 @@ import { useGeolocation } from '@/Hooks/useGeolocation';
 import { useMotionSamples } from '@/Hooks/useMotionSamples';
 import { Camera, RefreshCw, MapPin, CheckCircle, AlertCircle, Loader2, LocateFixed, ShieldCheck, ClipboardCheck, Lock, Clock } from 'lucide-react';
 
-export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeAttendance = false, kuotaMinggu = null, izinHariIni = null, jamIzinPulangCepat = null, alasanLibur = null, piketGate = null, lemburWindow = null }) {
+export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeAttendance = false, kuotaMinggu = null, izinHariIni = null, jamIzinPulangCepat = null, alasanLibur = null, liburUas = false, piketGate = null, lemburWindow = null }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState(null);
     const [errorAction, setErrorAction] = useState(null);
@@ -231,8 +231,10 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
         // TetapPresensi sudah punya camera+geolocation sendiri (anti-spoof ringkas).
         // Skip double-stream — Android 10/Chrome 151 kehabisan MediaStream track saat dua hook jalan bareng.
         if (pegawai?.is_tetap) return;
-        startCamera();
-        getCurrentPosition();
+        if (!liburUas || lemburOpen || tugasLuarOpen) {
+            startCamera();
+            getCurrentPosition();
+        }
         return () => {
             clearCamera();
             clearGeolocation();
@@ -262,12 +264,16 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
         setIsLembur(true);
         setIsTugasLuar(false);
         setJadwalId(null);
+        startCamera();
+        getCurrentPosition();
     };
 
     const toggleTugasLuar = () => {
         setIsTugasLuar(true);
         setIsLembur(false);
         setJadwalId(null);
+        startCamera();
+        getCurrentPosition();
     };
 
     const selectActivity = (mode) => {
@@ -496,6 +502,7 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
                     attestationToken={attestation_token}
                     jamIzinPulangCepat={jamIzinPulangCepat}
                     libur={Boolean(alasanLibur)}
+                    liburUas={liburUas}
                     alasanLibur={alasanLibur}
                     piketGate={piketGate}
                     lemburWindow={lemburWindow}
@@ -521,7 +528,12 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
                 <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{flash.error}</div>
             )}
 
-            {alasanLibur && (
+            {liburUas ? (
+                <div role="status" className="mb-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                    <Lock className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" />
+                    <span><strong className="font-bold text-slate-900">Libur UAS.</strong> Tidak ada jadwal mengawas untuk Anda hari ini. Presensi reguler tidak diperlukan.</span>
+                </div>
+            ) : alasanLibur && (
                 <div role="note" className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
                     <Lock className="mt-0.5 h-5 w-5 shrink-0" />
                     <span>{alasanLibur} Presensi kantor dinonaktifkan; lembur, penugasan, dan presensi sesuai jadwal tetap dapat digunakan.</span>
@@ -555,7 +567,7 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
                     </div>
                     <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-white p-1.5" role="group" aria-label="Pilih jenis presensi">
                         {[
-                            { id: officeAttendance ? 'kantor' : 'jadwal', label: officeAttendance ? 'Kantor' : 'Jadwal', disabled: !officeAttendance && jadwalsPresensi.length === 0 },
+                            ...(!liburUas ? [{ id: officeAttendance ? 'kantor' : 'jadwal', label: officeAttendance ? 'Kantor' : 'Jadwal', disabled: !officeAttendance && jadwalsPresensi.length === 0 }] : []),
                             { id: 'tugas_luar', label: 'Tugas luar' },
                             ...(lemburAvailable ? [{ id: 'lembur', label: 'Lembur' }] : []),
                         ].map((option) => {
@@ -660,7 +672,7 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
                     Lokasi unit presensi belum diatur. Hubungi admin.
                 </p>
             )}
-            {!lemburAktif && !isTugasLuar && !alasanLibur && jadwalsPresensi.length > 0 && (
+            {!lemburAktif && !isTugasLuar && !liburUas && !alasanLibur && jadwalsPresensi.length > 0 && (
                 <section className="mb-4" aria-labelledby="jadwal-heading">
                     <div className="mb-2 flex items-center justify-between">
                         <h2 id="jadwal-heading" className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Jadwal hari ini</h2>

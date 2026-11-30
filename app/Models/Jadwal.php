@@ -69,7 +69,10 @@ class Jadwal extends Model
             })->orWhere(function (Builder $q2) use ($date) {
                 $q2->where('jenis_jadwal', '!=', 'pengawas_ujian')
                     ->where(function ($q3) use ($date) {
-                        $q3->where('jenis_jadwal', '!=', 'mengajar')
+                        $q3->whereDoesntHave('pegawai', fn (Builder $pegawai) => $pegawai
+                            ->where(fn (Builder $pendidik) => $pendidik
+                                ->whereHas('jabatans', fn (Builder $jabatan) => $jabatan->where('is_guru', true))
+                                ->orWhereHas('mapels')))
                             ->orWhereNotExists(function ($sub) use ($date) {
                                 $sub->selectRaw('1')
                                     ->from('pekan_ujian')

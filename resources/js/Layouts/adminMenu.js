@@ -42,7 +42,6 @@ export function buildAdminMenu(auth) {
     if (!permissions.includes('view_jadwal')) layananPribadi.push({ name: 'Jadwal Pribadi', href: route('jadwal.index'), icon: 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z' });
     if (!permissions.includes('view_presensi')) layananPribadi.push({ name: 'Presensi Pribadi', href: route('presensi.index'), icon: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z' });
     if (!permissions.includes('view_payroll')) layananPribadi.push({ name: 'Slip Gaji Pribadi', href: route('penggajian.index'), icon: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z' });
-    layananPribadi.push({ name: 'Notifikasi', href: route('notifications.index'), icon: 'M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9' });
     if (layananPribadi.length > 0) menuGroups.push({ title: 'Layanan Pribadi', items: layananPribadi });
 
     const ringkasan = [];
@@ -68,8 +67,7 @@ export function buildAdminMenu(auth) {
     if (permissions.includes('view_presensi')) siswa.push({ name: 'Rekap Absen Siswa', href: route('absen-siswa.index'), icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4' });
 
     const payroll = [];
-    if (permissions.includes('manage_master_data')) payroll.push({ name: 'Komponen Gaji', href: route('komponen-gaji.index'), icon: 'M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4' });
-    if (permissions.includes('manage_master_data')) payroll.push({ name: 'Skala Masa Bakti', href: route('skala-masa-bakti.index'), icon: 'M13 7h8m0 0v8m0-8l-8 8-4-4-6 6' });
+    if (permissions.includes('manage_payroll')) payroll.push({ name: 'Pengaturan Gaji', href: route('komponen-gaji.index'), active: () => Boolean(route().current('komponen-gaji.*') || route().current('skala-masa-bakti.*') || route().current('reference-types.*')), icon: 'M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4' });
     if (permissions.includes('view_payroll') || auth.is_payroll_operator) payroll.push({ name: 'Run Payroll', href: route('penggajian.run'), icon: 'M13 10V3L4 14h7v7l9-11h-7z' });
     if (permissions.includes('view_payroll') || auth.is_payroll_operator) payroll.push({ name: 'Riwayat Payroll', href: route('penggajian.index'), icon: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z' });
 
@@ -96,14 +94,24 @@ export function buildAdminMenu(auth) {
     if (permissions.includes('manage_master_data')) pengaturan.push({ name: 'Reminder', href: route('reminders.index'), icon: 'M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9' });
     if (permissions.includes('manage_master_data')) pengaturan.push({ name: 'Backup DB', href: route('backup.index'), icon: 'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4' });
 
+    const jadwalNames = new Set(['Jadwal Mengajar', 'Presensi Harian', 'Koreksi Presensi', 'Data Lembur']);
+    const jadwalKehadiran = [
+        ...kepegawaian.filter((item) => item.name === 'Jadwal Mengajar'),
+        ...pengaturan.filter((item) => item.name === 'Pekan UAS'),
+        ...kepegawaian.filter((item) => jadwalNames.has(item.name) && item.name !== 'Jadwal Mengajar'),
+    ];
+    const siswaPiket = [...piket, ...siswa, ...pengaturan.filter((item) => item.name === 'Pengaturan Piket')];
+    const kepegawaianUtama = kepegawaian.filter((item) => !jadwalNames.has(item.name));
+    const pengaturanSistem = pengaturan.filter((item) => !['Pekan UAS', 'Pengaturan Piket'].includes(item.name));
+
     for (const [title, items] of [
         ['Beranda', ringkasan],
-        ['Kepegawaian', kepegawaian],
-        ['Piket', piket],
-        ['Siswa', siswa],
+        ['Kepegawaian', kepegawaianUtama],
+        ['Jadwal & Kehadiran', jadwalKehadiran],
+        ['Siswa & Piket', siswaPiket],
         ['Penggajian', payroll],
         ['Laporan', laporan],
-        ['Pengaturan', pengaturan],
+        ['Pengaturan Sistem', pengaturanSistem],
     ]) {
         if (items.length > 0) menuGroups.push({ title, items });
     }

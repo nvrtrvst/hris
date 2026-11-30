@@ -19,6 +19,7 @@ use App\Models\StatusKepegawaian;
 use App\Models\UnitSekolah;
 use App\Models\User;
 use App\Services\PresensiAggregator;
+use App\Services\UasDutyCalendar;
 use App\Support\HariKerja;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -27,6 +28,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class PenggajianController extends Controller
 {
@@ -132,6 +134,7 @@ class PenggajianController extends Controller
     public function indexRun(Request $request)
     {
         $user = auth()->user();
+        abort_unless($this->isPayrollAdmin($user), 403, 'Akses ditolak.');
         $canPickAll = $user && $user->can('view_all_units');
 
         // Dropdown unit: superadmin lihat semua unit (+ opsi "Semua Unit"),
@@ -157,8 +160,8 @@ class PenggajianController extends Controller
         }
 
         $request->validate([
-            'month' => 'required|string',
-            'year' => 'required|string',
+            'month' => ['required', 'regex:/^(0[1-9]|1[0-2])$/'],
+            'year' => ['required', 'integer', 'between:2020,2100'],
             'unit_sekolah_id' => 'nullable|integer|exists:unit_sekolah,id',
         ]);
 
@@ -238,6 +241,7 @@ class PenggajianController extends Controller
         // Dipetakan ke weekday→count agar exclude libur O(1) per jadwal (hindari N+1).
         $allUnitIds = $pegawais->flatMap->units->pluck('id')->filter()->unique()->toArray();
         $holidayMap = $this->buildHolidayWeekdayMap($allUnitIds, $periodeStart, $attendanceCutoff);
+        $uasCalendar = app(UasDutyCalendar::class)->forEmployees($pegawais, $allUnitIds, $periodeStart, $attendanceCutoff);
 
         // Honor piket: jumlah laporan piket submitted per pegawai dalam periode
         // (numerator). 1 query untuk semua pegawai.
@@ -272,7 +276,7 @@ class PenggajianController extends Controller
                 }
 
                 $pegawaiKomponens = $pegawai->komponenGaji->keyBy('id');
-                $counts = $this->computeAttendance($pegawai, $attendanceByPegawai, $periodeStart, $attendanceCutoff, $holidayMap, $setengahCountByPegawai, $sakitSplitByPegawai, $alpaRowsByPegawai);
+                $counts = $this->computeAttendance($pegawai, $attendanceByPegawai, $periodeStart, $attendanceCutoff, $holidayMap, $setengahCountByPegawai, $sakitSplitByPegawai, $alpaRowsByPegawai, $uasCalendar);
 
                 $totalPendapatan = '0.00';
                 $totalPotongan = '0.00';
@@ -369,15 +373,24 @@ class PenggajianController extends Controller
 
     public function worksheet($month, $year, Request $request)
     {
+        $user = $request->user();
+        abort_unless($this->isPayrollAdmin($user), 403, 'Akses ditolak.');
         $periode = $month.'-'.$year;
         $unit = $request->query('unit');
 
         // Cek apakah ada draft untuk periode ini (scope unit bila dipilih).
-        $drafts = Penggajian::where('periode_bulan', $periode)->where('status', 'draft')
-            ->when($unit, fn ($q) => $q->whereHas('pegawai', fn ($p) => $p->whereHas(
-                'units', fn ($u) => $u->where('unit_sekolah.id', (int) $unit)
-            )))
-            ->count();
+        $query = Penggajian::where('periode_bulan', $periode)->where('status', 'draft');
+        if ($unit) {
+            $unitId = (int) $unit;
+            if (! $user->can('view_all_units') && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
+                abort(403, 'Unit di luar cakupan akses.');
+            }
+            $query->whereHas('pegawai.units', fn ($units) => $units->where('unit_sekolah.id', $unitId));
+        }
+        if (! $user->can('view_all_units')) {
+            $this->scopePayrollQuery($query, $user);
+        }
+        $drafts = $query->count();
         if ($drafts === 0) {
             return redirect()->route('penggajian.run')->withErrors(['error' => 'Draft belum di-generate untuk periode ini.']);
         }
@@ -392,6 +405,8 @@ class PenggajianController extends Controller
 
     public function getWorksheetData($month, $year, Request $request)
     {
+        $user = $request->user();
+        abort_unless($this->isPayrollAdmin($user), 403, 'Akses ditolak.');
         $periode = $month.'-'.$year;
 
         $query = Penggajian::with(['pegawai.units:id,nama,singkatan', 'details'])
@@ -401,9 +416,11 @@ class PenggajianController extends Controller
         // Per-unit run: hanya draft pegawai unit terpilih.
         $unit = $request->query('unit');
         if ($unit) {
-            $query->whereHas('pegawai', fn ($p) => $p->whereHas(
-                'units', fn ($u) => $u->where('unit_sekolah.id', (int) $unit)
-            ));
+            $unitId = (int) $unit;
+            if (! $user->can('view_all_units') && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
+                abort(403, 'Unit di luar cakupan akses.');
+            }
+            $query->whereHas('pegawai.units', fn ($units) => $units->where('unit_sekolah.id', $unitId));
         }
 
         $user = auth()->user();
@@ -416,23 +433,36 @@ class PenggajianController extends Controller
 
     public function saveWorksheet(Request $request, $month, $year)
     {
+        $this->authorizePayrollModification();
         $periode = $month.'-'.$year;
 
-        $request->validate([
-            'penggajian_id' => 'required|exists:penggajian,id',
-            'details' => 'required|array',
+        $validated = $request->validate([
+            'penggajian_id' => ['required', 'integer', 'exists:penggajian,id'],
+            'details' => ['required', 'array', 'max:200'],
+            'details.*.komponen_gaji_id' => ['nullable', 'integer', 'exists:komponen_gaji,id'],
+            'details.*.nama_komponen' => ['required', 'string', 'max:150'],
+            'details.*.tipe' => ['required', 'in:pendapatan,potongan'],
+            'details.*.nominal' => ['required', 'numeric', 'min:0', 'max:9999999999999'],
         ]);
 
         DB::beginTransaction();
         try {
-            $penggajian = Penggajian::findOrFail($request->penggajian_id);
-            if ($penggajian->status !== 'draft') {
-                throw new \Exception('Hanya status draft yang bisa diubah.');
+            $penggajian = Penggajian::whereKey($validated['penggajian_id'])->lockForUpdate()->firstOrFail();
+            abort_unless($penggajian->periode_bulan === $periode && $penggajian->status === 'draft', 409, 'Draf tidak lagi dapat diubah.');
+            $user = auth()->user();
+            if (! $user || ! $this->userCanAccessPegawai($penggajian->pegawai_id)) {
+                abort(403, 'Akses ditolak.');
             }
 
-            $user = auth()->user();
-            if ($user && ! $user->can('view_all_units') && ! $this->userCanAccessPegawai($penggajian->pegawai_id)) {
-                throw new \Exception('Akses ditolak.');
+            $komponenIds = collect($validated['details'])->pluck('komponen_gaji_id')->filter()->unique()->values();
+            $komponenQuery = KomponenGaji::whereIn('id', $komponenIds);
+            if (! $user->can('view_all_units')) {
+                $unitIds = $this->payrollUnitScope($user);
+                $komponenQuery->where(fn ($q) => $q->whereNull('unit_sekolah_id')->orWhereIn('unit_sekolah_id', $unitIds));
+            }
+            $komponenById = $komponenQuery->get()->keyBy('id');
+            if ($komponenById->count() !== $komponenIds->count()) {
+                abort(422, 'Ada komponen gaji yang tidak dapat digunakan pada unit ini.');
             }
 
             // Hapus semua detail lama
@@ -445,16 +475,15 @@ class PenggajianController extends Controller
             // [PERF] Hindari N+1: KomponenGaji::find() per baris detail (dulu bisa
             // 1000+ query untuk 100 pegawai × 10 komponen). Prefetch 1 query;
             // jika semua detail ad-hoc (tanpa komponen id) langsung lewati.
-            $komponenIds = collect($request->details)->pluck('komponen_gaji_id')->filter()->unique()->all();
-            $komponenById = $komponenIds
-                ? KomponenGaji::whereIn('id', $komponenIds)->get()->keyBy('id')
-                : collect();
-
-            foreach ($request->details as $d) {
+            foreach ($validated['details'] as $d) {
                 // Konversi dari data array
                 $nominal = round((float) ($d['nominal'] ?? 0), 2);
                 if ($nominal > 0) {
-                    $tipe = $d['tipe'];
+                    $component = ! empty($d['komponen_gaji_id']) ? $komponenById[$d['komponen_gaji_id']] : null;
+                    if ($component && $component->tipe !== $d['tipe']) {
+                        abort(422, 'Jenis komponen tidak cocok dengan data master.');
+                    }
+                    $tipe = $component?->tipe ?? $d['tipe'];
                     if ($tipe === 'pendapatan') {
                         $totalPendapatan = bcadd($totalPendapatan, (string) $nominal, 2);
                     } else {
@@ -463,7 +492,7 @@ class PenggajianController extends Controller
 
                     $isTaxable = false;
                     if (! empty($d['komponen_gaji_id']) && isset($komponenById[$d['komponen_gaji_id']])) {
-                        $isTaxable = (bool) $komponenById[$d['komponen_gaji_id']]->is_taxable;
+                        $isTaxable = (bool) $component->is_taxable;
                     }
                     if ($isTaxable && $tipe === 'pendapatan') {
                         $totalTaxable = bcadd($totalTaxable, (string) $nominal, 2);
@@ -472,7 +501,7 @@ class PenggajianController extends Controller
                     PenggajianDetail::create([
                         'penggajian_id' => $penggajian->id,
                         'komponen_gaji_id' => $d['komponen_gaji_id'] ?? null,
-                        'nama_komponen' => $d['nama_komponen'],
+                        'nama_komponen' => $component?->nama ?? $d['nama_komponen'],
                         'tipe' => $tipe,
                         'nominal' => $nominal,
                         'is_taxable' => $isTaxable,
@@ -491,6 +520,9 @@ class PenggajianController extends Controller
             DB::commit();
 
             return response()->json(['message' => 'Berhasil disimpan', 'penggajian' => $penggajian->load('details')]);
+        } catch (HttpExceptionInterface $e) {
+            DB::rollBack();
+            throw $e;
         } catch (\Exception $e) {
             DB::rollBack();
 
@@ -504,6 +536,8 @@ class PenggajianController extends Controller
 
         $periode = $month.'-'.$year;
 
+        $validated = $request->validate(['unit' => ['nullable', 'integer', 'exists:unit_sekolah,id']]);
+
         DB::beginTransaction();
         try {
             $query = Penggajian::where('periode_bulan', $periode)
@@ -513,6 +547,13 @@ class PenggajianController extends Controller
             $user = auth()->user();
             if ($user && ! $user->can('view_all_units')) {
                 $this->scopePayrollQuery($query, $user);
+            }
+            if (! empty($validated['unit'])) {
+                $unitId = (int) $validated['unit'];
+                if (! $user->can('view_all_units') && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
+                    abort(403, 'Unit di luar cakupan akses.');
+                }
+                $query->whereHas('pegawai.units', fn ($units) => $units->where('unit_sekolah.id', $unitId));
             }
 
             $query->update(['status' => 'finalized']);
@@ -567,14 +608,20 @@ class PenggajianController extends Controller
 
     public function destroyPeriod(Request $request)
     {
-        $this->authorizePayrollModification();
+        $user = $request->user();
+        abort_unless($this->isPayrollAdmin($user), 403, 'Akses ditolak.');
 
-        $request->validate(['periode_bulan' => 'required|string']);
+        if (! $user->can('view_all_units')) {
+            $this->authorizePayrollModification();
+        }
 
-        $user = auth()->user();
+        $request->validate(['periode_bulan' => ['required', 'regex:/^(0[1-9]|1[0-2])-\d{4}$/']]);
+
         $query = Penggajian::where('periode_bulan', $request->periode_bulan)->where('status', 'draft');
 
-        $this->scopePayrollQuery($query, $user);
+        if (! $user->can('view_all_units')) {
+            $this->scopePayrollQuery($query, $user);
+        }
 
         $deleted = $query->delete();
 
@@ -670,14 +717,17 @@ class PenggajianController extends Controller
      */
     public function exportBank(Request $request)
     {
-        $this->authorizePayrollModification();
+        $user = $request->user();
+        abort_unless($user && $user->can('view_sensitive_data') && $this->isPayrollAdmin($user), 403, 'Akses ekspor rekening ditolak.');
 
         $request->validate([
-            'periode_bulan' => 'required|string',
+            'periode_bulan' => ['required', 'regex:/^(0[1-9]|1[0-2])-\d{4}$/'],
         ]);
 
+        $unitIds = $user->can('view_all_units') ? null : $this->payrollUnitScope($user);
+
         return Excel::download(
-            new TransferBankExport($request->periode_bulan),
+            new TransferBankExport($request->periode_bulan, $unitIds),
             'transfer-bank-'.$request->periode_bulan.'.xlsx'
         );
     }
@@ -718,7 +768,7 @@ class PenggajianController extends Controller
      * @param  Collection|null  $sakitSplitByPegawai  Map pegawai => [surat, tanpa_surat] (PresensiAggregator)
      * @return array<string,int|float> hadir/telat/alpa/sakit/izin/cuti/setengah (int), hadir_eq (weighted float), working_days
      */
-    protected function computeAttendance(Pegawai $pegawai, $attendanceByPegawai, Carbon $periodeStart, Carbon $attendanceCutoff, array $holidayMap = [], $setengahCountByPegawai = null, $sakitSplitByPegawai = null, $alpaRowsByPegawai = null): array
+    protected function computeAttendance(Pegawai $pegawai, $attendanceByPegawai, Carbon $periodeStart, Carbon $attendanceCutoff, array $holidayMap = [], $setengahCountByPegawai = null, $sakitSplitByPegawai = null, $alpaRowsByPegawai = null, ?array $uasCalendar = null): array
     {
         $pAtt = $attendanceByPegawai->get($pegawai->id, collect());
         $countHadir = (int) $pAtt->where('status', 'hadir')->sum('total');
@@ -727,10 +777,10 @@ class PenggajianController extends Controller
         $countIzin = (int) $pAtt->where('status', 'izin')->sum('total');
         $countCuti = (int) $pAtt->where('status', 'cuti')->sum('total');
         $countAlpaManual = $alpaRowsByPegawai instanceof Collection
-            ? $this->countAlpaManualByMode($pegawai, $alpaRowsByPegawai->get($pegawai->id, collect()))
+            ? $this->countAlpaManualByMode($pegawai, $alpaRowsByPegawai->get($pegawai->id, collect()), $uasCalendar)
             : (int) $pAtt->where('status', 'alpa')->sum('total');
 
-        $workingDays = $this->workingDaysByMode($pegawai, $periodeStart, $attendanceCutoff, $holidayMap);
+        $workingDays = $this->workingDaysByMode($pegawai, $periodeStart, $attendanceCutoff, $holidayMap, $uasCalendar);
         $presentOrLeave = $countHadir + $countTelat + $countSakit + $countIzin + $countCuti + $countAlpaManual;
         $countAlpa = $countAlpaManual + max(0, $workingDays - $presentOrLeave);
         $setengah = (int) ($setengahCountByPegawai[$pegawai->id] ?? 0);
@@ -760,13 +810,13 @@ class PenggajianController extends Controller
         ];
     }
 
-    private function workingDaysByMode(Pegawai $pegawai, Carbon $start, Carbon $end, array $holidayMap): int
+    private function workingDaysByMode(Pegawai $pegawai, Carbon $start, Carbon $end, array $holidayMap, ?array $uasCalendar = null): int
     {
         $unit = $pegawai->unitUtama();
 
         if ($pegawai->isPendidik()) {
             return $unit
-                ? HariKerja::hariKerjaGuru($pegawai, $unit, $start, $end, $holidayMap)
+                ? HariKerja::hariKerjaGuru($pegawai, $unit, $start, $end, $holidayMap, true, $uasCalendar)
                 : 0;
         }
 
@@ -806,7 +856,7 @@ class PenggajianController extends Controller
         return $total;
     }
 
-    private function countAlpaManualByMode(Pegawai $pegawai, Collection $rows): int
+    private function countAlpaManualByMode(Pegawai $pegawai, Collection $rows, ?array $uasCalendar = null): int
     {
         if ($rows->isEmpty()) {
             return 0;
@@ -816,8 +866,12 @@ class PenggajianController extends Controller
             return $rows->count();
         }
 
-        return $rows->filter(function (array $row) use ($pegawai) {
+        return $rows->filter(function (array $row) use ($pegawai, $uasCalendar) {
             $tanggal = Carbon::parse($row['tanggal']);
+            if (($row['keterangan'] ?? null) === 'Tidak hadir (otomatis)'
+                && UasDutyCalendar::state($uasCalendar, $pegawai->id, $row['unit_sekolah_id'] ?? 0, $tanggal) === UasDutyCalendar::LIBUR) {
+                return false;
+            }
             if (! $pegawai->presensiHanyaJadwalPada($tanggal)) {
                 return true;
             }

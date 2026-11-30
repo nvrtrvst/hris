@@ -22,7 +22,7 @@ export default function Index({ auth, roles, filters, stats }) {
     }, [searchTerm]);
 
     const handleDelete = (id, name) => {
-        if (confirm(`Apakah Anda yakin ingin menghapus role "${name.toUpperCase()}"? User yang memiliki role ini mungkin akan kehilangan akses.`)) {
+        if (confirm(`Hapus role "${name}"? Role ini belum dipakai pengguna.`)) {
             router.delete(route('roles.destroy', id), { preserveScroll: true });
         }
     };
@@ -101,20 +101,21 @@ export default function Index({ auth, roles, filters, stats }) {
                                                         <ShieldCheck className="h-5 w-5" />
                                                     </span>
                                                     <div className="min-w-0">
-                                                        <p className="truncate text-sm font-bold uppercase tracking-wide text-primary">{role.name}</p>
+                                                        <p className="truncate text-sm font-bold text-primary">{role.name.replaceAll('_', ' ')}</p>
                                                         {isSystem && <Badge variant="warning" className="mt-1">Bawaan Sistem</Badge>}
+                                                        <p className="mt-1 text-xs text-text-secondary">{role.users_count} pengguna</p>
                                                     </div>
                                                 </div>
                                             </TableCell>
                                             <TableCell>
-                                                <Badge variant="info">{role.permissions.length} akses</Badge>
+                                                <Badge variant="info">{role.permissions_count} akses</Badge>
                                             </TableCell>
                                             <TableCell className="text-right">
                                                 <div className="inline-flex flex-wrap items-center justify-end gap-2">
                                                     <Link href={route('roles.edit', role.id)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
-                                                        <ShieldCheck className="h-3.5 w-3.5" /> Atur Akses
+                                                        <ShieldCheck className="h-3.5 w-3.5" /> {role.name === 'superadmin' ? 'Lihat Akses' : 'Atur Akses'}
                                                     </Link>
-                                                    {!isSystem && (
+                                                    {!isSystem && role.users_count === 0 && (
                                                         <Button
                                                             variant="secondary"
                                                             size="sm"
@@ -143,18 +144,19 @@ export default function Index({ auth, roles, filters, stats }) {
                                                 <ShieldCheck className="h-5 w-5" />
                                             </span>
                                             <div className="min-w-0 flex-1">
-                                                <p className="truncate text-sm font-bold uppercase tracking-wide text-primary">{role.name}</p>
+                                                <p className="truncate text-sm font-bold text-primary">{role.name.replaceAll('_', ' ')}</p>
                                                 <div className="mt-2 flex flex-wrap items-center gap-2">
                                                     {isSystem && <Badge variant="warning">Bawaan Sistem</Badge>}
-                                                    <Badge variant="info">{role.permissions.length} akses</Badge>
+                                                    <Badge variant="info">{role.permissions_count} akses</Badge>
+                                                    <span className="text-xs text-text-secondary">{role.users_count} pengguna</span>
                                                 </div>
                                             </div>
                                         </div>
                                         <div className="mt-3 flex gap-2">
                                             <Link href={route('roles.edit', role.id)} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-white text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
-                                                <ShieldCheck className="h-3.5 w-3.5" /> Atur Akses
+                                                <ShieldCheck className="h-3.5 w-3.5" /> {role.name === 'superadmin' ? 'Lihat Akses' : 'Atur Akses'}
                                             </Link>
-                                            {!isSystem && (
+                                            {!isSystem && role.users_count === 0 && (
                                                 <Button
                                                     variant="secondary"
                                                     size="sm"

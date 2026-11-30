@@ -33,6 +33,7 @@ use App\Services\PiketService;
 use App\Services\PiketSiswaTerlambatService;
 use App\Services\SpoofDetector;
 use App\Services\TugasLuarCoverageService;
+use App\Services\UasDutyCalendar;
 use App\Support\HariKerja;
 use App\Traits\CalculatesDistance;
 use App\Traits\ResolvesPegawai;
@@ -95,18 +96,19 @@ class MobileController extends Controller
             ->orderBy('tanggal', 'desc')
             ->get();
 
-        $jadwalsHariIni = $this->rememberJadwal(Jadwal::CACHE_PREFIX.$pegawai->id.'.'.$hariIniIndo.'.pengawas-only-v1', 900, function () use ($pegawai, $hariIniIndo) {
+        $today = Carbon::today();
+        $uasCalendar = $this->uasCalendar($pegawai, $today, $today);
+        $jadwalsHariIni = $this->rememberJadwal(Jadwal::CACHE_PREFIX.$pegawai->id.'.'.$hariIniIndo.'.uas-duty-v2', 900, function () use ($pegawai, $hariIniIndo, $today, $uasCalendar) {
             $jadwals = Jadwal::with(['unitSekolah', 'pegawaiMapel.mataPelajaran'])
                 ->where('pegawai_id', $pegawai->id)
                 ->where('hari', $hariIniIndo)
-                ->efektifPada(Carbon::today())
+                ->efektifPada($today)
                 ->orderBy('jam_mulai', 'asc')
                 ->get();
 
-            return $jadwals->contains(fn ($jadwal) => $jadwal->jenis_jadwal === 'pengawas_ujian')
-                ? $jadwals->where('jenis_jadwal', 'pengawas_ujian')->values()
-                : $jadwals;
+            return $this->filterUasSchedules($pegawai, $jadwals, $today, $uasCalendar);
         });
+        $liburUas = $this->isLiburUas($pegawai, $today, $uasCalendar) && $jadwalsHariIni->isEmpty();
 
         $tahanPiket = $this->piketGateFor($pegawai);
 
@@ -116,6 +118,7 @@ class MobileController extends Controller
             'izinHariIni' => $izinHariIni,
             'presensiSeminggu' => $presensiTerbaru,
             'jadwalsHariIni' => $jadwalsHariIni,
+            'liburUas' => $liburUas,
             'alasanLibur' => HariKerja::alasanTidakBisaPresensi($pegawai, Carbon::now()),
             'piketGate' => [
                 'blokir' => $tahanPiket['blokir'],
@@ -263,10 +266,12 @@ class MobileController extends Controller
         $pegawai = $this->getPegawai();
         $pegawai->load('units');
 
-        $jadwals = $this->rememberJadwal(Jadwal::CACHE_PREFIX.$pegawai->id.'.pengawas-only-v1', 900, function () use ($pegawai) {
+        $weekStart = Carbon::now()->startOfWeek(Carbon::MONDAY);
+        $weekEnd = $weekStart->copy()->addDays(6);
+        $uasCalendar = $this->uasCalendar($pegawai, $weekStart, $weekEnd);
+        $jadwals = $this->rememberJadwal(Jadwal::CACHE_PREFIX.$pegawai->id.'.uas-duty-v2', 900, function () use ($pegawai, $weekStart, $uasCalendar) {
             // Jadwal mingguan tetap bisa menampilkan pengawas di hari lain dalam
             // periode UAS, jadi filter efektif dihitung per tanggal minggu ini.
-            $weekStart = Carbon::now()->startOfWeek(Carbon::MONDAY);
             $hasil = collect();
 
             foreach (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'] as $index => $hari) {
@@ -280,12 +285,17 @@ class MobileController extends Controller
                 );
             }
 
-            return $hasil->groupBy('hari')->map(function ($items) {
-                return $items->contains(fn ($jadwal) => $jadwal->jenis_jadwal === 'pengawas_ujian')
-                    ? $items->where('jenis_jadwal', 'pengawas_ujian')->values()
-                    : $items->values();
+            return $hasil->groupBy('hari')->map(function ($items, $hari) use ($weekStart, $pegawai, $uasCalendar) {
+                $date = $weekStart->copy()->addDays(array_search($hari, ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'], true));
+
+                return $this->filterUasSchedules($pegawai, $items, $date, $uasCalendar)->values();
             });
         });
+        $liburUasPerHari = [];
+        foreach (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'] as $index => $hari) {
+            $date = $weekStart->copy()->addDays($index);
+            $liburUasPerHari[$hari] = $this->isLiburUas($pegawai, $date, $uasCalendar) && ($jadwals[$hari] ?? collect())->isEmpty();
+        }
 
         // Presensi hari ini untuk status ringkasan
         $hariMap = ['Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'];
@@ -334,6 +344,7 @@ class MobileController extends Controller
         return inertia('Mobile/Jadwal', [
             'pegawai' => $pegawai,
             'jadwalPerHari' => $jadwals,
+            'liburUasPerHari' => $liburUasPerHari,
             'presensiHariIni' => $presensiHariIni,
             'jadwalHariIni' => $jadwalHariIni,
             'bawahanPresensi' => $bawahanPresensi,
@@ -486,14 +497,19 @@ class MobileController extends Controller
         $hariMap = ['Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'];
         $hariIniIndo = $hariMap[Carbon::now()->format('l')];
 
-        $jadwalHariIni = $this->rememberJadwal(Jadwal::CACHE_PREFIX.$pegawai->id.'.'.$hariIniIndo, 900, function () use ($pegawai, $hariIniIndo) {
-            return Jadwal::with(['unitSekolah', 'pegawaiMapel.mataPelajaran'])
+        $today = Carbon::today();
+        $uasCalendar = $this->uasCalendar($pegawai, $today, $today);
+        $jadwalHariIni = $this->rememberJadwal(Jadwal::CACHE_PREFIX.$pegawai->id.'.'.$hariIniIndo.'.uas-duty-v2', 900, function () use ($pegawai, $hariIniIndo, $today, $uasCalendar) {
+            $jadwals = Jadwal::with(['unitSekolah', 'pegawaiMapel.mataPelajaran'])
                 ->where('pegawai_id', $pegawai->id)
                 ->where('hari', $hariIniIndo)
-                ->efektifPada(Carbon::today())
+                ->efektifPada($today)
                 ->orderBy('jam_mulai')
                 ->get();
+
+            return $this->filterUasSchedules($pegawai, $jadwals, $today, $uasCalendar);
         });
+        $liburUas = $this->isLiburUas($pegawai, $today, $uasCalendar) && $jadwalHariIni->isEmpty();
 
         // Hari kerja efektif (aturan tunggal di Support\HariKerja): Sabtu/Minggu hanya
         // dibuka bila unit beroperasi hari itu (jam_kerja_sabtu_*/jam_kerja_minggu_*)
@@ -533,12 +549,16 @@ class MobileController extends Controller
         if (! $hariIniBuka || $alasanLibur !== null) {
             $kantorAktif = false;
         }
+        if ($liburUas) {
+            $kantorAktif = false;
+        }
 
         $pekanUjianAktif = PekanUjian::mapAktifPada(Carbon::today(), $pegawai->units->pluck('id')->all());
 
         return inertia('Mobile/Absen', [
             'pegawai' => $pegawai,
             'jadwals' => $jadwalHariIni,
+            'liburUas' => $liburUas,
             'pekanUjianAktif' => array_values($pekanUjianAktif),
             'presensiHariIni' => $presensiHariIni,
             'izinHariIni' => $izinHariIni,
@@ -716,6 +736,9 @@ class MobileController extends Controller
             $assignedLocations = $geo['locations'];
             $jadwal = null;
         } elseif ($this->bolehMasukKantor($pegawai, $hariIni)) {
+            if ($this->isPrimaryUnitLiburUas($pegawai, Carbon::today())) {
+                throw ValidationException::withMessages(['jadwal_id' => 'Presensi kantor dinonaktifkan saat libur UAS.']);
+            }
             $geo = $this->resolveGeofenceLocation($pegawai);
             if (! $geo['unit']) {
                 $message = PresensiMessages::PEGAWAI_TIDAK_PUNYA_UNIT;
@@ -1374,6 +1397,9 @@ class MobileController extends Controller
         // Presensi kantor tetap diblokir di hari unit tidak beroperasi / hari
         // libur. Mode tugas luar & lembur dikecualikan.
         if (! $isTugasLuar && ! $isLembur) {
+            if ($this->isPrimaryUnitLiburUas($pegawai, Carbon::today())) {
+                return response()->json(['success' => false, 'message' => 'Presensi reguler dinonaktifkan saat libur UAS.', 'errors' => ['libur_uas' => 'Libur UAS']], 422);
+            }
             $adaJadwalHariIni = $pegawai->jadwals()->where('hari', HariKerja::hariIndo())->exists();
             $alasanTidakAktif = HariKerja::alasanTidakBisaPresensi($pegawai, Carbon::now(), null, $adaJadwalHariIni);
             if ($alasanTidakAktif) {
@@ -3163,6 +3189,8 @@ class MobileController extends Controller
      */
     private function assertJadwalAktifPada(Jadwal $jadwal): void
     {
+        $pegawai = $jadwal->relationLoaded('pegawai') ? $jadwal->pegawai : $jadwal->pegawai()->with(['jabatans', 'mapels'])->first();
+        $isPendidik = $pegawai?->isPendidik() ?? false;
         $pekan = PekanUjian::aktifPada((int) $jadwal->unit_sekolah_id, Carbon::today());
 
         if ($jadwal->jenis_jadwal === 'pengawas_ujian' && ! $pekan) {
@@ -3171,11 +3199,57 @@ class MobileController extends Controller
             ]);
         }
 
-        if ($jadwal->jenis_jadwal === 'mengajar' && $pekan) {
+        if ($isPendidik && $pekan && $jadwal->jenis_jadwal !== 'pengawas_ujian') {
             throw ValidationException::withMessages([
-                'jadwal_id' => 'Jadwal mengajar tidak aktif selama Pekan UAS.',
+                'jadwal_id' => 'Jadwal reguler dinonaktifkan selama Pekan UAS.',
             ]);
         }
+    }
+
+    private function uasCalendar(Pegawai $pegawai, Carbon $start, Carbon $end): array
+    {
+        $pegawai->loadMissing(['units', 'jabatans', 'mapels']);
+        $unitIds = $pegawai->units->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        return app(UasDutyCalendar::class)->forEmployees(collect([$pegawai]), $unitIds, $start, $end);
+    }
+
+    private function uasStates(Pegawai $pegawai, Carbon $tanggal, ?array $calendar = null): array
+    {
+        $calendar ??= $this->uasCalendar($pegawai, $tanggal, $tanggal);
+        $unitIds = $pegawai->units->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        return collect($unitIds)->mapWithKeys(fn (int $unitId) => [
+            $unitId => UasDutyCalendar::state($calendar, $pegawai->id, $unitId, $tanggal),
+        ])->all();
+    }
+
+    private function isLiburUas(Pegawai $pegawai, Carbon $tanggal, ?array $calendar = null): bool
+    {
+        return in_array(UasDutyCalendar::LIBUR, $this->uasStates($pegawai, $tanggal, $calendar), true);
+    }
+
+    private function isPrimaryUnitLiburUas(Pegawai $pegawai, Carbon $tanggal): bool
+    {
+        $unitId = (int) ($pegawai->relationLoaded('units')
+            ? $pegawai->units->firstWhere('pivot.is_primary', true)?->id ?? $pegawai->units->first()?->id
+            : $pegawai->unitUtama()?->id);
+
+        return $unitId > 0
+            && ($this->uasStates($pegawai, $tanggal)[$unitId] ?? null) === UasDutyCalendar::LIBUR;
+    }
+
+    private function filterUasSchedules(Pegawai $pegawai, Collection $jadwals, Carbon $tanggal, ?array $calendar = null): Collection
+    {
+        $states = $this->uasStates($pegawai, $tanggal, $calendar);
+
+        return $jadwals->reject(function ($jadwal) use ($states) {
+            if (! array_key_exists((int) $jadwal->unit_sekolah_id, $states) || $states[(int) $jadwal->unit_sekolah_id] === null) {
+                return false;
+            }
+
+            return $jadwal->jenis_jadwal !== 'pengawas_ujian';
+        })->values();
     }
 
     private function hariIniIndo(): string

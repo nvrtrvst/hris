@@ -1104,10 +1104,19 @@ const JadwalStatusBadge = ({ p, now }) => {
         );
     }
 
+    const aktivitasBerjalan = {
+        mengajar: 'Mengajar',
+        pengawas_ujian: 'Mengawas',
+        piket: 'Piket',
+        ekskul: 'Ekskul',
+        shift_satpam: 'Shift satpam',
+        shift_kebersihan: 'Shift kebersihan',
+    }[p.jadwal.jenis_jadwal] || 'Berlangsung';
+
     return (
         <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-            Mengajar
+            {aktivitasBerjalan}
         </span>
     );
 };

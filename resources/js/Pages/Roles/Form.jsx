@@ -6,6 +6,7 @@ import { ArrowLeft, CheckSquare, Loader2, Save, ShieldCheck, Square } from 'luci
 
 export default function Form({ auth, role, rolePermissions, allPermissions }) {
     const isEdit = !!role;
+    const isProtected = role?.name === 'superadmin';
 
     const { data, setData, post, put, processing, errors } = useForm({
         name: role?.name || '',
@@ -14,6 +15,7 @@ export default function Form({ auth, role, rolePermissions, allPermissions }) {
 
     const submit = (e) => {
         e.preventDefault();
+        if (isEdit && role.users_count > 0 && !window.confirm(`Perubahan akses role ini akan berlaku untuk ${role.users_count} pengguna. Lanjut simpan?`)) return;
         if (isEdit) {
             put(route('roles.update', role.id));
         } else {
@@ -52,8 +54,11 @@ export default function Form({ auth, role, rolePermissions, allPermissions }) {
                 <PageHeader
                     eyebrow="Pengaturan"
                     title={isEdit ? `Edit Role: ${role.name.toUpperCase()}` : 'Tambah Role'}
-                    description="Tentukan nama peran dan akses default untuk pengguna dengan role ini."
+                    description="Akses role berlaku bagi semua pengguna yang memakai role ini."
                 />
+
+                {isProtected && <p className="rounded-lg border border-border bg-surface px-4 py-3 text-sm text-text-secondary">Role superadmin adalah role sistem dan hanya dapat dilihat.</p>}
+                {isEdit && role.users_count > 0 && !isProtected && <p className="rounded-lg border border-border bg-surface px-4 py-3 text-sm text-text-secondary" role="status">Dipakai {role.users_count} pengguna. Perubahan izin langsung berlaku setelah disimpan.</p>}
 
                 <form onSubmit={submit} className="space-y-4">
                     <Card className="p-5 sm:p-6">
@@ -78,7 +83,7 @@ export default function Form({ auth, role, rolePermissions, allPermissions }) {
                                 onChange={(e) => setData('name', e.target.value)}
                                 className="max-w-md"
                                 placeholder="Contoh: keuangan_pusat"
-                                disabled={role?.name === 'superadmin'}
+                                disabled={isProtected}
                                 required
                             />
                         </FormField>
@@ -101,10 +106,11 @@ export default function Form({ auth, role, rolePermissions, allPermissions }) {
                                 return (
                                     <div key={group} className="overflow-hidden rounded-xl border border-border">
                                         <div className="flex items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3">
-                                            <h3 className="text-sm font-bold capitalize text-primary">Modul {group.replace('_', ' ')}</h3>
+                                            <h3 className="text-sm font-bold capitalize text-primary">{group.replaceAll('_', ' ')} <span className="font-normal text-text-secondary">({groupNames.filter((name) => data.permissions.includes(name)).length}/{groupNames.length})</span></h3>
                                             <button
                                                 type="button"
                                                 onClick={() => toggleGroup(groupPerms)}
+                                                disabled={isProtected}
                                                 className="flex items-center text-xs font-bold text-primary hover:underline"
                                             >
                                                 {isAllChecked ? <CheckSquare className="mr-1 h-4 w-4" /> : <Square className="mr-1 h-4 w-4" />}
@@ -118,10 +124,11 @@ export default function Form({ auth, role, rolePermissions, allPermissions }) {
                                                         type="checkbox"
                                                         checked={data.permissions.includes(perm.name)}
                                                         onChange={() => togglePermission(perm.name)}
+                                                        disabled={isProtected}
                                                         className="mt-0.5 h-4 w-4 cursor-pointer rounded border-border text-primary focus:ring-primary"
                                                     />
                                                     <span className="ml-2.5 break-words text-xs font-medium text-text-secondary transition-colors group-hover:text-primary">
-                                                        {perm.name}
+                                                        {perm.name.replaceAll('_', ' ')}
                                                     </span>
                                                 </label>
                                             ))}
@@ -136,9 +143,9 @@ export default function Form({ auth, role, rolePermissions, allPermissions }) {
                         <Link href={route('roles.index')} className="inline-flex h-10 items-center rounded-lg border border-border bg-white px-4 text-sm font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
                             Batal
                         </Link>
-                        <Button type="submit" disabled={processing}>
+                        {!isProtected && <Button type="submit" disabled={processing}>
                             {processing ? <><Loader2 className="h-4 w-4 animate-spin" /> Menyimpan...</> : <><Save className="h-4 w-4" /> {isEdit ? 'Simpan Perubahan' : 'Buat Role'}</>}
-                        </Button>
+                        </Button>}
                     </div>
                 </form>
             </div>

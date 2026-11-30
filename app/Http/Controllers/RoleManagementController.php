@@ -15,7 +15,7 @@ class RoleManagementController extends Controller
     public function index(Request $request)
     {
         $search = $request->input('search');
-        $query = Role::with('permissions');
+        $query = Role::query()->withCount(['permissions', 'users']);
 
         if ($search) {
             $query->where('name', 'like', "%{$search}%");
@@ -83,6 +83,7 @@ class RoleManagementController extends Controller
      */
     public function edit(Role $role)
     {
+        $role->loadCount('users');
         $allPermissions = Permission::all()->groupBy(function ($perm) {
             return explode('_', $perm->name)[1] ?? 'lainnya';
         });
@@ -129,6 +130,10 @@ class RoleManagementController extends Controller
 
         if (in_array($role->name, ['admin_unit', 'pegawai'])) {
             return back()->with('error', 'Role bawaan sistem tidak dapat dihapus.');
+        }
+
+        if ($role->users()->exists()) {
+            return back()->with('error', 'Role masih dipakai pengguna. Pindahkan pengguna ke role lain sebelum menghapus.');
         }
 
         $role->delete();

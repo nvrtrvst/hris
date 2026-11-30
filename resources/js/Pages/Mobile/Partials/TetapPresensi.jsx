@@ -82,7 +82,7 @@ function groupConsecutiveJadwals(jadwals) {
 
 const pad = (n) => String(n).padStart(2, '0');
 
-export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attestationToken = null, jamIzinPulangCepat = null, libur = false, alasanLibur = null, piketGate = null, lemburWindow = null }) {
+export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attestationToken = null, jamIzinPulangCepat = null, libur = false, alasanLibur = null, liburUas = false, piketGate = null, lemburWindow = null }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState(null);
     const [errorAction, setErrorAction] = useState(null);
@@ -596,7 +596,7 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                 </div>
             )}
 
-            <div className="mb-4">
+            {!liburUas && <div className="mb-4">
                 <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                     <Clock className="h-5 w-5 shrink-0 text-emerald-600" />
                     <div>
@@ -604,7 +604,7 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                         <p className="text-sm font-bold text-emerald-900">{faseLabel}</p>
                     </div>
                 </div>
-            </div>
+            </div>}
 
             {phase === FOTO_SORE && jamIzinPulangCepat && (
                 <div role="status" className="mb-4 flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-semibold text-sky-800">
@@ -623,7 +623,12 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                 </div>
             )}
 
-            {libur && (
+            {liburUas ? (
+                <div role="status" className="mb-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" />
+                    <span><strong className="font-bold text-slate-900">Libur UAS.</strong> Tidak ada jadwal mengawas untuk Anda hari ini. Presensi reguler tidak diperlukan.</span>
+                </div>
+            ) : libur && (
                 <div role="note" className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
                     <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
                     <span>{alasanLibur || 'Hari ini unit tidak beroperasi.'} Presensi kantor dinonaktifkan; mode penugasan dan lembur tetap dapat digunakan.</span>
@@ -635,7 +640,7 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                     <h2 id="fixed-activity-heading" className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Jenis presensi</h2>
                     <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2" role="group" aria-label="Pilih jenis presensi">
                         {[
-                            { id: 'harian', label: 'Jadwal harian' },
+                            ...(!liburUas ? [{ id: 'harian', label: 'Jadwal harian' }] : []),
                             { id: 'tugas_luar', label: 'Tugas luar' },
                             ...(lemburAvailable ? [{ id: 'lembur', label: 'Lembur' }] : []),
                         ].map((option) => {

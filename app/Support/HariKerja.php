@@ -7,6 +7,7 @@ use App\Models\HariLibur;
 use App\Models\Pegawai;
 use App\Models\UnitPresensiModeHistory;
 use App\Models\UnitSekolah;
+use App\Services\UasDutyCalendar;
 use Carbon\Carbon;
 
 /**
@@ -205,7 +206,8 @@ class HariKerja
         UnitSekolah $unit,
         Carbon $start,
         Carbon $end,
-        array $holidayMap
+        array $holidayMap,
+        ?array $uasCalendar = null
     ): array {
         $start = $start->copy()->startOfDay();
         $end = $end->copy()->startOfDay();
@@ -221,6 +223,12 @@ class HariKerja
             ->unique()
             ->values()
             ->all();
+        if ($uasCalendar === null) {
+            $uasCalendar = app(UasDutyCalendar::class)->forEmployees(collect([$pegawai]), [(int) $unit->id], $start, $end);
+        }
+        $uasForUnit = $uasCalendar[(string) $pegawai->id][(string) $unit->id] ?? [];
+        $uasOffDates = array_keys(array_filter($uasForUnit, fn (string $state) => $state === UasDutyCalendar::LIBUR));
+        $uasDutyDates = array_keys(array_filter($uasForUnit, fn (string $state) => $state === UasDutyCalendar::MENGAWAS));
 
         $isPendidik = $pegawai->isPendidik();
         $quotaAktif = $isPendidik && (bool) $unit->min_hari_berlaku_mulai;
@@ -260,6 +268,17 @@ class HariKerja
                 $mode = $segment['mode'];
                 $scheduledDates = self::scheduledDates($segmentStart, $segmentEnd, $scheduledDays, $unit, $holidayMap);
                 $workDates = self::workDates($segmentStart, $segmentEnd, $unit, $holidayMap);
+                $offDateSet = array_flip($uasOffDates);
+                $scheduledDates = array_values(array_filter($scheduledDates, fn (string $date) => ! isset($offDateSet[$date])));
+                $workDates = array_values(array_filter($workDates, fn (string $date) => ! isset($offDateSet[$date])));
+                $uasDutyInSegment = array_values(array_filter(
+                    $uasDutyDates,
+                    fn (string $date) => $date >= $segmentStart->toDateString() && $date <= $segmentEnd->toDateString()
+                ));
+                $scheduledDates = array_values(array_unique([...$scheduledDates, ...$uasDutyInSegment]));
+                $workDates = array_values(array_unique([...$workDates, ...$uasDutyInSegment]));
+                sort($scheduledDates);
+                sort($workDates);
                 $targetDates = [];
                 $target = 0;
 
@@ -332,9 +351,10 @@ class HariKerja
         Carbon $start,
         Carbon $end,
         array $holidayMap,
-        bool $withQuota = true
+        bool $withQuota = true,
+        ?array $uasCalendar = null
     ): int {
-        $rows = self::mingguKerjaGuru($pegawai, $unit, $start, $end, $holidayMap);
+        $rows = self::mingguKerjaGuru($pegawai, $unit, $start, $end, $holidayMap, $uasCalendar);
         $total = 0;
         foreach ($rows as $row) {
             foreach ($row['segments'] as $segment) {
