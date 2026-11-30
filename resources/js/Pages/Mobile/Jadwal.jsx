@@ -145,7 +145,8 @@ function PresensiSelfCard({ presensiHariIni, jadwalHariIni, jadwalPerHari, today
                 <div className="space-y-2">
                     {selectedItems.map((j) => {
                         const rec = isToday ? presensiByJadwal[j.id] : null;
-                        const mapel = j.mata_pelajaran?.nama || (j.jenis_jadwal === 'lembur' ? 'Lembur' : jenisLabel(j.jenis_jadwal));
+                        const isPengawas = j.jenis_jadwal === 'pengawas_ujian';
+                        const mapel = isPengawas ? 'Mengawas' : j.mata_pelajaran?.nama || (j.jenis_jadwal === 'lembur' ? 'Lembur' : jenisLabel(j.jenis_jadwal));
                         const kelas = j.kelas_label || null;
                         const unit = j.unit_sekolah?.singkatan || j.unit_sekolah?.nama || null;
                         const isLembur = j.jenis_jadwal === 'lembur';
@@ -178,7 +179,7 @@ function PresensiSelfCard({ presensiHariIni, jadwalHariIni, jadwalPerHari, today
                                                 {sedangBerlangsung && <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">NOW</span>}
                                             </div>
                                             <p className="mt-0.5 truncate text-xs text-slate-600">
-                                                {[kelas, unit].filter(Boolean).join(' • ')}
+                                                {isPengawas ? `Ruang ${kelas || 'belum ditentukan'}${unit ? ` · ${unit}` : ''}` : [kelas, unit].filter(Boolean).join(' • ')}
                                             </p>
                                             {batas && (
                                                 <p className="mt-0.5 truncate text-xs font-semibold text-slate-700">

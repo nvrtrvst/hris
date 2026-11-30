@@ -81,6 +81,8 @@ const Content = ({
 
     if (width === '48') {
         widthClasses = 'w-48';
+    } else if (width === '64') {
+        widthClasses = 'w-64 max-w-[calc(100vw-1.5rem)]';
     }
 
     return (

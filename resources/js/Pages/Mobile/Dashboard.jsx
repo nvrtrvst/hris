@@ -59,6 +59,7 @@ export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null,
     const firstName = displayName.split(' ')[0];
     const unitName = primaryUnit?.nama || primaryUnit?.nama_unit || null;
     const jadwals = Array.isArray(jadwalsHariIni) ? jadwalsHariIni : [];
+    const sedangMengawas = jadwals.some((jadwal) => jadwal.jenis_jadwal === 'pengawas_ujian');
     const records = Array.isArray(presensiSeminggu) ? presensiSeminggu : Object.values(presensiSeminggu || {}).flat();
     const now = new Date();
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -195,7 +196,7 @@ export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null,
                 <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
                     <div className="flex items-center gap-2">
                         <CalendarDays className="h-5 w-5 text-emerald-200" />
-                        <h2 id="today-jadwal" className="text-base font-bold text-white">Jadwal Mengajar Hari Ini</h2>
+                        <h2 id="today-jadwal" className="text-base font-bold text-white">{sedangMengawas ? 'Jadwal Mengawas Hari Ini' : 'Jadwal Mengajar Hari Ini'}</h2>
                     </div>
                     <Link href={route('presensi.jadwal')} className="text-xs font-semibold text-white/80 underline-offset-2 hover:underline">
                         Lihat semua
@@ -230,9 +231,11 @@ export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null,
                                     <div className="min-w-0 flex-1">
                                         <div className="flex items-center gap-2">
                                             <p className={`truncate text-sm font-bold text-white ${bolos ? 'text-rose-100' : selesai ? 'line-through' : ''}`}>
-                                                {jadwal.mata_pelajaran?.nama || 'Pelajaran'}
+                                                {jadwal.jenis_jadwal === 'pengawas_ujian' ? 'Mengawas' : jadwal.mata_pelajaran?.nama || 'Pelajaran'}
                                             </p>
-                                            {sedangMengajar && (
+                                            {jadwal.jenis_jadwal === 'pengawas_ujian' ? (
+                                                <span className="inline-flex shrink-0 items-center rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-semibold text-amber-100">Mengawas</span>
+                                            ) : sedangMengajar && (
                                                 <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-semibold text-amber-100">
                                                     <span className="h-1.5 w-1.5 rounded-full bg-amber-300" aria-hidden="true" />
                                                     Mengajar
@@ -247,7 +250,9 @@ export default function Dashboard({ auth, pegawai, presensi, izinHariIni = null,
                                         </div>
                                         <p className="mt-0.5 text-xs text-white/80">
                                             {time(jadwal.jam_mulai)} - {time(jadwal.jam_selesai)}
-                                            {jadwal.kelas_label || ''}
+                                            {jadwal.jenis_jadwal === 'pengawas_ujian'
+                                                ? `Ruang ${jadwal.kelas_label || 'belum ditentukan'}`
+                                                : jadwal.kelas_label || ''}
                                         </p>
                                         <p className="mt-1 flex items-center gap-1 truncate text-xs text-white/70">
                                             <MapPin className="h-3.5 w-3.5 shrink-0" />
