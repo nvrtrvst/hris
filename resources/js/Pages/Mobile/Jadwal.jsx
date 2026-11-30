@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Head } from '@inertiajs/react';
 import MobileLayout from '@/Layouts/MobileLayout';
-import { Card, Empty, LemburStatusBadge } from '@/Components/MobileUI';
+import { Card, Empty, LemburStatusBadge, MobilePageHeader } from '@/Components/MobileUI';
+import { Link } from '@inertiajs/react';
 import { fmtDetik, batasHadir } from '@/Utils/waktuPresensi';
 import { jenisLabel } from '@/Pages/Jadwal/Partials/jadwalMeta';
 import { ArrowRight, Calendar, Clock3, WifiOff, X, CheckCircle, XCircle, AlertTriangle, Users, MapPin } from 'lucide-react';
@@ -53,7 +54,7 @@ function StatusBadge({ status }) {
     const cfg = statusConfig[status] || statusConfig.alpa;
     const Icon = cfg.icon;
     return (
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${cfg.bg} ${cfg.color}`}>
+                <span className={`inline-flex min-h-6 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${cfg.bg} ${cfg.color}`}>
             <Icon className="h-3 w-3" />
             {cfg.label}
         </span>
@@ -103,7 +104,7 @@ function PresensiSelfCard({ presensiHariIni, jadwalHariIni, jadwalPerHari, today
 
             {/* Day picker */}
             <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-700">
                     {kantor ? 'Mengajar Hari Ini' : 'Jadwal Hari Ini'}
                 </h2>
                 <div className="rounded-xl bg-primary px-3 py-1.5 text-white">
@@ -128,8 +129,8 @@ function PresensiSelfCard({ presensiHariIni, jadwalHariIni, jadwalPerHari, today
                                 onClick={() => setSelectedDay(hari)}
                                 className={`min-w-[58px] rounded-xl border px-3 py-2.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15 ${active ? 'border-primary bg-primary text-white' : 'border-slate-200 bg-white text-slate-600'}`}
                             >
-                                <span className={`block text-[10px] font-bold uppercase ${active ? 'text-emerald-100' : 'text-slate-600'}`}>{hari.slice(0, 3)}</span>
-                                <span className={`mt-1 block text-[11px] font-bold ${active ? 'text-white' : 'text-slate-700'}`}>{tglStr}</span>
+                                <span className={`block text-xs font-bold uppercase ${active ? 'text-emerald-100' : 'text-slate-700'}`}>{hari.slice(0, 3)}</span>
+                                <span className={`mt-1 block font-mono text-xs font-bold tabular-nums ${active ? 'text-white' : 'text-slate-800'}`}>{tglStr}</span>
                                 {isTd && <span className={`mx-auto mt-1 block h-1 w-1 rounded-full ${active ? 'bg-emerald-200' : 'bg-primary'}`} />}
                             </button>
                         );
@@ -166,7 +167,7 @@ function PresensiSelfCard({ presensiHariIni, jadwalHariIni, jadwalPerHari, today
                                         <div className="w-14 shrink-0 text-center leading-none">
                                             <p className="font-mono text-sm font-bold tabular-nums text-slate-900">{fmtJam(j.jam_mulai)}</p>
                                             <div className="mx-auto my-1 h-3 w-px bg-slate-200" />
-                                            <p className="font-mono text-[11px] tabular-nums text-slate-600">{fmtJam(j.jam_selesai)}</p>
+                                            <p className="font-mono text-xs tabular-nums text-slate-700">{fmtJam(j.jam_selesai)}</p>
                                         </div>
                                         <div className="relative h-10 w-1.5 shrink-0 rounded-full">
                                             <div className={`absolute inset-0 rounded-full ${isLembur ? 'bg-amber-400' : color ? color.bar : 'bg-primary'}`} />
@@ -176,11 +177,11 @@ function PresensiSelfCard({ presensiHariIni, jadwalHariIni, jadwalPerHari, today
                                                 <p className="truncate text-sm font-bold text-slate-900">{mapel}</p>
                                                 {sedangBerlangsung && <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">NOW</span>}
                                             </div>
-                                            <p className="mt-0.5 truncate text-xs text-slate-500">
+                                            <p className="mt-0.5 truncate text-xs text-slate-600">
                                                 {[kelas, unit].filter(Boolean).join(' • ')}
                                             </p>
                                             {batas && (
-                                                <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-600">
+                                                <p className="mt-0.5 truncate text-xs font-semibold text-slate-700">
                                                     {badge === 'telat' && rec?.jam_masuk
                                                         ? `Masuk ${fmtDetik(rec.jam_masuk)} · batas ${batas}`
                                                         : `Batas hadir ${batas}`}
@@ -396,6 +397,12 @@ export default function Jadwal({ auth, pegawai, jadwalPerHari, presensiHariIni =
     return (
         <MobileLayout user={auth.user}>
             <Head title="Jadwal" />
+
+            <MobilePageHeader
+                title="Jadwal"
+                description="Pilih hari untuk melihat jam, kelas, dan unit tugas."
+                action={<Link href={route('presensi.riwayat')} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white px-3 text-sm font-bold text-primary ring-1 ring-slate-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20">Riwayat <ArrowRight className="h-4 w-4" /></Link>}
+            />
 
             {/* Status Hari Ini + Jadwal dengan day picker */}
             <PresensiSelfCard

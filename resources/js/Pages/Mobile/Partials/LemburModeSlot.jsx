@@ -8,7 +8,7 @@ const toMinutes = (value) => {
     return hour * 60 + minute;
 };
 
-export default function LemburModeSlot({ lemburWindow, record = null, active = false, onToggle, className = '' }) {
+export default function LemburModeSlot({ lemburWindow, record = null, active = false, onToggle, showToggle = true, className = '' }) {
     const [now, setNow] = useState(() => new Date());
 
     useEffect(() => {
@@ -22,12 +22,17 @@ export default function LemburModeSlot({ lemburWindow, record = null, active = f
 
     if (record) {
         const open = Boolean(record.jam_masuk && !record.jam_keluar);
+        const statusMessage = record.lembur_status === 'disetujui'
+            ? 'Disetujui admin dan masuk hitungan payroll.'
+            : record.lembur_status === 'ditolak'
+                ? 'Ditolak admin dan tidak masuk hitungan payroll.'
+                : 'Menunggu persetujuan admin; belum masuk hitungan payroll.';
 
         return (
             <Card press={false} className={`flex min-h-24 items-center justify-between py-3.5 ${className}`}>
                 <div className="min-w-0">
                     <p className="text-sm font-bold text-slate-900">{open ? 'Lembur berlangsung' : 'Lembur selesai'}</p>
-                    <p className="mt-0.5 text-xs text-slate-500">Menunggu approval admin, masuk hitungan payroll</p>
+                    <p className="mt-0.5 text-xs text-slate-600">{statusMessage}</p>
                 </div>
                 <LemburStatusBadge status={record.lembur_status} className="ml-3 shrink-0" />
             </Card>
@@ -43,13 +48,13 @@ export default function LemburModeSlot({ lemburWindow, record = null, active = f
             <div className="min-w-0">
                 <p className="text-sm font-bold text-slate-900">Mode lembur</p>
                 {available ? (
-                    <p className="mt-0.5 text-xs text-slate-500">Di luar jam kerja - perlu persetujuan admin.</p>
+                    <p className="mt-0.5 text-xs text-slate-600">Jam kerja unit selesai. Perlu persetujuan admin.</p>
                 ) : (
                     <p role="note" className="mt-0.5 text-xs leading-snug text-slate-500">{note}</p>
                 )}
             </div>
 
-            {available && (
+            {showToggle && available && (
                 <span className="ml-3 shrink-0">
                     <Toggle
                         checked={active}

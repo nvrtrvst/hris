@@ -163,6 +163,16 @@ class HariKerja
             }
         }
 
+        $jadwalTerakhir = $pegawai->jadwals()
+            ->where('hari', $hari)
+            ->efektifPada($tanggal)
+            ->max('jam_selesai');
+
+        if ($jadwalTerakhir && ($latestEnd === null || $jadwalTerakhir > $latestEnd)) {
+            $latestEnd = $jadwalTerakhir;
+            $latestUnit = 'jadwal hari ini';
+        }
+
         if ($latestEnd === null) {
             return [
                 'tersedia' => true,

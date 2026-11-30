@@ -38,7 +38,7 @@ export function useCamera({ canCapture = true, currentPosition = null, onWillCap
             setShowLive(true);
         } catch (err) {
             setShowLive(false);
-            setCameraError((prev) => prev || 'Kamera tidak dapat diakses. Gunakan tombol di bawah untuk unggah foto.');
+            setCameraError((prev) => prev || 'Kamera tidak dapat diakses. Aktifkan izin kamera lalu coba lagi.');
         }
     }, [facing]);
 
@@ -120,6 +120,34 @@ export function useCamera({ canCapture = true, currentPosition = null, onWillCap
         }
     }, [canCapture, currentPosition, createEvidencePhoto, onWillCapture, stopCamera]);
 
+    const loadPhotoFile = useCallback((file) => new Promise((resolve, reject) => {
+        if (!file?.type?.startsWith('image/')) {
+            reject(new Error('Pilih file gambar.'));
+            return;
+        }
+
+        const objectUrl = URL.createObjectURL(file);
+        const image = new Image();
+        image.onload = async () => {
+            try {
+                const photo = await createEvidencePhoto(image, image.naturalWidth, image.naturalHeight);
+                stopCamera();
+                setCapturedPhoto(photo);
+                setShowLive(false);
+                resolve(photo);
+            } catch {
+                reject(new Error('Foto tidak dapat diproses. Coba pilih gambar lain.'));
+            } finally {
+                URL.revokeObjectURL(objectUrl);
+            }
+        };
+        image.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('Foto tidak dapat dibuka. Coba pilih gambar lain.'));
+        };
+        image.src = objectUrl;
+    }), [createEvidencePhoto, stopCamera]);
+
     const retakePhoto = useCallback(() => {
         setCapturedPhoto(null);
         startCamera();
@@ -144,6 +172,7 @@ export function useCamera({ canCapture = true, currentPosition = null, onWillCap
         startCamera,
         stopCamera,
         capturePhoto,
+        loadPhotoFile,
         retakePhoto,
         clearCamera,
         switchCamera,

@@ -3,7 +3,7 @@ import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 import MobileLayout from '@/Layouts/MobileLayout';
-import { Card, Badge } from '@/Components/MobileUI';
+import { Card, MobilePageHeader } from '@/Components/MobileUI';
 import { ArrowLeft, Upload, Camera, Info } from 'lucide-react';
 
 const parseLocal = (value) => (value ? new Date(value + 'T00:00:00') : null);
@@ -76,13 +76,12 @@ export default function Create({ pegawai }) {
         <MobileLayout user={auth.user}>
             <Head title="Buat Pengajuan" />
 
-            <div className="mb-5 px-1">
-                <Link href={route('presensi.izin.index')} className="mb-2 inline-flex items-center text-sm font-semibold text-primary transition-colors active:scale-95">
+            <div className="mb-5">
+                <Link href={route('presensi.izin.index')} className="mb-2 inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors active:scale-95">
                     <ArrowLeft className="mr-1 h-4 w-4" />
                     Kembali
                 </Link>
-                <h1 className="text-2xl font-extrabold tracking-tight text-slate-800">Buat Pengajuan</h1>
-                <p className="mt-0.5 text-sm text-slate-500">Isi form di bawah ini untuk mengajukan</p>
+                <MobilePageHeader title="Buat pengajuan" description="Pilih jenis pengajuan, tanggal, lalu jelaskan kebutuhan Anda." />
             </div>
 
             <form onSubmit={submit} className="space-y-4">
@@ -95,7 +94,8 @@ export default function Create({ pegawai }) {
                                 key={o.value}
                                 type="button"
                                 onClick={() => setData('jenis_izin', o.value)}
-                                className={`rounded-2xl py-3 text-sm font-bold transition-all active:scale-95 ${
+                                aria-pressed={active}
+                                className={`min-h-12 rounded-2xl py-3 text-sm font-bold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 ${
                                     active ? 'bg-primary text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'
                                 }`}
                             >
@@ -133,7 +133,7 @@ export default function Create({ pegawai }) {
                 <Card className="space-y-4 py-4">
                     <div className="grid grid-cols-2 gap-4">
                         <div>
-                            <label className="mb-1 block text-sm font-semibold text-slate-700">Tgl Mulai</label>
+                            <label className="mb-1 block text-sm font-semibold text-slate-700">Tanggal mulai</label>
                             <input
                                 type="date"
                                 value={data.tanggal_mulai}
@@ -143,7 +143,7 @@ export default function Create({ pegawai }) {
                             {errors.tanggal_mulai && <p className="mt-1 text-xs font-medium text-rose-600">{errors.tanggal_mulai}</p>}
                         </div>
                         <div>
-                            <label className="mb-1 block text-sm font-semibold text-slate-700">Tgl Selesai</label>
+                            <label className="mb-1 block text-sm font-semibold text-slate-700">Tanggal selesai</label>
                             <input
                                 type="date"
                                 value={data.tanggal_selesai}

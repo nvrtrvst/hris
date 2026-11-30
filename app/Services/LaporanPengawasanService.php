@@ -28,7 +28,7 @@ class LaporanPengawasanService
         'alpa' => 5,
     ];
 
-    public function build(array $filters, ?User $user = null, bool $withComparison = true): array
+    public function build(array $filters, ?User $user = null, bool $withComparison = true, bool $withEnrichment = true): array
     {
         $user ??= auth()->user();
         $from = Carbon::parse($filters['from'])->startOfDay();
@@ -358,6 +358,10 @@ class LaporanPengawasanService
             ],
             'generated_at' => now()->toDateTimeString(),
         ];
+        if (! $withEnrichment) {
+            return $data;
+        }
+
         $data = app(LaporanPemenuhanService::class)->enrich($data, $employees, $units, $user);
         if ($withComparison) {
             $duration = (int) $from->diffInDays($to->copy()->startOfDay()) + 1;
@@ -365,7 +369,7 @@ class LaporanPengawasanService
             $previousFilters['from'] = $from->copy()->subDays($duration)->toDateString();
             $previousFilters['to'] = $from->copy()->subDay()->toDateString();
             unset($previousFilters['tahun_ajaran'], $previousFilters['semester']);
-            $previous = $this->build($previousFilters, $user, false);
+            $previous = $this->build($previousFilters, $user, false, false);
             $data['comparison'] = ['period' => $previous['period'], 'metrics' => []];
             foreach (['hadir', 'telat', 'actual_jp'] as $metric) {
                 $denominator = $metric === 'actual_jp' ? 'scheduled_jp' : 'employee_days';

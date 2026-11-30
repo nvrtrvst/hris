@@ -3,7 +3,7 @@ import { Link } from '@inertiajs/react';
 import { checkGeofence } from '@/Utils/geo';
 import { menitKeJam } from '@/Utils/waktuPresensi';
 import { MAP_TILE_URL, MAP_ATTRIBUTION } from '@/Constants/AppConstants';
-import { Card, Toggle, Empty } from '@/Components/MobileUI';
+import { Card, Empty } from '@/Components/MobileUI';
 import SlideToConfirm from '@/Components/SlideToConfirm';
 import { useCamera } from '@/Hooks/useCamera';
 import BuktiKegiatan from '@/Pages/Mobile/Partials/BuktiKegiatan';
@@ -111,7 +111,7 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
 
     const errorActionLabel = {
         retake_photo: 'Ambil Foto Ulang',
-        go_to_history: 'Buka Riwayat',
+        go_to_history: 'Cek Riwayat Presensi',
         set_clock: 'Mengerti',
         login: 'Login Ulang',
     }[errorAction];
@@ -226,6 +226,18 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
     const lemburRecord = useMemo(() => presensiHariIni.find((p) => p.is_lembur && p.jam_masuk), [presensiHariIni]);
     const lemburOpen = useMemo(() => Boolean(lemburRecord && !lemburRecord.jam_keluar), [lemburRecord]);
     const lemburAktif = isLembur || lemburOpen;
+    const presensiRegulerMasuk = useMemo(
+        () => presensiHariIni.some((p) => !p.is_lembur && !p.is_tugas_luar && p.jam_masuk),
+        [presensiHariIni]
+    );
+    const jadwalTerakhirSelesai = useMemo(
+        () => Math.max(0, ...(jadwals || []).map((j) => toMin(j.jam_selesai))),
+        [jadwals]
+    );
+    const jadwalMasihBerlangsung = jadwalTerakhirSelesai > jamSekarang;
+    const lemburAvailable = lemburOpen || (
+        !lemburRecord && !presensiRegulerMasuk && !jadwalMasihBerlangsung && Boolean(lemburWindow?.tersedia)
+    );
     // Blokir absen pulang reguler selama laporan piket belum terkirim (backend
     // memvalidasi ulang). Tugas luar & lembur tetap bebas.
     const piketBlokir = Boolean(piketGate?.blokir) && !isDinasLuarFlow && !lemburAktif;
@@ -258,10 +270,12 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
     }, [currentPosition, geofenceLocations]);
 
     const geoBlocked = isTugasLuar ? false : (geofence && !geofence.inside);
+    const gpsAccuracyBlocked = Boolean(currentPosition && geofence
+        && (currentPosition.accuracy <= 0 || currentPosition.accuracy > geofence.radius));
     const geoReady = geofence !== null;
 
     const camera = useCamera({
-        canCapture: Boolean(currentPosition && (geofence?.inside || isTugasLuar)),
+        canCapture: Boolean(currentPosition && geoReady && (geofence?.inside || isTugasLuar) && !gpsAccuracyBlocked),
         currentPosition,
         onWillCapture: (pos) => setPosA(pos),
     });
@@ -335,7 +349,14 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
         setSuccessMessage(null);
 
         if (!capturedPhoto) { setError('Silakan ambil foto terlebih dahulu.'); return; }
-        if (!currentPosition) { setError('Lokasi belum tersedia. Pastikan GPS aktif.'); return; }
+        if (!currentPosition) { setError('Lokasi belum tersedia. Aktifkan izin lokasi dan GPS, lalu coba lagi.'); return; }
+        if (!geoReady) { setError('Lokasi unit presensi belum diatur. Hubungi admin.'); return; }
+        if (gpsAccuracyBlocked) {
+            setError(currentPosition.accuracy <= 0
+                ? 'Akurasi GPS 0 meter. Aktifkan lokasi perangkat lalu coba lagi di tempat terbuka.'
+                : `Akurasi GPS ${Math.round(currentPosition.accuracy)} m masih rendah. Batas akurasi ${geofence.radius} m; coba lagi di tempat terbuka.`);
+            return;
+        }
         if (isDinasLuarFlow && !tugasLuarRecord && !tujuan.trim()) {
             setTujuanKosong(true);
             setError('Tujuan penugasan wajib diisi.');
@@ -395,8 +416,12 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                     const first = Object.values(data.errors)[0];
                     if (Array.isArray(first) && first.length) message = first[0];
                     if (data.errors.lembur) setIsLembur(false);
+                    if (data.errors.conflict && /sudah melakukan absen masuk|sudah melakukan absen keluar/i.test(message)) {
+                        message = `${message} Periksa Riwayat Presensi untuk memastikan catatan tersimpan.`;
+                        setErrorAction('go_to_history');
+                    }
                 }
-                setErrorAction(data.action || null);
+                if (!data.errors?.conflict) setErrorAction(data.action || null);
                 setError(message);
                 return;
             }
@@ -409,12 +434,13 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
 
             const data = await res.json();
             if (data.success) {
-                setSuccessMessage(data.message || `${tipe === 'masuk' ? 'Foto pagi' : 'Foto sore'} berhasil.`);
+                const confirmation = data.message || `${tipe === 'masuk' ? 'Foto pagi' : 'Foto sore'} berhasil.`;
+                setSuccessMessage(lemburAktif && tipe === 'masuk' ? `${confirmation} Lembur menunggu persetujuan admin.` : confirmation);
                 clearCamera();
                 if (tipe === 'keluar' && !lemburAktif) {
-                    setTimeout(() => { if (typeof window !== 'undefined') window.location.assign(route('presensi.dashboard')); }, 1500);
+                    setTimeout(() => { if (typeof window !== 'undefined') window.location.assign(route('presensi.dashboard')); }, 2500);
                 } else {
-                    setTimeout(() => { if (typeof window !== 'undefined') window.location.reload(); }, 1500);
+                    setTimeout(() => { if (typeof window !== 'undefined') window.location.reload(); }, 2500);
                 }
             } else {
                 setError(data.message || 'Gagal.');
@@ -425,12 +451,12 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                 setError('Sesi habis. Refresh dan login ulang.');
             }
             else if (err.name === 'AbortError') setError('Permintaan dibatalkan.');
-            else if (err instanceof TypeError && err.message === 'Failed to fetch') setError('Koneksi terputus.');
+            else if (err instanceof TypeError && err.message === 'Failed to fetch') setError('Koneksi terputus. Periksa jaringan lalu coba lagi. Jika muncul pesan sudah absen, cek Riwayat Presensi.');
             else { console.error('[TetapPresensi]', err); setError('Tidak dapat terhubung ke server.'); }
         } finally {
             setIsSubmitting(false);
         }
-    }, [capturedPhoto, currentPosition, geoBlocked, geofence, posA, posAwal, motionSamples, lemburAktif, isDinasLuarFlow, tugasLuarRecord]);
+    }, [capturedPhoto, currentPosition, geoBlocked, gpsAccuracyBlocked, geoReady, geofence, posA, posAwal, motionSamples, lemburAktif, isDinasLuarFlow, tugasLuarRecord]);
 
     // Slide grup: backend mencatat seluruh grup (1-slide-to-cover) dalam 1 request —
     // response berisi cover_count/covered_jadwal_ids untuk sinkron UI.
@@ -587,9 +613,12 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
             )}
 
             {phase === FOTO_SORE && piketBlokir && (
-                <div role="status" className="mb-4 flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-semibold text-sky-800">
-                    <Clock className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>Selesaikan & kirim laporan piket dulu{piketGate?.progress ? ` (${piketGate.progress})` : ''} di menu Piket sebelum absen pulang.</span>
+                <div role="status" className="mb-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-semibold text-sky-800">
+                    <div className="flex items-start gap-2">
+                        <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>Selesaikan laporan piket{piketGate?.progress ? ` (${piketGate.progress})` : ''} sebelum absen pulang.</span>
+                    </div>
+                    <Link href={route('presensi.piket.index')} className="mt-2 inline-flex min-h-11 items-center rounded-lg bg-white px-3 font-bold text-sky-900 ring-1 ring-sky-300">Buka Laporan Piket</Link>
                 </div>
             )}
 
@@ -600,37 +629,70 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                 </div>
             )}
 
-            {tugasLuarRecord ? (
+            {!tugasLuarRecord && (
+                <section className="mb-4" aria-labelledby="fixed-activity-heading">
+                    <h2 id="fixed-activity-heading" className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Jenis presensi</h2>
+                    <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2" role="group" aria-label="Pilih jenis presensi">
+                        {[
+                            { id: 'harian', label: 'Jadwal harian' },
+                            { id: 'tugas_luar', label: 'Tugas luar' },
+                            ...(lemburAvailable ? [{ id: 'lembur', label: 'Lembur' }] : []),
+                        ].map((option) => {
+                            const selected = option.id === 'lembur' ? lemburAktif : option.id === 'tugas_luar' ? isDinasLuarFlow : !isDinasLuarFlow && !lemburAktif;
+                            const locked = (lemburOpen && option.id !== 'lembur') || (tugasLuarOpen && option.id !== 'tugas_luar');
+                            return (
+                                <button
+                                    key={option.id}
+                                    type="button"
+                                    aria-pressed={selected}
+                                    disabled={locked}
+                                    onClick={() => {
+                                        if (option.id === 'lembur') {
+                                            setIsLembur(true);
+                                            setIsTugasLuar(false);
+                                        } else if (option.id === 'tugas_luar') {
+                                            setIsTugasLuar(true);
+                                            setIsLembur(false);
+                                        } else {
+                                            setIsTugasLuar(false);
+                                            setIsLembur(false);
+                                        }
+                                    }}
+                                    className={`min-h-14 rounded-xl border px-3 py-3 text-left text-sm font-bold focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50 ${option.id === 'lembur' ? 'min-[420px]:col-span-2' : ''} ${selected ? option.id === 'lembur' ? 'border-amber-500 bg-amber-50 text-amber-950 ring-1 ring-amber-500' : option.id === 'tugas_luar' ? 'border-sky-500 bg-sky-50 text-sky-950 ring-1 ring-sky-500' : 'border-primary bg-emerald-50 text-primary ring-1 ring-primary' : 'border-slate-200 bg-white text-slate-700'}`}
+                                >
+                                    {option.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                        {lemburAktif
+                            ? 'Lembur dicatat terpisah dari kehadiran harian.'
+                            : isDinasLuarFlow
+                                ? 'Isi tujuan penugasan. Bukti kegiatan bisa diambil atau dipilih dari galeri.'
+                                : 'Jadwal mengajar, slide kehadiran, dan foto pulang mengikuti fase hari ini.'}
+                    </p>
+                </section>
+            )}
+
+            {tugasLuarRecord && (
                 <Card press={false} className="mb-4 flex items-center justify-between py-3.5">
                     <div>
                         <p className="text-sm font-bold text-slate-900">{tugasLuarDone ? 'Penugasan selesai' : 'Penugasan berlangsung'}</p>
-                        <p className="mt-0.5 text-xs text-slate-500">{tugasLuarDone ? 'Presensi penugasan sudah lengkap.' : 'Digunakan untuk penugasan atau kegiatan, baik di dalam maupun di luar sekolah.'}</p>
+                        <p className="mt-0.5 text-xs text-slate-500">{tugasLuarDone ? 'Presensi penugasan sudah lengkap.' : 'Selesaikan presensi keluar dan lampirkan bukti kegiatan bila perlu.'}</p>
                     </div>
                     <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${tugasLuarDone ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'}`}>
                         {tugasLuarDone ? 'Selesai' : 'Aktif'}
                     </span>
                 </Card>
-            ) : (
-                !lemburAktif && (
-                    <Card press={false} className="mb-4 flex items-center justify-between py-3.5">
-                        <div>
-                            <p className="text-sm font-bold text-slate-900">Mode penugasan</p>
-                            <p className="mt-0.5 text-xs text-slate-500">Digunakan untuk penugasan atau kegiatan, baik di dalam maupun di luar sekolah.</p>
-                        </div>
-                        <Toggle checked={isTugasLuar} onChange={() => { setIsTugasLuar((prev) => !prev); setIsLembur(false); }} tone="sky" />
-                    </Card>
-                )
             )}
 
-            {!tugasLuarRecord && !isTugasLuar && (
+            {(lemburAktif || lemburRecord) && !tugasLuarRecord && (
                 <LemburModeSlot
                     lemburWindow={lemburWindow}
                     record={lemburRecord}
                     active={isLembur}
-                    onToggle={() => {
-                        setIsLembur((prev) => !prev);
-                        setIsTugasLuar(false);
-                    }}
+                    showToggle={false}
                     className="mb-4"
                 />
             )}
@@ -794,12 +856,20 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
 
             {(phase === FOTO_PAGI || phase === FOTO_SORE || isTugasLuar || lemburAktif) && (
                 <>
-                    <div className="mb-4 grid grid-cols-2 gap-2" aria-label="Status verifikasi">
-                        <div className={`flex min-h-14 items-center gap-2.5 rounded-xl border px-3 py-2.5 ${geoReady && geofence.inside ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : geoBlocked ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-slate-200 bg-white text-slate-600'}`}>
+                    <div className="mb-4 grid grid-cols-1 gap-2 min-[420px]:grid-cols-2" aria-label="Status verifikasi">
+                        <div className={`flex min-h-14 items-center gap-2.5 rounded-xl border px-3 py-2.5 ${geoReady && geofence.inside && !gpsAccuracyBlocked ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : geoBlocked || gpsAccuracyBlocked ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-slate-200 bg-white text-slate-600'}`}>
                             {loadingLocation ? <Loader2 className="h-5 w-5 shrink-0 animate-spin" /> : <LocateFixed className="h-5 w-5 shrink-0" />}
                             <div className="min-w-0">
                                 <p className="text-[10px] font-bold uppercase tracking-wider">{phase === FOTO_PAGI ? 'GPS PAGI' : 'GPS SORE'}</p>
-                                <p className="truncate text-xs font-semibold">{geoReady ? `${Math.round(geofence.distance)}m dari ${geofence.name}` : geoStatus === 'error' ? 'Tidak tersedia' : 'Mendeteksi...'}</p>
+                                <p className="text-xs font-semibold leading-tight">
+                                    {geoReady
+                                        ? gpsAccuracyBlocked
+                                            ? `Akurasi ${Math.round(currentPosition.accuracy)}m · batas ${geofence.radius}m`
+                                            : isDinasLuarFlow && !geofence.inside
+                                                ? `Di luar unit · ${Math.round(geofence.distance)}m`
+                                                : `${geofence.inside ? 'Dalam radius' : 'Di luar radius'} · ${Math.round(geofence.distance)}m / ${geofence.radius}m`
+                                        : currentPosition ? 'Lokasi unit belum diatur' : geoStatus === 'error' ? 'Lokasi tidak tersedia' : 'Mendeteksi lokasi...'}
+                                </p>
                             </div>
                         </div>
                         <div className={`flex min-h-14 items-center gap-2.5 rounded-xl border px-3 py-2.5 ${capturedPhoto ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-600'}`}>
@@ -810,6 +880,28 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                             </div>
                         </div>
                     </div>
+
+                    {geoStatus === 'error' && !currentPosition && (
+                        <div role="status" className="-mt-2 mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                            <span>Aktifkan izin lokasi dan GPS perangkat, lalu coba lagi.</span>
+                            <button type="button" onClick={getCurrentPosition} className="min-h-11 shrink-0 rounded-lg bg-white px-3 font-bold text-amber-900 ring-1 ring-amber-300">Coba lagi</button>
+                        </div>
+                    )}
+                    {currentPosition && !geoReady && (
+                        <p role="status" className="-mt-2 mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-900">
+                            Lokasi unit presensi belum diatur. Hubungi admin.
+                        </p>
+                    )}
+                    {geoBlocked && geofence && (
+                        <p role="status" className="-mt-2 mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-800">
+                            Mendekat ke {geofence.name} hingga jarak maksimal {geofence.radius} m. GPS akan diperbarui otomatis.
+                        </p>
+                    )}
+                    {gpsAccuracyBlocked && !geoBlocked && (
+                        <p role="status" className="-mt-2 mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-900">
+                            Akurasi GPS belum cukup. Tunggu sebentar atau pindah ke tempat terbuka.
+                        </p>
+                    )}
 
                     {/* Camera */}
                     <Card press={false} className="overflow-hidden border-slate-300 p-0">
@@ -868,7 +960,7 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
                                         <button
                                             type="button"
                                             onClick={() => { collectMotionSamples(); capturePhoto(); }}
-                                            disabled={isCapturing || geoBlocked || !currentPosition}
+                                            disabled={isCapturing || geoBlocked || gpsAccuracyBlocked || !currentPosition || !geoReady}
                                             aria-label={`Ambil foto ${phase === FOTO_PAGI ? 'pagi' : 'sore'}`}
                                             className={`flex h-[72px] w-[72px] items-center justify-center rounded-full border-4 border-white bg-transparent transition-transform active:scale-95 disabled:opacity-40 disabled:active:scale-100`}
                                         >
@@ -974,7 +1066,7 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
             <button
                 type="button"
                 onClick={() => handleSubmitFoto(lemburAktif ? (lemburOpen ? 'keluar' : 'masuk') : isDinasLuarFlow ? (tugasLuarOpen ? 'keluar' : 'masuk') : (phase === FOTO_PAGI ? 'masuk' : 'keluar'))}
-                disabled={isSubmitting || !capturedPhoto || !currentPosition || (lemburAktif ? !geofence?.inside : (!geofence?.inside && !isDinasLuarFlow)) || (isDinasLuarFlow && !lemburAktif && !tugasLuarRecord && !tujuan.trim()) || (allRecordsComplete && !lemburAktif) || (piketBlokir && phase === FOTO_SORE)}
+                disabled={isSubmitting || !capturedPhoto || !currentPosition || !geoReady || gpsAccuracyBlocked || (lemburAktif ? !geofence?.inside : (!geofence?.inside && !isDinasLuarFlow)) || (isDinasLuarFlow && !lemburAktif && !tugasLuarRecord && !tujuan.trim()) || (allRecordsComplete && !lemburAktif) || (piketBlokir && phase === FOTO_SORE)}
                 className={`mt-4 flex min-h-14 w-full items-center justify-center rounded-xl px-5 py-4 text-sm font-bold text-white transition-transform active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 ${lemburAktif ? 'bg-amber-500' : isDinasLuarFlow ? 'bg-sky-500' : 'bg-primary'}`}
             >
                 {isSubmitting ? <><Loader2 className="mr-2 h-5 w-5 animate-spin" />Memproses...</> : lemburAktif ? `Kirim presensi ${lemburOpen ? 'keluar lembur' : 'masuk lembur'}` : isDinasLuarFlow ? (tugasLuarOpen ? 'Kirim presensi keluar penugasan' : 'Kirim presensi masuk penugasan') : `Kirim ${phase === FOTO_PAGI ? 'foto pagi' : 'foto sore'}`}

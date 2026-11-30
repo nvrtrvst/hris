@@ -7,7 +7,7 @@ import { format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale/id';
 import Modal from '@/Components/Modal';
 import Pagination from '@/Components/Pagination';
-import { Search, Filter, CheckCircle, XCircle, Ban, Clock, Info, User, FileText, Calendar, AlertCircle, ChevronRight, CalendarCheck2, Inbox, Users } from 'lucide-react';
+import { Search, CheckCircle, XCircle, Ban, Clock, Info, User, FileText, Calendar, ChevronRight, CalendarCheck2, Inbox, AlertCircle, X } from 'lucide-react';
 import ThreadChat from '@/Components/ThreadChat';
 
 // ponytail: inline SVG fallback agar tidak ada broken icon saat path 403/404 di hard-refresh.
@@ -41,11 +41,19 @@ export default function Index({ auth, pengajuans, filters, stats }) {
 
     const [search, setSearch] = useState(filters?.search || '');
     const [statusFilter, setStatusFilter] = useState(filters?.status || 'semua');
-    const [dateFilter, setDateFilter] = useState(filters?.tanggal ?? todayLocalISO());
+    const [dateFromFilter, setDateFromFilter] = useState(filters?.tanggal_dari ?? todayLocalISO());
+    const [dateToFilter, setDateToFilter] = useState(filters?.tanggal_sampai ?? todayLocalISO());
     const [jenisFilter, setJenisFilter] = useState(filters?.jenis_filter || '');
     const [filterSheetOpen, setFilterSheetOpen] = useState(false);
-    const activeFilterCount = [statusFilter !== 'semua' ? statusFilter : '', jenisFilter].filter(Boolean).length;
-    const [activeTab, setActiveTab] = useState(filters?.tab || 'l1');
+    const activeFilterCount = [
+        statusFilter !== 'semua',
+        Boolean(jenisFilter),
+        dateFromFilter !== todayLocalISO() || dateToFilter !== todayLocalISO(),
+        Boolean(search.trim()),
+    ].filter(Boolean).length;
+    const [activeTab, setActiveTab] = useState(filters?.tab || 'semua');
+    const skipAutoFilterRef = useRef(false);
+    const visibleTabs = TABS.filter((tab) => tab.key !== 'superadmin' || auth?.roles?.includes('superadmin'));
 
     const { data, setData, post, processing, errors, reset } = useForm({
         alasan_penolakan: '',
@@ -93,11 +101,13 @@ export default function Index({ auth, pengajuans, filters, stats }) {
         router.get(route('pengajuan-izin.index'), {
             search,
             status: statusFilter,
-            tanggal: dateFilter,
+            tanggal_dari: dateFromFilter,
+            tanggal_sampai: dateToFilter,
             jenis_filter: jenisFilter,
             tab: tab || activeTab,
         }, {
             preserveState: true,
+            preserveScroll: true,
             replace: true,
         });
     };
@@ -107,16 +117,32 @@ export default function Index({ auth, pengajuans, filters, stats }) {
         handleFilter(tab);
     };
 
+    useEffect(() => {
+        setActiveTab(filters?.tab || 'semua');
+    }, [filters?.tab]);
+
+    useEffect(() => {
+        setSearch(filters?.search || '');
+        setStatusFilter(filters?.status || 'semua');
+        setDateFromFilter(filters?.tanggal_dari ?? todayLocalISO());
+        setDateToFilter(filters?.tanggal_sampai ?? todayLocalISO());
+        setJenisFilter(filters?.jenis_filter || '');
+    }, [filters?.search, filters?.status, filters?.tanggal_dari, filters?.tanggal_sampai, filters?.jenis_filter]);
+
     const isFirstRender = useRef(true);
     useEffect(() => {
         if (isFirstRender.current) {
             isFirstRender.current = false;
             return;
         }
+        if (skipAutoFilterRef.current) {
+            skipAutoFilterRef.current = false;
+            return;
+        }
         const timer = setTimeout(() => handleFilter(), 300);
         return () => clearTimeout(timer);
         // `search` sengaja TIDAK di dependency: pencarian manual via tombol Cari / Enter.
-    }, [statusFilter, dateFilter, jenisFilter]);
+    }, [statusFilter, dateFromFilter, dateToFilter, jenisFilter]);
 
     const getStatusBadge = (status) => {
         switch (status) {
@@ -249,33 +275,32 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                     />
 
                     <Card className="p-3 sm:p-4">
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                             {[
                                 { label: 'Total Pengajuan', value: stats?.total ?? 0, sub: 'Sesuai tab & filter aktif', Icon: Inbox, tone: 'bg-primary/10 text-primary' },
                                 { label: 'Menunggu Persetujuan', value: stats?.pending ?? 0, sub: 'Butuh tindakan Anda', Icon: Clock, tone: 'bg-amber-50 text-amber-600' },
                                 { label: 'Selesai Diproses', value: stats?.selesai ?? 0, sub: 'Disetujui / ditolak', Icon: CalendarCheck2, tone: 'bg-emerald-50 text-emerald-600' },
                             ].map(({ label, value, sub, Icon, tone }) => (
-                                <div key={label} className="flex items-center gap-3 rounded-lg px-2 py-2">
-                                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${tone}`}>
+                                <div key={label} className="flex items-center gap-3 rounded-lg px-2 py-2.5">
+                                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${tone}`}>
                                         <Icon className="h-4 w-4" />
                                     </span>
                                     <div className="min-w-0">
-                                        <p className="text-lg font-bold leading-tight text-primary tabular-nums">{value}</p>
-                                        <p className="truncate text-[10px] font-semibold text-text-secondary">{label}</p>
-                                        <p className="truncate text-[10px] text-text-muted">{sub}</p>
+                                        <p className="text-xl font-bold leading-tight text-primary tabular-nums">{value}</p>
+                                        <p className="truncate text-xs font-semibold text-text-primary">{label}</p>
+                                        <p className="truncate text-xs text-text-secondary">{sub}</p>
                                     </div>
                                 </div>
                             ))}
                         </div>
                     </Card>
 
-                    <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-border bg-white p-1" role="tablist" aria-label="Tahap approval izin">
-                        {TABS.map((t) => (
+                    <div className="inline-flex max-w-full flex-wrap gap-1 overflow-x-auto rounded-xl border border-border bg-white p-1" role="group" aria-label="Filter tahap approval">
+                        {visibleTabs.map((t) => (
                             <Button
                                 key={t.key}
                                 type="button"
-                                role="tab"
-                                aria-selected={activeTab === t.key}
+                                aria-pressed={activeTab === t.key}
                                 size="sm"
                                 variant={activeTab === t.key ? 'primary' : 'ghost'}
                                 onClick={() => switchTab(t.key)}
@@ -292,12 +317,22 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                         onOpenChange={setFilterSheetOpen}
                         activeCount={activeFilterCount}
                         onReset={() => {
+                            skipAutoFilterRef.current = true;
                             setStatusFilter('semua');
                             setJenisFilter('');
                             setDateFilter(todayLocalISO());
                             setSearch('');
                             setFilterSheetOpen(false);
-                            router.get(route('pengajuan-izin.index'), { tanggal: todayLocalISO(), tab: activeTab }, { preserveState: true, replace: true });
+                            router.get(route('pengajuan-izin.index'), {
+                                tanggal_dari: todayLocalISO(),
+                                tanggal_sampai: todayLocalISO(),
+                                tab: activeTab,
+                            }, {
+                                preserveState: true,
+                                preserveScroll: true,
+                                replace: true,
+                                onFinish: () => { skipAutoFilterRef.current = false; },
+                            });
                         }}
                     >
                         <form
@@ -308,50 +343,84 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                             }}
                         >
                             <div className="relative flex-1">
+                                <label htmlFor="izin-search" className="sr-only">Cari nama pegawai atau NIK</label>
                                 <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-text-muted" />
                                 <Input
+                                    id="izin-search"
                                     type="text"
                                     className="pl-9"
                                     placeholder="Cari nama pegawai atau NIK..."
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
-                                    aria-label="Cari nama pegawai atau NIK"
                                 />
                             </div>
                             <Button type="submit" size="sm" className="shrink-0 px-4">
                                 Cari
                             </Button>
                         </form>
-                        <div className="flex flex-wrap gap-2">
-                            <Select
-                                value={statusFilter}
-                                onChange={(e) => setStatusFilter(e.target.value)}
-                                aria-label="Filter status"
-                                className="w-full sm:w-44"
-                            >
-                                <option value="semua">Semua Status</option>
-                                <option value="pending">Pending</option>
-                                <option value="disetujui">Disetujui</option>
-                                <option value="ditolak">Ditolak</option>
-                                <option value="dibatalkan">Dibatalkan</option>
-                            </Select>
-                            <Input
-                                type="date"
-                                value={dateFilter}
-                                onChange={(e) => setDateFilter(e.target.value)}
-                                aria-label="Filter tanggal"
-                                className="w-full sm:w-44"
-                            />
-                            <Select
-                                value={jenisFilter}
-                                onChange={(e) => setJenisFilter(e.target.value)}
-                                aria-label="Filter jenis pegawai"
-                                className="w-full sm:w-52"
-                            >
-                                <option value="">Semua Jenis</option>
-                                <option value="pendidik">Pendidik (Guru)</option>
-                                <option value="kependidikan">Tenaga Kependidikan</option>
-                            </Select>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                            <div className="min-w-0">
+                                <label htmlFor="izin-status-filter" className="mb-1 block text-xs font-semibold text-text-secondary">Status</label>
+                                <Select
+                                    id="izin-status-filter"
+                                    value={statusFilter}
+                                    onChange={(e) => setStatusFilter(e.target.value)}
+                                    aria-label="Filter status"
+                                    className="w-full"
+                                >
+                                    <option value="semua">Semua status</option>
+                                    <option value="pending">Menunggu</option>
+                                    <option value="disetujui">Disetujui</option>
+                                    <option value="ditolak">Ditolak</option>
+                                    <option value="dibatalkan">Dibatalkan</option>
+                                </Select>
+                            </div>
+                            <div className="min-w-0">
+                                <label htmlFor="izin-date-from-filter" className="mb-1 block text-xs font-semibold text-text-secondary">Dari tanggal</label>
+                                <Input
+                                    id="izin-date-from-filter"
+                                    type="date"
+                                    value={dateFromFilter}
+                                    onChange={(e) => {
+                                        const nextDate = e.target.value;
+                                        setDateFromFilter(nextDate);
+                                        if (nextDate && dateToFilter && nextDate > dateToFilter) {
+                                            setDateToFilter(nextDate);
+                                        }
+                                    }}
+                                    aria-label="Tanggal awal rentang pengajuan izin"
+                                    className="w-full"
+                                />
+                            </div>
+                            <div className="min-w-0">
+                                <label htmlFor="izin-date-to-filter" className="mb-1 block text-xs font-semibold text-text-secondary">Sampai tanggal</label>
+                                <Input
+                                    id="izin-date-to-filter"
+                                    type="date"
+                                    min={dateFromFilter || undefined}
+                                    value={dateToFilter}
+                                    onChange={(e) => setDateToFilter(e.target.value)}
+                                    aria-label="Tanggal akhir rentang pengajuan izin"
+                                    className="w-full"
+                                />
+                            </div>
+                            <div className="min-w-0">
+                                <label htmlFor="izin-employee-type" className="mb-1 block text-xs font-semibold text-text-secondary">Jenis pegawai</label>
+                                <Select
+                                    id="izin-employee-type"
+                                    value={jenisFilter}
+                                    onChange={(e) => setJenisFilter(e.target.value)}
+                                    aria-label="Filter jenis pegawai"
+                                    className="w-full"
+                                >
+                                    <option value="">Semua jenis</option>
+                                    <option value="pendidik">Pendidik (Guru)</option>
+                                    <option value="kependidikan">Tenaga Kependidikan</option>
+                                </Select>
+                            </div>
+                            <p className="text-xs text-text-muted sm:col-span-2 xl:col-span-4">
+                                Menampilkan pengajuan yang tanggal izinnya beririsan dengan rentang ini. Kosongkan kedua tanggal untuk melihat semua tanggal.
+                            </p>
                         </div>
                     </FilterSheet>
 
@@ -369,7 +438,7 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                     <div className="flex items-center gap-3 min-w-0">
                                         <div className="flex-shrink-0 h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center border border-primary/20">
                                             {item.pegawai?.foto_url ? (
-                                                <img src={item.pegawai.foto_url} className="h-full w-full object-cover rounded-full" alt="" />
+                                                <img src={item.pegawai.foto_url} loading="lazy" className="h-full w-full object-cover rounded-full" alt="" />
                                             ) : (
                                                 <span className="text-primary font-bold text-xs">{item.pegawai?.nama_lengkap?.charAt(0) || 'P'}</span>
                                             )}
@@ -379,33 +448,34 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                             <p className="text-[11px] text-text-muted">{format(new Date(item.created_at), 'd MMM yyyy, HH:mm', { locale: idLocale })}</p>
                                         </div>
                                     </div>
-                                    <span className="badge badge-info uppercase shrink-0 text-[10px]">{item.jenis_izin}</span>
+                                    <span className="badge badge-info shrink-0 text-[10px] capitalize">{item.jenis_izin}</span>
                                 </div>
-                                <div className="mt-2.5 flex items-center justify-between">
-                                    <div className="text-xs text-text-secondary">
-                                        {format(new Date(item.tanggal_mulai), 'd MMM', { locale: idLocale })}
+                                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/50 pt-3">
+                                    <div className="mr-auto text-xs text-text-secondary">
+                                        <span className="font-semibold text-text-primary">Periode izin</span>{' · '}
+                                        {format(new Date(item.tanggal_mulai), 'd MMM yyyy', { locale: idLocale })}
                                         {item.tanggal_mulai !== item.tanggal_selesai && (
-                                            <span> s.d {format(new Date(item.tanggal_selesai), 'd MMM', { locale: idLocale })}</span>
+                                            <span> s.d. {format(new Date(item.tanggal_selesai), 'd MMM yyyy', { locale: idLocale })}</span>
                                         )}
                                     </div>
-                                    <div className="flex items-center gap-1.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
                                         {getStatusBadge(item.status)}
                                         {getStageBadge(item.approval_stage)}
                                         <TugasBadge item={item} />
                                     </div>
-                                    <ApproverLine item={item} />
                                 </div>
-                                <div className="mt-3 flex justify-end gap-2 border-t border-border/50 pt-2.5">
-                                    <button onClick={() => openModal(item, 'detail')} className="btn-secondary btn-sm py-1 px-2.5">
+                                <ApproverLine item={item} />
+                                <div className="mt-3 flex justify-end gap-2">
+                                    <button type="button" onClick={() => openModal(item, 'detail')} className="btn-secondary min-h-11 px-3">
                                         <Info className="w-3.5 h-3.5" /> Detail
                                     </button>
                                     {(item.status === 'pending' && item.can_act) && (
                                         <>
-                                            <button onClick={() => openModal(item, 'approve')} className="btn-sm py-1 px-2.5 bg-success-light text-success rounded-button font-medium hover:bg-success/20">
-                                                <CheckCircle className="w-3.5 h-3.5" />
+                                            <button type="button" onClick={() => openModal(item, 'approve')} aria-label={`Setujui pengajuan ${item.pegawai?.nama_lengkap}`} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-success-light px-3 text-success hover:bg-success/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-success/50">
+                                                <CheckCircle className="h-4 w-4" aria-hidden="true" />
                                             </button>
-                                            <button onClick={() => openModal(item, 'reject')} className="btn-sm py-1 px-2.5 bg-danger-light text-danger rounded-button font-medium hover:bg-danger/20">
-                                                <XCircle className="w-3.5 h-3.5" />
+                                            <button type="button" onClick={() => openModal(item, 'reject')} aria-label={`Tolak pengajuan ${item.pegawai?.nama_lengkap}`} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-danger-light px-3 text-danger hover:bg-danger/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/50">
+                                                <XCircle className="h-4 w-4" aria-hidden="true" />
                                             </button>
                                         </>
                                     )}
@@ -420,12 +490,12 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                             <table className="table-base">
                                 <thead className="bg-surface/50">
                                     <tr>
-                                        <th className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Tanggal Pengajuan</th>
-                                        <th className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Pegawai</th>
-                                        <th className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Jenis</th>
-                                        <th className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Waktu Izin/Cuti</th>
-                                        <th className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Status</th>
-                                        <th className="px-6 py-4 text-right text-xs font-bold text-text-muted uppercase tracking-wider">Aksi</th>
+                                        <th scope="col" className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Tanggal Pengajuan</th>
+                                        <th scope="col" className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Pegawai</th>
+                                        <th scope="col" className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Jenis</th>
+                                        <th scope="col" className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Periode Izin/Cuti</th>
+                                        <th scope="col" className="px-6 py-4 text-left text-xs font-bold text-text-muted uppercase tracking-wider">Status</th>
+                                        <th scope="col" className="px-6 py-4 text-right text-xs font-bold text-text-muted uppercase tracking-wider">Aksi</th>
                                     </tr>
                                 </thead>
                                 <tbody className="bg-white divide-y divide-border">
@@ -447,7 +517,7 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                                 <div className="flex items-center">
                                                     <div className="flex-shrink-0 h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center overflow-hidden border border-primary/20">
                                                         {item.pegawai?.foto_url ? (
-                                                            <img src={item.pegawai.foto_url} className="h-full w-full object-cover" alt="" />
+                                                            <img src={item.pegawai.foto_url} loading="lazy" className="h-full w-full object-cover" alt="" />
                                                         ) : (
                                                             <span className="text-primary font-bold text-sm">
                                                                 {item.pegawai?.nama_lengkap?.charAt(0) || 'P'}
@@ -486,16 +556,16 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                                 <div className="flex justify-end space-x-2 opacity-80 group-hover:opacity-100 transition-opacity">
-                                                    <button onClick={() => openModal(item, 'detail')} className="btn-secondary btn-sm" title="Detail">
+                                                    <button type="button" onClick={() => openModal(item, 'detail')} className="btn-secondary btn-sm min-h-11" title="Detail" aria-label={`Lihat detail pengajuan ${item.pegawai?.nama_lengkap}`}>
                                                         <Info className="w-4 h-4 mr-1" /> Detail
                                                     </button>
                                                     {(item.status === 'pending' && item.can_act) && (
                                                         <>
-                                                            <button onClick={() => openModal(item, 'approve')} className="btn-sm inline-flex items-center justify-center gap-2 font-medium bg-success-light text-success rounded-button hover:bg-success/20 focus:ring-2 focus:ring-success/40 disabled:opacity-50" title="Setujui">
-                                                                <CheckCircle className="w-4 h-4" />
+                                                            <button type="button" onClick={() => openModal(item, 'approve')} className="btn-sm min-h-11 min-w-11 inline-flex items-center justify-center gap-2 font-medium bg-success-light text-success rounded-button hover:bg-success/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-success/50 disabled:opacity-50" title="Setujui" aria-label={`Setujui pengajuan ${item.pegawai?.nama_lengkap}`}>
+                                                                <CheckCircle className="w-4 h-4" aria-hidden="true" />
                                                             </button>
-                                                            <button onClick={() => openModal(item, 'reject')} className="btn-sm inline-flex items-center justify-center gap-2 font-medium bg-danger-light text-danger rounded-button hover:bg-danger/20 focus:ring-2 focus:ring-danger/40 disabled:opacity-50" title="Tolak">
-                                                                <XCircle className="w-4 h-4" />
+                                                            <button type="button" onClick={() => openModal(item, 'reject')} className="btn-sm min-h-11 min-w-11 inline-flex items-center justify-center gap-2 font-medium bg-danger-light text-danger rounded-button hover:bg-danger/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/50 disabled:opacity-50" title="Tolak" aria-label={`Tolak pengajuan ${item.pegawai?.nama_lengkap}`}>
+                                                                <XCircle className="w-4 h-4" aria-hidden="true" />
                                                             </button>
                                                         </>
                                                     )}
@@ -507,17 +577,18 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                             </table>
                         </div>
 
-                        {pengajuans.links && pengajuans.data.length > 0 && (
-                            <div className="pagination px-6 py-4 border-t border-border bg-surface/50">
-                                <div className="text-sm text-text-muted">
-                                    Menampilkan {pengajuans.from} hingga {pengajuans.to} dari {pengajuans.total} entri
-                                </div>
-                                <Pagination
-                                    links={pengajuans.links}
-                                    data={{ search, status: statusFilter, tanggal: dateFilter, jenis_filter: jenisFilter, tab: activeTab }}
-                                />
-                            </div>
-                        )}
+                    </div>
+                    <div className="flex flex-col gap-3 border-t border-border/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                        <p role="status" aria-live="polite" className="text-sm text-text-secondary">
+                            {pengajuans.total > 0
+                                ? `Menampilkan ${pengajuans.from}–${pengajuans.to} dari ${pengajuans.total} pengajuan`
+                                : 'Tidak ada pengajuan yang cocok dengan filter.'}
+                        </p>
+                        <Pagination
+                            links={pengajuans.links}
+                            data={{ search, status: statusFilter, tanggal_dari: dateFromFilter, tanggal_sampai: dateToFilter, jenis_filter: jenisFilter, tab: activeTab }}
+                            className="justify-start sm:justify-end"
+                        />
                     </div>
             </div>
 
@@ -543,8 +614,8 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                  modalType === 'reject' ? 'Tolak Pengajuan' :
                                  'Detail Pengajuan Izin'}
                             </h2>
-                            <button onClick={closeModal} className="text-text-muted hover:text-text-secondary transition-colors">
-                                <XCircle className="w-6 h-6" />
+                            <button type="button" onClick={closeModal} aria-label="Tutup dialog" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-white/70 hover:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                                <X className="h-5 w-5" aria-hidden="true" />
                             </button>
                         </div>
 
@@ -664,6 +735,12 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                             </div>
 
                             <form onSubmit={submitAction}>
+                                {Object.values(errors).some(Boolean) && (
+                                    <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-danger/20 bg-danger-light px-4 py-3 text-sm font-medium text-danger">
+                                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                                        <span>{Object.values(errors).filter(Boolean).join(' ')}</span>
+                                    </div>
+                                )}
                                 {modalType === 'approve' && (
                                     <>
                                         <div className={`rounded-card p-4 mb-4 ${
@@ -782,7 +859,7 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                             className="btn-primary bg-success hover:bg-green-700"
                                         >
                                             <CheckCircle className="w-4 h-4 mr-2" />
-                                            Ya, Setujui
+                                            {processing ? 'Memproses…' : 'Ya, Setujui'}
                                         </button>
                                     )}
 
@@ -793,7 +870,7 @@ export default function Index({ auth, pengajuans, filters, stats }) {
                                             className="btn-danger"
                                         >
                                             <XCircle className="w-4 h-4 mr-2" />
-                                            Ya, Tolak Pengajuan
+                                            {processing ? 'Memproses…' : 'Ya, Tolak Pengajuan'}
                                         </button>
                                     )}
                                 </div>

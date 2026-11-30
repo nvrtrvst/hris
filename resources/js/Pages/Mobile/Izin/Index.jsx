@@ -1,7 +1,7 @@
 import React from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import MobileLayout from '@/Layouts/MobileLayout';
-import { Card, Badge, Empty, FAB } from '@/Components/MobileUI';
+import { Card, Badge, Empty, FAB, MobilePageHeader } from '@/Components/MobileUI';
 import { format, parseISO } from 'date-fns';
 import { id } from 'date-fns/locale';
 import { FileText, Plus, Clock, CheckCircle, XCircle, Ban, ChevronRight, ChevronDown } from 'lucide-react';
@@ -58,29 +58,8 @@ export default function Index({ auth, pengajuan, filters = {}, stats = {}, pegaw
         <MobileLayout user={auth.user}>
             <Head title="Pengajuan Izin & Cuti" />
 
-            <div className="mb-5 px-1">
-                <h1 className="text-2xl font-extrabold tracking-tight text-slate-800">Izin & Cuti</h1>
-                <p className="mt-0.5 text-sm text-slate-500">Kelola riwayat pengajuan Anda</p>
-                {pegawai?.sisa_cuti != null && (
-                    <p className="mt-2 inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700">
-                        Sisa cuti tahunan: {pegawai.sisa_cuti} hari
-                    </p>
-                )}
-            </div>
-
-            <Link
-                href={route('presensi.pulang-cepat.index')}
-                className="mb-4 flex min-h-16 items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20"
-            >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-primary">
-                    <Clock className="h-5 w-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-bold text-slate-800">Izin Pulang Cepat</span>
-                    <span className="block text-xs text-slate-500">Perlu pulang lebih awal? Ajukan di sini</span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />
-            </Link>
+            <MobilePageHeader title="Izin & cuti" description="Ajukan izin, sakit, atau cuti dan pantau persetujuannya."
+                action={pegawai?.sisa_cuti != null ? <span className="rounded-xl bg-emerald-50 px-3 py-2 text-center text-xs font-bold leading-tight text-emerald-800"><span className="block font-mono text-base tabular-nums">{pegawai.sisa_cuti}</span>sisa cuti</span> : null} />
 
             <div className="mb-3 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter status pengajuan">
                 {chips.map((c) => {
@@ -91,7 +70,7 @@ export default function Index({ auth, pengajuan, filters = {}, stats = {}, pegaw
                             type="button"
                             onClick={() => applyFilters({ status: c.value })}
                             aria-pressed={active}
-                            className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 ${
+                            className={`min-h-11 shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 ${
                                 active ? 'bg-primary text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'
                             }`}
                         >

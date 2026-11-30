@@ -33,6 +33,18 @@ export function SectionTitle({ children, icon: Icon, action, className = '' }) {
     );
 }
 
+export function MobilePageHeader({ title, description, action, className = '' }) {
+    return (
+        <header className={`mb-5 flex items-start justify-between gap-3 px-1 ${className}`}>
+            <div className="min-w-0">
+                <h1 className="text-2xl font-bold leading-tight tracking-tight text-slate-950">{title}</h1>
+                {description && <p className="mt-1 text-sm leading-relaxed text-slate-600">{description}</p>}
+            </div>
+            {action && <div className="shrink-0">{action}</div>}
+        </header>
+    );
+}
+
 export function Badge({ children, tone = 'slate', icon: Icon, className = '' }) {
     const tones = {
         slate: 'bg-slate-100 text-slate-600',
