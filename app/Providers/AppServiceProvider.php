@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
@@ -25,6 +27,13 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Vite::prefetch(concurrency: 3);
+
+        Event::listen(Login::class, function (Login $event) {
+            $event->user->newQuery()
+                ->whereKey($event->user->getKey())
+                ->toBase()
+                ->update(['last_login_at' => now()]);
+        });
 
         // Channel webpush: package v11 tidak mendaftarkan driver otomatis —
         // tanpa ini semua notifikasi via 'webpush' gagal 'Driver not supported'.
