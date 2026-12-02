@@ -13,6 +13,8 @@ const ROLE_META = {
     pegawai: { label: 'Pegawai', variant: 'neutral' },
 };
 
+const fmtDateTime = (d) => new Date(d).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+
 export default function Index({ auth, users, filters, stats }) {
     const [searchTerm, setSearchTerm] = useState(filters?.search || '');
     const latestRef = useRef({ search: filters?.search || '' });
@@ -95,6 +97,7 @@ export default function Index({ auth, users, filters, stats }) {
                                     <TableHead>Nama / Email</TableHead>
                                     <TableHead>Role Utama</TableHead>
                                     <TableHead className="hidden md:table-cell">Unit Sekolah</TableHead>
+                                    <TableHead className="hidden lg:table-cell">Terakhir Login</TableHead>
                                     <TableHead className="text-right">Aksi</TableHead>
                                 </TableRow>
                             </TableHeader>
@@ -130,6 +133,13 @@ export default function Index({ auth, users, filters, stats }) {
                                                     <span className="text-sm text-text-muted">Pusat</span>
                                                 )}
                                             </TableCell>
+                                            <TableCell className="hidden lg:table-cell">
+                                                {u.last_login_at ? (
+                                                    <span className="text-sm text-text-secondary">{fmtDateTime(u.last_login_at)}</span>
+                                                ) : (
+                                                    <span className="text-sm text-text-muted">Belum tercatat</span>
+                                                )}
+                                            </TableCell>
                                             <TableCell className="text-right">
                                                 <Link href={route('users.edit', u.id)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
                                                     <ShieldCheck className="h-3.5 w-3.5" /> Atur Akses
@@ -163,6 +173,9 @@ export default function Index({ auth, users, filters, stats }) {
                                                         <Building2 className="h-3 w-3" /> {u.unit_sekolah?.nama || 'Pusat'}
                                                     </span>
                                                 </div>
+                                                <p className="mt-1 text-[11px] text-text-muted">
+                                                    Terakhir login: {u.last_login_at ? fmtDateTime(u.last_login_at) : 'Belum tercatat'}
+                                                </p>
                                             </div>
                                         </div>
                                         <Link href={route('users.edit', u.id)} className="mt-3 flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-white text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
