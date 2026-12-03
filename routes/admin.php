@@ -19,6 +19,7 @@ use App\Http\Controllers\LaporanPresensiGuruController;
 use App\Http\Controllers\LaporanTindakLanjutController;
 use App\Http\Controllers\MataPelajaranController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PayrollPreparationController;
 use App\Http\Controllers\PayrollReferenceTypeController;
 use App\Http\Controllers\PayrollReferenceValueController;
 use App\Http\Controllers\PegawaiController;
@@ -252,6 +253,14 @@ Route::middleware('auth:web_admin')->group(function () {
     Route::put('skala-masa-bakti/{skalaMasaBakti}', [SkalaMasaBaktiController::class, 'update'])
         ->middleware(['throttle:60,1', 'can:manage_payroll'])
         ->name('skala-masa-bakti.update');
+    Route::get('payroll/preparation', [PayrollPreparationController::class, 'index'])
+        ->middleware('can:manage_payroll')->name('payroll-preparation.index');
+    Route::post('payroll/preparation', [PayrollPreparationController::class, 'store'])
+        ->middleware(['throttle:30,1', 'can:manage_payroll'])->name('payroll-preparation.store');
+    Route::delete('payroll/preparation/{preparation}', [PayrollPreparationController::class, 'destroy'])
+        ->middleware(['throttle:30,1', 'can:manage_payroll'])->name('payroll-preparation.destroy');
+    Route::get('payroll/preparation/{preparation}/export', [PayrollPreparationController::class, 'export'])
+        ->middleware(['throttle:30,1', 'can:manage_payroll'])->name('payroll-preparation.export');
     Route::get('payroll/education-reference', [EducationReferenceController::class, 'index'])
         ->middleware('can:manage_payroll')->name('education-reference.index');
     Route::put('payroll/education-reference/levels/{educationLevel}', [EducationReferenceController::class, 'updateLevel'])

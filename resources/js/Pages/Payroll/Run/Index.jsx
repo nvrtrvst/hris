@@ -46,6 +46,7 @@ export default function RunPayrollIndex({ auth, units = [], canPickAll = false, 
             <Head title="Hitung Gaji" />
 
             <div className="mx-auto w-full max-w-3xl space-y-5">
+                {auth.permissions?.includes('manage_payroll') && <Link href={route('payroll-preparation.index')} className="btn-secondary inline-flex min-h-11 items-center px-4">Persiapan payroll TU / Guru (simulasi)</Link>}
                 <PageHeader
                     eyebrow="Penggajian"
                     title="Hitung Gaji"
