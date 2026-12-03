@@ -43,3 +43,21 @@ test('manual fixed honor is not presented as workload or attendance percentage',
     assert.equal(matrix.displayCells[0], 'Nominal tetap');
     assert.equal(matrix.displayCells[2], '—');
 });
+
+test('configured transport with zero qualifying days shows zero and its rate', () => {
+    const [matrix] = activeMatrixRows([row([
+        { tipe: 'pendapatan', nama_komponen: 'Transport (0 × Rp 25.000)', nominal: '0.00', komponen_gaji: { kode: 'transport_harian' }, calculation: { inputs: { days: 0, rate: 25000 } } },
+    ])]);
+
+    assert.equal(matrix.displayCells[12], '0');
+    assert.equal(matrix.displayCells[13], '25.000');
+    assert.equal(matrix.displayCells[14], '0');
+});
+
+test('draft without a transport detail is not presented as a measured zero', () => {
+    const [matrix] = activeMatrixRows([row([])]);
+
+    assert.equal(matrix.displayCells[12], 'Belum tersimpan');
+    assert.equal(matrix.displayCells[13], 'Belum tersimpan');
+    assert.equal(matrix.displayCells[14], '—');
+});

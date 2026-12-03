@@ -42,8 +42,9 @@ export function activeMatrixRows(rows) {
             buckets.points.length ? number(educationInput?.education_points) : '—',
             buckets.points.length ? number(educationInput?.tenure_points) : '—',
             educationInput?.point_rate !== undefined ? amount(educationInput.point_rate) : buckets.points.length ? 'Belum tercatat' : '—',
-            amount(amounts.points), singleTransport ? number(singleTransport.days) : buckets.transport.length ? 'Belum tercatat' : '—',
-            singleTransport ? amount(singleTransport.rate) : buckets.transport.length ? 'Belum tercatat' : '—', amount(amounts.transport), amount(amounts.deduction),
+            amount(amounts.points), singleTransport ? number(singleTransport.days) : buckets.transport.length ? 'Belum tercatat' : 'Belum tersimpan',
+            singleTransport ? amount(singleTransport.rate) : buckets.transport.length ? 'Belum tercatat' : 'Belum tersimpan',
+            singleTransport ? Number(amounts.transport).toLocaleString('id-ID') : amount(amounts.transport), amount(amounts.deduction),
         ];
         return {
             id: row.id, pegawai_id: row.pegawai_id, scheme: row.employee_group || 'unknown', raw: row,
