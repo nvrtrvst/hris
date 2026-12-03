@@ -366,6 +366,7 @@ class PenggajianController extends Controller
                 $now = Carbon::now();
                 foreach ($details as $d) {
                     $d['penggajian_id'] = $penggajian->id;
+                    $d['calculation'] = isset($d['calculation']) ? json_encode($d['calculation'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null;
                     $d['is_taxable'] = (int) $d['is_taxable'];
                     $d['created_at'] = $now;
                     $d['updated_at'] = $now;
