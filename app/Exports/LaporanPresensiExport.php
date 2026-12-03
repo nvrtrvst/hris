@@ -107,6 +107,51 @@ class LaporanPresensiExport implements FromCollection, ShouldAutoSize, WithCusto
         return $rows;
     }
 
+    /** Ambil pratinjau terbatas; total dan ringkasan dihitung oleh database. */
+    public function previewData(int $limit = 500): array
+    {
+        if ($this->tipe === 'kantor') {
+            $rows = $this->collection();
+
+            return ['data' => $rows->take($limit), 'total' => $rows->count(), 'counts' => $rows->countBy('status')];
+        }
+
+        $query = Presensi::query()->whereBetween('tanggal', [$this->start_date, $this->end_date]);
+        if ($this->pegawai_id) {
+            $query->where('pegawai_id', $this->pegawai_id);
+        }
+        if ($this->unit_id) {
+            $query->where('unit_sekolah_id', $this->unit_id);
+        }
+        $this->applyJenisFilter($query);
+        $this->applyTipeFilter($query);
+        if ($this->jadwalJenis !== null && $this->jadwalJenis !== '') {
+            $query->whereHas('jadwal', fn ($q) => $q->where('jenis_jadwal', $this->jadwalJenis));
+        }
+        if ($this->status !== null && $this->status !== '') {
+            $query->where('status', $this->status);
+        }
+        if ($this->search !== null && $this->search !== '') {
+            $query->whereHas('pegawai', fn ($q) => $q->where('nama_lengkap', 'like', '%'.$this->search.'%'));
+        }
+
+        $total = (clone $query)->count();
+        $counts = (clone $query)->selectRaw('status, COUNT(*) as aggregate')->groupBy('status')->pluck('aggregate', 'status');
+        $rows = (clone $query)->orderBy('tanggal', 'asc')
+            ->join('pegawai', 'pegawai.id', '=', 'presensi.pegawai_id')
+            ->orderByRaw('LOWER(nama_lengkap) asc')
+            ->limit($limit)
+            ->with(['pegawai.jabatans', 'unitSekolah', 'jadwal.pegawaiMapel.mataPelajaran'])
+            ->get([
+                'presensi.pegawai_id', 'presensi.unit_sekolah_id', 'presensi.jadwal_id',
+                'presensi.tanggal', 'presensi.jam_masuk', 'presensi.jam_keluar',
+                'presensi.status', 'presensi.tipe_presensi', 'presensi.is_lembur',
+                'presensi.is_tugas_luar', 'presensi.keterangan',
+            ]);
+
+        return ['data' => $rows, 'total' => $total, 'counts' => $counts];
+    }
+
     /**
      * Filter tipe presensi: kantor = kehadiran harian (tanpa jadwal —
      * termasuk row izin/cuti/sakit, termasuk legacy yang tipe_presensi-nya

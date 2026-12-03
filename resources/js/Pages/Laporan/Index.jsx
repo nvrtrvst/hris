@@ -12,6 +12,32 @@ import { fmtJp } from '@/Utils/waktuPresensi';
 
 const fieldId = (label) => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+const REPORT_GROUPS = [
+    {
+        id: 'kehadiran',
+        label: 'Kehadiran & tugas harian',
+        description: 'Cek kehadiran, jam mengajar, piket, dan presensi yang belum lengkap.',
+        types: ['detail_harian', 'mengajar_harian', 'rekap_kehadiran', 'rekap_kehadiran_harian', 'rekap_mengajar', 'presensi'],
+    },
+    {
+        id: 'penggajian',
+        label: 'Penggajian',
+        description: 'Tinjau rekap gaji dan lembur pegawai.',
+        types: ['penggajian', 'lemburan'],
+    },
+];
+
+const REPORT_OPTIONS = {
+    detail_harian: 'Detail kehadiran per hari',
+    mengajar_harian: 'Jam mengajar & piket per hari',
+    rekap_kehadiran: 'Rekap kehadiran per pegawai',
+    rekap_kehadiran_harian: 'Matriks kehadiran per tanggal',
+    rekap_mengajar: 'Rekap jam mengajar',
+    presensi: 'Daftar presensi (audit)',
+    penggajian: 'Rekap gaji',
+    lemburan: 'Detail lembur & potongan',
+};
+
 const Field = ({ label, children }) => (
     <div>
         <label htmlFor={fieldId(label)} className="form-label text-xs">{label}</label>
@@ -116,11 +142,12 @@ export default function LaporanIndex({ auth, units }) {
 
     const isSuperadmin = auth.permissions?.includes('view_all_units');
     const userUnitId = auth.user?.unit_sekolah_id;
+    const permissions = auth.permissions || [];
 
     const [filter, setFilter] = useState({
         start_date: firstDay,
         end_date: today,
-        report_type: 'presensi',
+        report_type: permissions.includes('view_presensi') || permissions.includes('view_dashboard') ? 'presensi' : 'penggajian',
         unit_sekolah_id: isSuperadmin ? '' : (userUnitId || ''),
         jenis_filter: '',
         tipe_filter: '',
@@ -148,8 +175,23 @@ export default function LaporanIndex({ auth, units }) {
         search: '',
     });
 
-    const permissions = auth.permissions || [];
+    const visibleReportGroups = REPORT_GROUPS.map((group) => ({
+        ...group,
+        types: group.types.filter((type) => group.id === 'penggajian'
+            ? permissions.includes('view_payroll') || auth.is_payroll_operator
+            : permissions.includes('view_presensi') || permissions.includes('view_dashboard')),
+    })).filter((group) => group.types.length > 0);
+    const activeGroup = visibleReportGroups.find((group) => group.types.includes(filter.report_type))
+        || visibleReportGroups[0]
+        || { types: [] };
     const reportLinks = [
+        {
+            name: 'Rekap Kerja Pegawai',
+            description: 'Kehadiran, JP mengajar, pengawasan, piket, dan presensi pulang dalam satu rekap.',
+            href: route('laporan.rekap-tu'),
+            visible: permissions.includes('view_presensi'),
+            Icon: ClipboardList,
+        },
         {
             name: 'Pengawasan',
             description: 'Kehadiran, JP guru, dan kelas belum terpantau dalam satu laporan.',
@@ -399,8 +441,8 @@ export default function LaporanIndex({ auth, units }) {
         presensi: 'Baris per presensi (kantor/mengajar) — untuk audit detail.',
         rekap_kehadiran: 'Satu baris per pegawai: hadir, telat, izin, sakit, cuti, alpa + % berbobot.',
         rekap_kehadiran_harian: 'Matriks pegawai × tanggal. Maksimal 31 hari per laporan.',
-        detail_harian: 'Kronologi per hari: masuk, pulang, dan sesi mengajar/piket. Maksimal 31 hari.',
-        mengajar_harian: 'Sesi mengajar/piket per hari: jam terekam vs seharusnya. Maksimal 31 hari.',
+        detail_harian: 'Jam masuk, jam pulang, serta tugas mengajar/piket per hari. Jika pegawai belum presensi pulang, laporan menyebutkannya. Maksimal 31 hari.',
+        mengajar_harian: 'Jam mengajar dan piket terjadwal dibanding jam yang tercatat. Maksimal 31 hari.',
         rekap_mengajar: 'JP terjadwal vs hadir per guru, plus kalender mingguan.',
         penggajian: 'Rekap gaji per pegawai pada periode.',
         lemburan: 'Detail lembur + potongan, bisa difilter status persetujuan.',
@@ -426,29 +468,27 @@ export default function LaporanIndex({ auth, units }) {
                 />
 
                     {reportLinks.length > 0 && (
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                            {reportLinks.map(({ name, description, href, Icon }) => (
-                                <Link
-                                    key={name}
-                                    href={href}
-                                    className="group rounded-xl border border-border bg-white p-4 transition-colors hover:border-primary/40 hover:bg-primary/5"
-                                >
-                                    <div className="flex items-start gap-3">
-                                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                                            <Icon className="h-4 w-4" />
+                        <section aria-labelledby="laporan-khusus-heading" className="rounded-xl border border-border bg-white p-4 sm:p-5">
+                            <div className="mb-3">
+                                <h3 id="laporan-khusus-heading" className="text-sm font-bold text-text-primary">Laporan khusus</h3>
+                                <p className="mt-1 text-xs text-text-muted">Laporan operasional lain di luar rekap kehadiran pegawai.</p>
+                            </div>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                {reportLinks.map(({ name, description, href, Icon }) => (
+                                    <Link key={name} href={href} className="group flex min-h-16 items-start gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-primary/5">
+                                        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                                        <span className="min-w-0">
+                                            <span className="block text-sm font-semibold text-text-primary group-hover:text-primary">{name}</span>
+                                            <span className="mt-0.5 block text-xs leading-relaxed text-text-muted">{description}</span>
                                         </span>
-                                        <div className="min-w-0">
-                                            <p className="text-sm font-bold text-text-primary group-hover:text-primary">{name}</p>
-                                            <p className="mt-1 text-xs leading-relaxed text-text-muted">{description}</p>
-                                        </div>
-                                    </div>
-                                </Link>
-                            ))}
-                        </div>
+                                    </Link>
+                                ))}
+                            </div>
+                        </section>
                     )}
 
                     {/* Filter: sheet di mobile, kartu di desktop */}
-                    <FilterSheet
+                    {visibleReportGroups.length > 0 && <FilterSheet
                         open={filterSheetOpen}
                         onOpenChange={setFilterSheetOpen}
                         activeCount={activeFilterCount}
@@ -459,6 +499,19 @@ export default function LaporanIndex({ auth, units }) {
                         title="Filter laporan"
                     >
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                            <div className="col-span-full">
+                                <span className="form-label text-xs">Kelompok laporan</span>
+                                <div className="mt-1 flex flex-wrap gap-2" role="group" aria-label="Kelompok laporan">
+                                    {visibleReportGroups.map((group) => (
+                                        <button key={group.id} type="button" aria-pressed={activeGroup.id === group.id}
+                                            onClick={() => setFilter({ ...filter, report_type: group.types[0] })}
+                                            className={`min-h-10 rounded-lg border px-3 text-sm font-semibold ${activeGroup.id === group.id ? 'border-primary bg-primary text-white' : 'border-border bg-white text-text-secondary hover:border-primary/40'}`}>
+                                            {group.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <p className="mt-1 text-xs text-text-muted">{activeGroup.description}</p>
+                            </div>
                             <Field label="Jenis Laporan">
                                 <div className="relative">
                                     <FileText className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
@@ -468,20 +521,7 @@ export default function LaporanIndex({ auth, units }) {
                                         value={filter.report_type}
                                         onChange={(e) => setFilter({ ...filter, report_type: e.target.value, tipe_filter: e.target.value === 'presensi' ? filter.tipe_filter : '', status_filter: ['presensi', 'rekap_kehadiran', 'rekap_kehadiran_harian'].includes(e.target.value) ? filter.status_filter : '' })}
                                     >
-                                        <optgroup label="Harian (detail)">
-                                            <option value="detail_harian">Detail presensi harian</option>
-                                            <option value="mengajar_harian">Detail mengajar harian</option>
-                                        </optgroup>
-                                        <optgroup label="Rekap periode">
-                                            <option value="rekap_kehadiran">Rekap kehadiran</option>
-                                            <option value="rekap_kehadiran_harian">Rekap kehadiran harian (matriks)</option>
-                                            <option value="rekap_mengajar">Rekap mengajar</option>
-                                            <option value="presensi">Daftar presensi (audit)</option>
-                                        </optgroup>
-                                        <optgroup label="Payroll">
-                                            <option value="penggajian">Rekap gaji</option>
-                                            <option value="lemburan">Detail lembur & potongan</option>
-                                        </optgroup>
+                                        {activeGroup.types.map((type) => <option key={type} value={type}>{REPORT_OPTIONS[type]}</option>)}
                                     </select>
                                 </div>
                                 <p className="mt-1.5 text-xs leading-relaxed text-text-muted">{REPORT_HINTS[filter.report_type] || 'Pilih jenis laporan untuk melihat keterangannya.'}</p>
@@ -653,7 +693,7 @@ export default function LaporanIndex({ auth, units }) {
                                 </Field>
                             )}
                         </div>
-                    </FilterSheet>
+                    </FilterSheet>}
 
                     {error && (
                             <div role="alert" className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-danger/30 bg-danger-light px-4 py-3 text-sm font-semibold text-danger">
@@ -669,7 +709,7 @@ export default function LaporanIndex({ auth, units }) {
                             </div>
                         )}
 
-                    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                    {activeGroup.types.length > 0 && <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                             <Button onClick={handlePreview} disabled={loading}>
                                 {loading ? <><Loader2 className="h-4 w-4 animate-spin" /> Memuat...</> : <><Search className="h-4 w-4" /> Tampilkan</>}
                             </Button>
@@ -683,7 +723,7 @@ export default function LaporanIndex({ auth, units }) {
                             <Button variant="ghost" className="text-primary" onClick={cetakDaftarHadir} disabled={pdfLoading}>
                                 <FileText className="h-4 w-4" /> Cetak daftar hadir (PDF)
                             </Button>
-                    </div>
+                    </div>}
 
                     {/* Preview */}
                     {loading && (

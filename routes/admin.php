@@ -33,6 +33,7 @@ use App\Http\Controllers\PiketMonitorController;
 use App\Http\Controllers\PiketSettingController;
 use App\Http\Controllers\PresensiController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\RekapTuController;
 use App\Http\Controllers\ReminderController;
 use App\Http\Controllers\RoleManagementController;
 use App\Http\Controllers\SkalaMasaBaktiController;
@@ -372,6 +373,11 @@ Route::middleware('auth:web_admin')->group(function () {
         ->middleware(['can:view_kpi_self', 'throttle:30,1'])
         ->name('kpi.evaluations.respond');
     Route::get('laporan', [LaporanController::class, 'index'])->name('laporan.index');
+    Route::middleware('can:view_presensi')->group(function () {
+        Route::get('laporan/rekap-tu', [RekapTuController::class, 'index'])->name('laporan.rekap-tu');
+        Route::get('laporan/rekap-tu/preview', [RekapTuController::class, 'preview'])->name('laporan.rekap-tu.preview');
+        Route::get('laporan/rekap-tu/excel', [RekapTuController::class, 'excel'])->name('laporan.rekap-tu.excel');
+    });
     Route::get('laporan/preview', [LaporanController::class, 'preview'])->name('laporan.preview');
     Route::get('laporan/presensi', [LaporanController::class, 'exportPresensi'])->name('laporan.presensi');
     Route::get('laporan/penggajian', [LaporanController::class, 'exportPenggajian'])->name('laporan.penggajian');

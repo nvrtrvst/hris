@@ -47,19 +47,22 @@ class LaporanDetailHarianExport implements FromCollection, ShouldAutoSize, WithC
 
     protected $search;
 
+    protected ?array $pegawaiIds;
+
     /** @var string[] */
     protected $dates = [];
 
     /** @var Collection<int, array> baris detail final */
     protected $rows;
 
-    public function __construct($start_date, $end_date, $unit_id = null, $jenis = null, $search = null)
+    public function __construct($start_date, $end_date, $unit_id = null, $jenis = null, $search = null, ?array $pegawaiIds = null)
     {
         $this->start_date = $start_date;
         $this->end_date = $end_date;
         $this->unit_id = $unit_id;
         $this->jenis = $jenis;
         $this->search = $search;
+        $this->pegawaiIds = $pegawaiIds;
 
         $cursor = Carbon::parse($start_date);
         $end = Carbon::parse($end_date);
@@ -80,6 +83,7 @@ class LaporanDetailHarianExport implements FromCollection, ShouldAutoSize, WithC
         // Presensi atomik — jangan dedup dulu, perlu tiap baris (kantor/mengajar/lembur/tugas luar).
         $presensiRows = Presensi::query()
             ->whereBetween('tanggal', [$start->toDateString(), $end->toDateString()])
+            ->when($this->pegawaiIds !== null, fn ($q) => $q->whereIn('pegawai_id', $this->pegawaiIds))
             ->when($this->unit_id, fn ($q) => $q->where('unit_sekolah_id', $this->unit_id))
             ->when($this->jenis === 'pendidik', fn ($q) => $q->whereHas('pegawai', fn ($p) => $p->guru()))
             ->when($this->jenis === 'kependidikan', fn ($q) => $q->whereHas('pegawai', fn ($p) => $p->nonGuru()))
@@ -98,6 +102,7 @@ class LaporanDetailHarianExport implements FromCollection, ShouldAutoSize, WithC
         $haris = collect($this->dates)->map(fn ($d) => self::HARI_MAP[(int) Carbon::parse($d)->dayOfWeek])->unique()->values()->all();
         $jadwalQuery = Jadwal::query()
             ->with('pegawaiMapel.mataPelajaran')
+            ->when($this->pegawaiIds !== null, fn ($q) => $q->whereIn('pegawai_id', $this->pegawaiIds))
             ->whereIn('hari', $haris)
             ->whereIn('jenis_jadwal', ['mengajar', 'piket'])
             ->when($this->unit_id, fn ($q) => $q->where('unit_sekolah_id', $this->unit_id))

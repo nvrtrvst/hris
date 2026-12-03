@@ -20,11 +20,13 @@ class LaporanGenerateRequest extends FormRequest
             return false;
         }
 
-        if (! $user->can('view_dashboard')) {
-            return false;
+        $type = $this->input('type');
+
+        if (in_array($type, ['penggajian', 'lemburan'], true)) {
+            return $user->can('view_payroll') || $user->isPayrollOperator();
         }
 
-        return true;
+        return $user->can('view_presensi') || $user->can('view_dashboard');
     }
 
     /**
@@ -86,21 +88,5 @@ class LaporanGenerateRequest extends FormRequest
                 $validator->errors()->add('end_date', 'Laporan ini maksimal 31 hari per generate. Pecah periode menjadi beberapa generate.');
             }
         });
-    }
-
-    /**
-     * Override unit_sekolah_id untuk admin unit.
-     * Jika user adalah admin unit, otomatis set unit_sekolah_id ke unit user tersebut
-     * kecuali jika sudah diset secara eksplisit.
-     */
-    protected function passedValidation(): void
-    {
-        $user = Auth::user();
-
-        if ($user && $user->unit_sekolah_id && ! $user->can('view_all_units')) {
-            if (! $this->filled('unit_sekolah_id')) {
-                $this->merge(['unit_sekolah_id' => $user->unit_sekolah_id]);
-            }
-        }
     }
 }
