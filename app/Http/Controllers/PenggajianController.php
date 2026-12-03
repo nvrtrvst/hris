@@ -150,6 +150,7 @@ class PenggajianController extends Controller
         return inertia('Payroll/Run/Index', [
             'units' => $units,
             'canPickAll' => $canPickAll,
+            'educationIssues' => $request->session()->get('payroll_education_issues', []),
         ]);
     }
 
@@ -209,7 +210,8 @@ class PenggajianController extends Controller
         if ($educationComponent) {
             $educationContext = $this->educationPayrollContext($pegawais, $unitTerpilih, $periodeStart);
             if ($educationContext['issues']) {
-                return back()->withErrors(['education_setup' => implode(' ', $educationContext['issues'])])->withInput();
+                return back()->withErrors(['education_setup' => implode(' ', $educationContext['issues'])])
+                    ->with('payroll_education_issues', $educationContext['employees'])->withInput();
             }
         }
         $today = Carbon::today();
@@ -1018,7 +1020,7 @@ class PenggajianController extends Controller
      * Prepare education allowance inputs in bulk before payroll transaction.
      * Missing primary unit, point, or applicable unit tariff blocks generation.
      *
-     * @return array{amounts: array<int, float>, details: array<int, array>, issues: list<string>}
+     * @return array{amounts: array<int, float>, details: array<int, array>, issues: list<string>, employees: list<array{id: int, nama: string, reason: string}>}
      */
     private function educationPayrollContext(Collection $pegawais, ?int $selectedUnitId, Carbon $periodeStart): array
     {
@@ -1027,6 +1029,7 @@ class PenggajianController extends Controller
         $payrollUnitIds = [];
         $missingPrimaryCount = 0;
         $missingPointValues = [];
+        $employeeIssues = [];
 
         foreach ($pegawais as $pegawai) {
             if ($selectedUnitId) {
@@ -1038,6 +1041,8 @@ class PenggajianController extends Controller
 
             if (! $unit) {
                 $missingPrimaryCount++;
+                $employeeIssues[] = ['id' => $pegawai->id, 'nama' => $pegawai->nama_lengkap,
+                    'reason' => 'Unit utama belum ditentukan. Periksa penempatan unit pegawai.'];
 
                 continue;
             }
@@ -1047,6 +1052,12 @@ class PenggajianController extends Controller
             if (! $level || $level->poin === null) {
                 $label = trim((string) $pegawai->pendidikan_terakhir) ?: '(kosong)';
                 $missingPointValues[$label] = ($missingPointValues[$label] ?? 0) + 1;
+                $employeeIssues[] = [
+                    'id' => $pegawai->id, 'nama' => $pegawai->nama_lengkap,
+                    'reason' => $label === '(kosong)' ? 'Pendidikan terakhir belum diisi.'
+                        : (! $level ? "Pendidikan terakhir belum dikenali: $label. Periksa data pendidikannya."
+                            : "Poin pendidikan $label belum diatur di Penggajian → Pendidikan."),
+                ];
 
                 continue;
             }
@@ -1102,15 +1113,15 @@ class PenggajianController extends Controller
                 : "$missingPrimaryCount pegawai tidak memiliki tepat satu unit utama. Tetapkan satu unit utama sebelum payroll semua unit.";
         }
         if ($missingPointValues) {
-            $labels = collect($missingPointValues)->map(fn ($count, $label) => "$label ($count pegawai)")->implode(', ');
-            $issues[] = "Poin pendidikan belum diatur atau pendidikan pegawai tidak dikenali: $labels. Lengkapi profil atau atur poin di Penggajian → Pendidikan.";
+            $count = array_sum($missingPointValues);
+            $issues[] = "Data pendidikan $count pegawai perlu diperiksa. Lihat nama dan alasan pada daftar di bawah.";
         }
         if ($missingRates) {
             $unitNames = implode(', ', array_values($missingRates));
             $issues[] = "Tarif per poin belum berlaku pada periode payroll untuk unit: $unitNames. Tambahkan tarif dengan tanggal berlaku yang sesuai di Penggajian → Pendidikan.";
         }
 
-        return ['amounts' => $amounts, 'details' => $details, 'issues' => $issues];
+        return ['amounts' => $amounts, 'details' => $details, 'issues' => $issues, 'employees' => $employeeIssues];
     }
 
     private function educationDetailName(array $detail): string
