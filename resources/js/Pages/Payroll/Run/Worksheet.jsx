@@ -7,6 +7,8 @@ import axios from 'axios';
 import { formatRupiah } from '@/Utils/format';
 import RupiahInput from '@/Components/RupiahInput';
 import WorksheetColumnHeader from './WorksheetColumnHeader';
+import WorksheetRowDetails from './WorksheetRowDetails';
+import { componentGroup, GROUPS, payrollError } from './worksheetPresentation';
 import {
     ArrowLeft,
     ArrowRight,
@@ -34,8 +36,6 @@ const STEPS = [
 ];
 
 /** Identitas unik kolom = tipe + nama (ad-hoc dgn nama sama + tipe sama = 1 kolom). */
-const keyOf = (d) => `${d.tipe}::${d.nama_komponen}`;
-
 const pegawaiInitials = (nama = '') =>
     nama.split(' ').map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
 
@@ -45,6 +45,10 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [search, setSearch] = useState('');
+    const [scheme, setScheme] = useState('all');
+    const [expandedRow, setExpandedRow] = useState(null);
+    const [wide, setWide] = useState(false);
+    const [rowErrors, setRowErrors] = useState({});
     const [inspectedColumn, setInspectedColumn] = useState(null);
     const [columnInfoOpen, setColumnInfoOpen] = useState(false);
     const inspectColumn = (column) => { setInspectedColumn(column); setColumnInfoOpen(true); };
@@ -68,16 +72,45 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
     const [adHocError, setAdHocError] = useState('');
 
     useEffect(() => {
-        axios.get(route('penggajian.run.worksheet_data', unit ? { month, year, unit } : { month, year }))
+        const warn = (event) => { if (dirtyRef.current.size) { event.preventDefault(); event.returnValue = ''; } };
+        window.addEventListener('beforeunload', warn);
+        const stop = router.on('before', (event) => {
+            if (event.detail.visit.method === 'get' && dirtyRef.current.size && !window.confirm('Ada perubahan gaji yang belum tersimpan. Tinggalkan halaman dan abaikan perubahan tersebut?')) return false;
+        });
+        return () => { window.removeEventListener('beforeunload', warn); stop(); };
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        setLoading(true);
+        setLoadError('');
+        axios.get(route('penggajian.run.worksheet_data', unit ? { month, year, unit } : { month, year }), { signal: controller.signal })
             .then((res) => {
                 setRows(res.data);
                 setLoading(false);
             })
-            .catch(() => {
-                setLoadError('Gagal memuat data draft. Periksa koneksi lalu muat ulang halaman.');
+            .catch((error) => {
+                if (axios.isCancel(error)) return;
+                setLoadError(payrollError(error, 'memuat draft'));
                 setLoading(false);
             });
+        return () => controller.abort();
     }, [month, year, unit]);
+
+    const repeatedComponents = useMemo(() => {
+        const repeated = new Set();
+        rows.forEach((row) => {
+            const seen = new Set();
+            row.details.forEach((detail) => {
+                const id = detail.komponen_gaji_id;
+                if (id && seen.has(id)) repeated.add(id);
+                seen.add(id);
+            });
+        });
+        return repeated;
+    }, [rows]);
+    const keyOf = (detail) => detail.komponen_gaji_id && !repeatedComponents.has(detail.komponen_gaji_id)
+        ? `${detail.tipe}::component:${detail.komponen_gaji_id}` : `${detail.tipe}::${detail.nama_komponen}`;
 
     // ── Kolom: dedupe (tipe, nama) urutan stabil dari data ──
     const columns = useMemo(() => {
@@ -87,12 +120,13 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
             const key = keyOf(d);
             if (!seen.has(key)) {
                 seen.add(key);
-                cols.push({ ...d, key, isAdHoc: !d.komponen_gaji_id });
+                cols.push({ ...d, key, group: componentGroup(d), isAdHoc: !d.komponen_gaji_id });
             }
         }));
 
-        return cols.sort((a, b) => Number(a.tipe === 'potongan') - Number(b.tipe === 'potongan'));
+        return cols.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
     }, [rows]);
+    const columnGroups = useMemo(() => GROUPS.map((name) => ({ name, count: columns.filter((col) => col.group === name).length })).filter((group) => group.count), [columns]);
 
     // ── Index O(1): penggajianId → (kolomKey → index detail) ──
     const detailIndexByRow = useMemo(() => {
@@ -125,27 +159,31 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
 
     const filteredRows = useMemo(() => {
         const q = search.trim().toLowerCase();
-        if (!q) return rows;
-
         return rows.filter((r) => {
             const nama = (r.pegawai?.nama_lengkap || '').toLowerCase();
             const nuptk = (r.pegawai?.nuptk || '').toLowerCase();
 
-            return nama.includes(q) || nuptk.includes(q);
+            return (scheme === 'all' || r.employee_group === scheme) && (nama.includes(q) || nuptk.includes(q));
         });
-    }, [rows, search]);
+    }, [rows, search, scheme]);
 
     const summary = useMemo(() => {
         let pendapatan = 0;
         let potongan = 0;
-        rows.forEach((r) => r.details.forEach((d) => {
+        filteredRows.forEach((r) => r.details.forEach((d) => {
             const v = Number(d.nominal) || 0;
             if (d.tipe === 'pendapatan') pendapatan += v;
             else potongan += v;
         }));
 
-        return { pegawai: rows.length, pendapatan, potongan, bersih: pendapatan - potongan };
-    }, [rows]);
+        return { pegawai: filteredRows.length, pendapatan, potongan, bersih: pendapatan - potongan };
+    }, [filteredRows]);
+    const allNet = useMemo(() => [...bersihByRow.values()].reduce((sum, amount) => sum + amount, 0), [bersihByRow]);
+    const columnTotals = useMemo(() => {
+        const totals = new Map();
+        filteredRows.forEach((row) => row.details.forEach((detail) => totals.set(keyOf(detail), (totals.get(keyOf(detail)) || 0) + Number(detail.nominal || 0))));
+        return totals;
+    }, [filteredRows, repeatedComponents]);
 
     const dirtyCount = dirtyIds.size;
 
@@ -198,8 +236,9 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                 setSaveState((prev) => ({ ...prev, [row.id]: 'saved' }));
             }
             return true;
-        }).catch(() => {
+        }).catch((error) => {
             setSaveState((prev) => ({ ...prev, [row.id]: 'error' }));
+            setRowErrors((prev) => ({ ...prev, [row.id]: payrollError(error) }));
             return false;
         }).finally(() => inFlightRef.current.delete(row.id));
         inFlightRef.current.set(row.id, request);
@@ -281,9 +320,10 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                 return;
             }
             router.post(route('penggajian.run.worksheet_finalize', { month, year }), unit ? { unit } : {}, {
+                onError: (errors) => setConfirmError(Object.values(errors).flat().join(' ') || 'Payroll belum dikunci. Periksa data dan coba lagi.'),
+                onSuccess: () => setConfirmAction(null),
                 onFinish: () => {
                     setConfirmBusy(false);
-                    setConfirmAction(null);
                 },
             });
             return;
@@ -310,7 +350,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
             return <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-bold text-emerald-600"><CheckCircle2 className="h-2.5 w-2.5" /> Tersimpan</span>;
         }
         if (state === 'error') {
-            return <button type="button" onClick={() => saveRow(row)} className="mt-1 inline-flex items-center gap-1 text-[9px] font-bold text-danger underline-offset-2 hover:underline">Gagal simpan — coba lagi</button>;
+            return <div role="alert" className="mt-2 max-w-[240px] whitespace-normal text-xs text-red-800"><p>{rowErrors[row.id]}</p><button type="button" onClick={() => saveRow(row)} className="min-h-9 font-semibold underline">Coba simpan lagi</button></div>;
         }
         if (dirtyIds.has(row.id)) {
             return <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-bold text-amber-600">Belum disimpan</span>;
@@ -323,7 +363,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
         <AdminShell user={auth.user} header={<h2 className="page-title">Worksheet Penggajian</h2>}>
             <Head title="Draft Worksheet" />
 
-            <div className="w-full min-w-0 space-y-4">
+            <div className={`${wide ? 'fixed inset-0 z-[60] overflow-auto bg-white p-4' : 'w-full min-w-0'} space-y-4`} onKeyDown={(event) => { if (event.key === 'Escape') setWide(false); }}>
                 <PageHeader
                     eyebrow="Penggajian"
                     title="Worksheet Penggajian"
@@ -353,19 +393,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                         ))}
                     </div>
 
-                    {/* Mobile: tabel komponen terlalu lebar untuk HP */}
-                    <Card className="p-5 text-center md:hidden">
-                        <ClipboardList className="mx-auto h-8 w-8 text-primary/60" />
-                        <p className="mt-2 text-sm font-bold text-text-primary">Worksheet butuh layar lebar</p>
-                        <p className="mx-auto mt-1 max-w-xs text-xs text-text-muted">
-                            Tabel komponen gaji tidak muat di HP. Buka halaman ini di komputer/laptop untuk mengedit, atau kembali ke ringkasan periode.
-                        </p>
-                        <Button variant="secondary" className="mt-4" onClick={() => window.history.back()}>
-                            Kembali
-                        </Button>
-                    </Card>
-
-                    <div className="hidden space-y-4 md:block">
+                    <div className="space-y-4">
                     {/* Toolbar */}
                     <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                         <p className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
@@ -374,6 +402,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                             <span className="text-[11px] text-text-muted">{canEdit ? 'Edit sel → tersimpan otomatis saat sel ditinggalkan.' : 'Akses baca saja. Perubahan payroll dilakukan operator unit.'}</span>
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
+                            <Button variant="secondary" size="sm" onClick={() => setWide(!wide)} aria-pressed={wide}>{wide ? 'Tutup layar penuh' : 'Layar penuh'}</Button>
                             {canEdit && <Button variant="secondary" size="sm" className="border-emerald-200 text-emerald-700 hover:bg-emerald-50" onClick={() => openAdHoc('pendapatan')}>
                                 <Plus className="h-3.5 w-3.5" /> Pendapatan Khusus
                             </Button>}
@@ -428,6 +457,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                         <b className="text-primary">{rows.length}</b> pegawai · <b className="text-emerald-600">{columns.filter((c) => c.tipe === 'pendapatan').length}</b> kolom pendapatan · <b className="text-rose-600">{columns.filter((c) => c.tipe === 'potongan').length}</b> kolom potongan
                                         <span className="ml-2 hidden text-[11px] text-text-muted md:inline">Nilai 0 menghilangkan komponen itu dari total payroll.</span>
                                     </p>
+                                    <label className="text-xs font-semibold">Skema<select className="ml-2 min-h-10 rounded border-border text-sm" value={scheme} onChange={(event) => setScheme(event.target.value)}><option value="all">Semua</option><option value="guru">Guru</option><option value="tu">TU/non-guru</option><option value="unknown">Belum dikenali</option></select></label>
                                     <div className="relative w-full sm:w-64">
                                         <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-text-muted" />
                                         <Input
@@ -440,19 +470,17 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                         />
                                     </div>
                                 </div>
+                                <p className="border-b border-border px-4 py-2 text-xs text-slate-700">Klik nama pegawai atau Rincian hitung pada sel untuk melihat rumus dan sumber. Draft lama dapat belum memiliki rincian rumus. Ringkasan bawah mengikuti filter; finalisasi tetap mencakup seluruh draft pada unit/periode ini.</p>
 
                                 <div role="region" aria-label="Tabel gaji, geser untuk melihat komponen lainnya" tabIndex={0} className="max-h-[72vh] overflow-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                                    <table className="w-full table-fixed border-separate border-spacing-0" style={{ minWidth: 440 + columns.length * 184 }}>
+                                    <table className="w-full table-fixed border-separate border-spacing-0 max-sm:[&_.right-0]:static" style={{ minWidth: 440 + columns.length * 184 }}>
                                         <colgroup><col style={{ width: 260 }} />{columns.map((col) => <col key={col.key} style={{ width: 184 }} />)}<col style={{ width: 180 }} /></colgroup>
                                         <thead>
                                             <tr className="h-9">
                                                 <th rowSpan={2} scope="col" className="sticky left-0 top-0 z-40 border-b border-r border-border bg-surface px-4 py-3 text-left text-sm font-semibold text-text-primary">
                                                     Pegawai
                                                 </th>
-                                                {['pendapatan', 'potongan'].map((type) => {
-                                                    const total = columns.filter((col) => col.tipe === type).length;
-                                                    return total > 0 && <th key={type} scope="colgroup" colSpan={total} className={`sticky top-0 z-30 h-9 border-b border-r border-border px-3 text-left text-xs font-semibold ${type === 'pendapatan' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}><span className="sticky left-[272px] inline-block">{type === 'pendapatan' ? 'Pendapatan' : 'Potongan'} · {total} komponen</span></th>;
-                                                })}
+                                                {columnGroups.map((group) => <th key={group.name} scope="colgroup" colSpan={group.count} className="sticky top-0 z-30 h-9 border-b border-r border-border bg-slate-100 px-3 text-left text-xs font-semibold text-slate-800">{group.name}</th>)}
                                                 <th rowSpan={2} scope="col" className="sticky right-0 top-0 z-40 border-b border-l border-primary/20 bg-primary-50 px-4 py-3 text-right text-sm font-bold text-primary">Gaji bersih<span className="mt-1 block text-xs font-normal text-text-secondary">Pendapatan dikurangi potongan</span></th>
                                             </tr>
                                             <tr>
@@ -461,14 +489,15 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                         </thead>
                                         <tbody className="bg-white divide-y divide-border/50">
                                             {filteredRows.map((p, pIdx) => (
-                                                <tr key={p.id} className={`group transition-colors ${pIdx % 2 !== 0 ? 'bg-surface/50' : 'bg-white'} hover:bg-primary-50/30`}>
+                                                <React.Fragment key={p.id}><tr className={`group transition-colors ${pIdx % 2 !== 0 ? 'bg-surface/50' : 'bg-white'} hover:bg-primary-50/30`}>
                                                     <td className={`sticky left-0 z-10 px-3 py-2 whitespace-nowrap border-r border-border ${pIdx % 2 !== 0 ? 'bg-surface' : 'bg-white'} group-hover:bg-primary-50`}>
                                                         <div className="flex items-center gap-2">
                                                             <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold ${pIdx % 3 === 0 ? 'bg-emerald-100 text-emerald-700' : pIdx % 3 === 1 ? 'bg-sky-100 text-sky-700' : 'bg-purple-100 text-purple-700'}`}>
                                                                 {pegawaiInitials(p.pegawai?.nama_lengkap)}
                                                             </span>
                                                             <div className="min-w-0">
-                                                                <div className="whitespace-normal break-words text-sm font-semibold text-text-primary">{p.pegawai?.nama_lengkap || 'Unknown'}</div>
+                                                                <button type="button" aria-expanded={expandedRow === p.id} onClick={() => setExpandedRow(expandedRow === p.id ? null : p.id)} className="min-h-9 whitespace-normal break-words text-left text-sm font-semibold text-primary underline-offset-4 hover:underline">{p.pegawai?.nama_lengkap || 'Nama belum tersedia'}</button>
+                                                                <p className="whitespace-normal text-xs text-slate-700">{p.employee_group === 'guru' ? 'Guru' : p.employee_group === 'tu' ? 'TU/non-guru' : 'Skema belum dikenali'} · {p.pegawai?.jabatans?.map((job) => job.nama).join(', ') || 'Jabatan belum diisi'}</p>
                                                                 <div className="text-[9px] text-text-muted">
                                                                     {p.pegawai?.units?.[0]?.singkatan || p.pegawai?.units?.[0]?.nama || p.pegawai?.nuptk || '-'}
                                                                 </div>
@@ -494,7 +523,9 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                                                         onChange={(value) => updateCell(p.id, col, value)}
                                                                         onBlur={() => saveRow(p)}
                                                                         onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+                                                                        aria-label={`${col.nama_komponen}, ${p.pegawai?.nama_lengkap}`}
                                                                     />
+                                                                    <button type="button" onClick={() => setExpandedRow(expandedRow === p.id ? null : p.id)} className="relative z-10 mt-1 min-h-8 w-full whitespace-normal text-right text-[11px] text-primary underline underline-offset-2">{detail.calculation && Number(detail.nominal) !== Number(detail.calculation.amount) ? 'Diubah manual · rincian' : 'Rincian hitung'}</button>
                                                                 </td>
                                                             );
                                                         }
@@ -504,7 +535,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                                     <td className={`sticky right-0 z-10 whitespace-nowrap border-l border-primary/20 px-3 py-2 text-right text-sm font-bold text-primary ${pIdx % 2 !== 0 ? 'bg-primary-100' : 'bg-primary-50'} group-hover:bg-primary-100`}>
                                                         {formatRupiah(bersihByRow.get(p.id))}
                                                     </td>
-                                                </tr>
+                                                </tr>{expandedRow === p.id && <WorksheetRowDetails row={p} columnsCount={columns.length} />}</React.Fragment>
                                             ))}
                                             {filteredRows.length === 0 && (
                                                 <tr>
@@ -514,6 +545,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                                 </tr>
                                             )}
                                         </tbody>
+                                        <tfoot className="sticky bottom-0 z-30"><tr className="font-semibold"><th scope="row" className="sticky left-0 z-40 border-r border-t border-border bg-slate-100 p-3 text-left text-sm">Jumlah {filteredRows.length} pegawai</th>{columns.map((col) => <td key={col.key} className="border-r border-t border-border bg-slate-100 p-3 text-right text-sm tabular-nums">{formatRupiah(columnTotals.get(col.key) || 0)}</td>)}<td className="sticky right-0 z-40 border-l border-t border-border bg-teal-100 p-3 text-right text-sm tabular-nums">{formatRupiah(summary.bersih)}</td></tr></tfoot>
                                     </table>
                                 </div>
                             </>
@@ -606,6 +638,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                     </div>
                     <p className="text-sm font-semibold text-text-secondary">{inspectedColumn?.tipe === 'pendapatan' ? 'Pendapatan: menambah gaji' : 'Potongan: mengurangi gaji'}</p>
                     <p className="whitespace-pre-wrap break-words rounded-lg border border-border bg-surface p-4 text-sm leading-relaxed text-text-primary">{inspectedColumn?.nama_komponen}</p>
+                    <p className="text-sm font-semibold">{inspectedColumn?.calculation?.formula || 'Dasar hitung belum tersimpan pada draft ini.'}</p>
                     <p className="text-sm text-text-secondary">Nama dan keterangan lengkap sesuai rincian gaji periode ini. Nominal setiap pegawai tersedia pada sel di bawah kolom tersebut.</p>
                     <div className="flex justify-end"><Button variant="secondary" onClick={() => setColumnInfoOpen(false)}>Tutup</Button></div>
                 </div>
@@ -618,7 +651,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                     {confirmAction?.type === 'finalize' ? (
                         <>
                             <p className="text-sm text-text-secondary">
-                                Payroll {periode}{unit ? ' untuk unit terpilih' : ''}, {rows.length} pegawai, total bersih {formatRupiah(summary.bersih)}.
+                                Payroll {periode}{unit ? ' untuk unit terpilih' : ''}, seluruh {rows.length} pegawai, total bersih {formatRupiah(allNet)}. Filter pencarian tidak membatasi pegawai yang dikunci.
                             </p>
                             <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
                                 {dirtyCount > 0 ? `${dirtyCount} baris belum tersimpan. Sistem menyimpan semuanya sebelum mengunci.` : 'Draf akan dikunci dan siap dibayar. Setelah dikunci, nominal tidak dapat diedit.'}

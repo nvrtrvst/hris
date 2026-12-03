@@ -23,6 +23,11 @@ use Tests\TestCase;
  */
 class TestablePenggajianController extends PenggajianController
 {
+    public function calculation(): ?array
+    {
+        return $this->componentCalculation;
+    }
+
     public function pubCountWeekdayInRange(string $hari, Carbon $start, Carbon $end): int
     {
         return $this->countWeekdayInRange($hari, $start, $end);
@@ -131,12 +136,15 @@ class PayrollMathTest extends TestCase
         $periodeEnd = Carbon::create(2026, 8, 31);
         $periodeStart = Carbon::create(2026, 8, 1);
 
-        $nominal = $this->controller()->pubComputeComponentNominal(
+        $controller = $this->controller();
+        $nominal = $controller->pubComputeComponentNominal(
             $komponen, $pegawai, new Collection, new Collection, [],
             new Collection, $periodeEnd, $periodeStart, $periodeEnd
         );
 
         $this->assertSame(500000.0, $nominal);
+        $this->assertSame('JP dibayar bulan ini × tarif/JP', $controller->calculation()['formula']);
+        $this->assertSame('10,0000 JP × Rp 50.000,00', $controller->calculation()['equation']);
     }
 
     public function test_fixed_komponen_uses_pivot_override(): void

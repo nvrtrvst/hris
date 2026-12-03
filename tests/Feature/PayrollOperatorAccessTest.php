@@ -154,6 +154,31 @@ class PayrollOperatorAccessTest extends TestCase
                 ->where('penggajians.data.0.pegawai.id', $this->pegawaiA->id));
     }
 
+    public function test_worksheet_save_preserves_original_calculation_and_ignores_browser_formula(): void
+    {
+        [$month, $year] = explode('-', $this->periode);
+        $snapshot = ['group' => 'Honor kerja', 'formula' => 'JP × tarif', 'equation' => '10 × Rp 35000', 'source' => 'Jadwal saat draft dibuat', 'amount' => 350000];
+        $this->draftA->details()->create(['nama_komponen' => 'Honor tersimpan', 'tipe' => 'pendapatan', 'nominal' => 350000, 'calculation' => $snapshot]);
+        $this->actingAs($this->operator, 'web_admin')->postJson(route('penggajian.run.worksheet_save', ['month' => $month, 'year' => $year]), [
+            'penggajian_id' => $this->draftA->id,
+            'details' => [['nama_komponen' => 'Honor tersimpan', 'tipe' => 'pendapatan', 'nominal' => 400000, 'calculation' => ['amount' => 400000, 'equation' => 'Palsu']]],
+        ])->assertOk();
+        $detail = $this->draftA->details()->firstOrFail();
+        $this->assertSame('10 × Rp 35000', $detail->calculation['equation']);
+        $this->assertEquals(350000, $detail->calculation['amount']);
+        $this->assertEquals(400000, $detail->calculation['manual_amount']);
+        $this->assertEquals(400000, $this->draftA->fresh()->gaji_bersih);
+    }
+
+    public function test_worksheet_data_is_scoped_and_does_not_invent_old_calculations(): void
+    {
+        [$month, $year] = explode('-', $this->periode);
+        $this->draftA->details()->create(['nama_komponen' => 'Honor lama', 'tipe' => 'pendapatan', 'nominal' => 350000]);
+        $this->actingAs($this->operator, 'web_admin')->getJson(route('penggajian.run.worksheet_data', ['month' => $month, 'year' => $year]))
+            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $this->draftA->id)
+            ->assertJsonPath('0.details.0.calculation', null);
+    }
+
     public function test_operator_bisa_generate_draft_unitnya(): void
     {
         $month = now()->addMonth()->format('m');
