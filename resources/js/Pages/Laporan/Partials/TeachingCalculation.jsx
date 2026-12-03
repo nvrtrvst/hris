@@ -7,9 +7,9 @@ export default function TeachingCalculation({ sessions = [] }) {
     const duration = sessions.reduce((sum, slot) => sum + slot.masuk_jp, 0);
     return <div className="min-w-56 py-2">
         <p>Hadir {number(attended)} dari {number(planned)} JP</p>
-        <p className="mt-1 text-text-secondary">Durasi diperhitungkan: {number(duration)} JP</p>
         <details className="mt-2 whitespace-normal">
             <summary className="cursor-pointer font-semibold text-primary">Lihat perhitungan</summary>
+            <p className="mt-2">Waktu mengajar setelah pengurangan keterlambatan: {number(duration)} JP.</p>
             <p className="my-2">1 JP = {sessions[0].durasi_jp} menit. Durasi dihitung dari presensi masuk sampai jadwal selesai, dibatasi durasi jadwal. Detik ikut dihitung.</p>
             {sessions.map((slot) => <div key={slot.jadwal_id} className="space-y-1 border-t border-border py-2">
                 <p className="font-semibold">{slot.label}: {slot.jadwal_mulai}–{slot.jadwal_selesai}</p>

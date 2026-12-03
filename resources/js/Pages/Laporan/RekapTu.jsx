@@ -96,19 +96,19 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
                 <div className="overflow-x-auto">
                     <table className="min-w-full text-sm">
                         <thead className="bg-surface text-left text-xs text-text-muted"><tr>
-                            {['Pegawai', 'Tepat waktu (hari)', 'Terlambat (hari)', 'Sakit (hari)', 'Izin (hari)', 'Cuti (hari)', 'Tanpa kehadiran (hari)', 'Kehadiran berbobot', 'Tidak presensi pulang (hari)', 'Mengajar', 'Pengawasan ujian', 'Piket'].map((heading) => <th key={heading} scope="col" className="whitespace-nowrap px-3 py-2">{heading}</th>)}
+                            {['Pegawai', 'Kehadiran', 'Ketidakhadiran', 'Presensi pulang', 'Mengajar', 'Pengawasan ujian', 'Piket'].map((heading) => <th key={heading} scope="col" className="whitespace-nowrap px-3 py-2">{heading}</th>)}
                         </tr></thead>
                         <tbody className="divide-y divide-border">{result.employees.map((person) => <Fragment key={person.id}>
                             <tr>
                                 <td className="px-3 py-3"><button type="button" aria-expanded={opened === person.id} onClick={() => setOpened(opened === person.id ? null : person.id)} className="font-semibold text-primary underline-offset-2 hover:underline">{person.nama}</button></td>
-                                <td className="px-3">{person.hadir}</td><td className="px-3">{person.telat}</td><td className="px-3">{person.sakit}</td><td className="px-3">{person.izin}</td><td className="px-3">{person.cuti}</td><td className="px-3">{person.alpa}</td>
-                                <td className="px-3">{person.persen}% <span className="block text-xs text-text-muted">{person.hadir + person.telat} hari hadir; {person.hari_kerja} hari kerja</span><AttendanceFormula person={person} /></td>
-                                <td className="px-3">{person.summary.belum_pulang}</td>
-                                <td className="whitespace-nowrap px-3">{person.summary.jp_terjadwal ? <>Hadir {count(person.summary.jp_hadir)} dari {count(person.summary.jp_terjadwal)} JP<span className="block text-xs text-text-secondary">Durasi: {count(person.summary.jp_tercatat)} JP</span></> : 'Tidak ada jadwal'}</td>
+                                <td className="min-w-52 px-3 py-3">Hadir {person.hadir + person.telat} dari {person.hari_kerja} hari kerja<span className="mt-1 block text-xs text-text-secondary">{person.hadir} tepat waktu; {person.telat} terlambat</span><p className="mt-2 text-xs">Nilai sesuai aturan unit: {person.persen}%</p><AttendanceFormula person={person} /></td>
+                                <td className="min-w-44 px-3 py-3">Sakit {person.sakit} hari<span className="block">Izin {person.izin}; cuti {person.cuti} hari</span><span className="block">Tanpa kehadiran {person.alpa} hari</span></td>
+                                <td className="min-w-40 px-3">{person.summary.belum_pulang ? `${person.summary.belum_pulang} hari tanpa presensi pulang` : 'Tidak ada presensi pulang yang kurang'}</td>
+                                <td className="whitespace-nowrap px-3">{person.summary.jp_terjadwal ? <>Hadir {count(person.summary.jp_hadir)} dari {count(person.summary.jp_terjadwal)} JP<span className="mt-1 block text-xs text-text-secondary">Perhitungan waktu tersedia di rincian harian</span></> : 'Tidak ada jadwal'}</td>
                                 <td className="whitespace-nowrap px-3">{pair(person.summary.pengawasan_hadir, person.summary.pengawasan_terjadwal)}</td>
                                 <td className="whitespace-nowrap px-3">{pair(person.summary.piket_hadir, person.summary.piket_terjadwal)}</td>
                             </tr>
-                            {opened === person.id && <tr><td colSpan="12" className="bg-surface p-3">
+                            {opened === person.id && <tr><td colSpan="7" className="bg-surface p-3">
                                 <p className="mb-3 text-xs text-text-secondary">Status kantor dan presensi mengajar diperiksa terpisah. Jika status kantor menunjukkan tanpa kehadiran tetapi ada JP dihadiri, periksa bukti sesi melalui Lihat perhitungan.</p>
                                 <div className="overflow-x-auto rounded-lg border border-border bg-white"><table className="min-w-full text-xs">
                                     <thead><tr className="border-b border-border text-left text-text-muted">{['Tanggal', 'Masuk kantor', 'Pulang kantor', 'Status kantor', 'Mengajar', 'Pengawasan ujian', 'Piket'].map((heading) => <th key={heading} className="px-3 py-2">{heading}</th>)}</tr></thead>
