@@ -1,12 +1,14 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Head } from '@inertiajs/react';
 import axios from 'axios';
 import { Download, Search } from 'lucide-react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, PageHeader } from '@/Components/AdminUI';
+import TeachingCalculation from './Partials/TeachingCalculation';
+import AttendanceFormula from './Partials/AttendanceFormula';
 
-const count = (value) => Number(value || 0).toLocaleString('id-ID');
-const pair = (done, planned) => `${count(done)} / ${count(planned)}`;
+const count = (value) => Number(value || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+const pair = (done, planned) => planned ? `Hadir ${count(done)} dari ${count(planned)} sesi` : 'Tidak ada jadwal';
 const dateLabel = (value) => new Date(`${value}T00:00:00`).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
 
 export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} }) {
@@ -16,23 +18,32 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
     const [loading, setLoading] = useState(false);
     const [exporting, setExporting] = useState(false);
     const [error, setError] = useState('');
+    const pending = useRef(null);
+    useEffect(() => () => pending.current?.abort(), []);
     const people = useMemo(() => pegawai.filter((person) => person.unit_ids.includes(Number(filter.unit_sekolah_id))), [pegawai, filter.unit_sekolah_id]);
 
-    const change = (fields) => { setFilter((current) => ({ ...current, ...fields })); setResult(null); setOpened(null); setError(''); };
+    const change = (fields) => { pending.current?.abort(); setLoading(false); setFilter((current) => ({ ...current, ...fields })); setResult(null); setOpened(null); setError(''); };
     const preview = async (page = 1) => {
         setLoading(true); setError('');
+        pending.current?.abort();
+        const controller = new AbortController();
+        pending.current = controller;
         try {
-            const { data } = await axios.get(route('laporan.rekap-tu.preview'), { params: { ...filter, page } });
+            const { data } = await axios.get(route('laporan.rekap-tu.preview'), { params: { ...filter, page }, signal: controller.signal });
             setResult(data); setOpened(null);
         } catch (exception) {
+            if (controller.signal.aborted) return;
             setError(Object.values(exception.response?.data?.errors || {}).flat()[0]
                 || exception.response?.data?.message || 'Rekap gagal dimuat. Periksa unit dan tanggal.');
-        } finally { setLoading(false); }
+        } finally { if (pending.current === controller) setLoading(false); }
     };
     const download = async () => {
         setExporting(true); setError('');
         try {
             const response = await fetch(`${route('laporan.rekap-tu.excel')}?${new URLSearchParams(filter).toString()}`);
+            if (response.redirected || response.headers.get('content-type')?.includes('text/html')) {
+                throw new Error('Sesi berakhir atau akses ditolak. Muat ulang halaman dan masuk kembali.');
+            }
             if (!response.ok) {
                 const body = await response.json().catch(() => ({}));
                 throw new Error(Object.values(body.errors || {}).flat()[0] || body.message || 'Excel gagal dibuat. Coba lagi.');
@@ -80,32 +91,33 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
             {result && <Card className="overflow-hidden">
                 <div className="border-b border-border p-4">
                     <h3 className="font-bold text-text-primary">{count(result.total)} pegawai</h3>
-                    <p className="text-xs text-text-muted">JP, pengawasan, dan piket: tercatat / terjadwal. Klik pegawai untuk rincian harian.</p>
+                    <p className="text-xs text-text-muted">Kehadiran kantor dihitung per hari. Mengajar dihitung dalam JP; pengawasan dan piket dalam sesi. Klik nama pegawai untuk rincian dan perhitungan.</p>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="min-w-full text-sm">
                         <thead className="bg-surface text-left text-xs text-text-muted"><tr>
-                            {['Pegawai', 'Hadir', 'Telat', 'Sakit', 'Izin', 'Cuti', 'Alpa', 'Kehadiran', 'Belum pulang', 'JP mengajar', 'Pengawasan', 'Piket'].map((heading) => <th key={heading} scope="col" className="whitespace-nowrap px-3 py-2">{heading}</th>)}
+                            {['Pegawai', 'Tepat waktu (hari)', 'Terlambat (hari)', 'Sakit (hari)', 'Izin (hari)', 'Cuti (hari)', 'Tanpa kehadiran (hari)', 'Kehadiran berbobot', 'Tidak presensi pulang (hari)', 'Mengajar', 'Pengawasan ujian', 'Piket'].map((heading) => <th key={heading} scope="col" className="whitespace-nowrap px-3 py-2">{heading}</th>)}
                         </tr></thead>
                         <tbody className="divide-y divide-border">{result.employees.map((person) => <Fragment key={person.id}>
                             <tr>
                                 <td className="px-3 py-3"><button type="button" aria-expanded={opened === person.id} onClick={() => setOpened(opened === person.id ? null : person.id)} className="font-semibold text-primary underline-offset-2 hover:underline">{person.nama}</button></td>
                                 <td className="px-3">{person.hadir}</td><td className="px-3">{person.telat}</td><td className="px-3">{person.sakit}</td><td className="px-3">{person.izin}</td><td className="px-3">{person.cuti}</td><td className="px-3">{person.alpa}</td>
-                                <td className="px-3">{person.persen}% <span className="block text-xs text-text-muted">{person.hari_kerja} hari kerja</span></td>
+                                <td className="px-3">{person.persen}% <span className="block text-xs text-text-muted">{person.hadir + person.telat} hari hadir; {person.hari_kerja} hari kerja</span><AttendanceFormula person={person} /></td>
                                 <td className="px-3">{person.summary.belum_pulang}</td>
-                                <td className="whitespace-nowrap px-3">{pair(person.summary.jp_tercatat, person.summary.jp_terjadwal)}</td>
+                                <td className="whitespace-nowrap px-3">{person.summary.jp_terjadwal ? <>Hadir {count(person.summary.jp_hadir)} dari {count(person.summary.jp_terjadwal)} JP<span className="block text-xs text-text-secondary">Durasi: {count(person.summary.jp_tercatat)} JP</span></> : 'Tidak ada jadwal'}</td>
                                 <td className="whitespace-nowrap px-3">{pair(person.summary.pengawasan_hadir, person.summary.pengawasan_terjadwal)}</td>
                                 <td className="whitespace-nowrap px-3">{pair(person.summary.piket_hadir, person.summary.piket_terjadwal)}</td>
                             </tr>
                             {opened === person.id && <tr><td colSpan="12" className="bg-surface p-3">
+                                <p className="mb-3 text-xs text-text-secondary">Status kantor dan presensi mengajar diperiksa terpisah. Jika status kantor menunjukkan tanpa kehadiran tetapi ada JP dihadiri, periksa bukti sesi melalui Lihat perhitungan.</p>
                                 <div className="overflow-x-auto rounded-lg border border-border bg-white"><table className="min-w-full text-xs">
-                                    <thead><tr className="border-b border-border text-left text-text-muted">{['Tanggal', 'Masuk', 'Pulang', 'Status', 'JP mengajar', 'Pengawasan', 'Piket'].map((heading) => <th key={heading} className="px-3 py-2">{heading}</th>)}</tr></thead>
+                                    <thead><tr className="border-b border-border text-left text-text-muted">{['Tanggal', 'Masuk kantor', 'Pulang kantor', 'Status kantor', 'Mengajar', 'Pengawasan ujian', 'Piket'].map((heading) => <th key={heading} className="px-3 py-2">{heading}</th>)}</tr></thead>
                                     <tbody className="divide-y divide-border">{person.detail.map((day) => <tr key={day.tanggal}>
                                         <td className="whitespace-nowrap px-3 py-2">{day.hari}, {dateLabel(day.tanggal)}</td>
                                         <td className="px-3">{day.masuk || '—'}</td>
                                         <td className={`whitespace-nowrap px-3 ${day.belum_pulang ? 'font-semibold text-warning' : ''}`}>{day.belum_pulang ? 'Belum presensi pulang' : day.pulang || '—'}</td>
-                                        <td className="px-3">{day.status || 'Tidak ada catatan'}</td>
-                                        <td className="whitespace-nowrap px-3">{pair(day.mengajar.reduce((sum, slot) => sum + Number(slot.masuk_jp), 0), day.mengajar.reduce((sum, slot) => sum + Number(slot.planned_jp), 0))}</td>
+                                        <td className="px-3">{day.status_label}</td>
+                                        <td className="px-3"><TeachingCalculation sessions={day.mengajar} /></td>
                                         <td className="px-3">{day.pengawasan.map((duty) => `${duty.label}: ${duty.status}`).join('; ') || '—'}</td>
                                         <td className="px-3">{day.piket.map((duty) => `${duty.label}: ${duty.state === 'ok' || duty.state === 'telat' ? 'Hadir' : duty.state === 'miss' ? 'Belum presensi' : 'Terjadwal'}`).join('; ') || '—'}</td>
                                     </tr>)}</tbody>

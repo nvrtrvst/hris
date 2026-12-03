@@ -18,7 +18,7 @@ class RekapTuRequest extends FormRequest
         return [
             'unit_sekolah_id' => 'required|integer|exists:unit_sekolah,id',
             'start_date' => 'required|date',
-            'end_date' => 'required|date|after_or_equal:start_date',
+            'end_date' => 'required|date|after_or_equal:start_date|before_or_equal:today',
             'pegawai_id' => 'nullable|integer|exists:pegawai,id',
             'page' => 'nullable|integer|min:1',
         ];
@@ -35,5 +35,13 @@ class RekapTuRequest extends FormRequest
                 $validator->errors()->add('end_date', 'Pilih paling banyak 31 hari.');
             }
         });
+    }
+
+    public function messages(): array
+    {
+        return [
+            'end_date.before_or_equal' => 'Tanggal akhir paling lambat hari ini. Hari mendatang belum dapat direkap.',
+            'end_date.after_or_equal' => 'Tanggal akhir harus sama atau setelah tanggal mulai.',
+        ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Constants\BobotKehadiran;
 use App\Exports\LaporanDetailHarianExport;
 use App\Exports\LaporanMengajarHarianExport;
 use App\Exports\LaporanRekapKehadiranExport;
@@ -71,7 +72,7 @@ class RekapTuService
             }
         }
 
-        $employees = $rekap->map(function ($row) use ($daily, $activities, $supervision, $dates) {
+        $employees = $rekap->map(function ($row) use ($daily, $activities, $supervision, $dates, $unitId) {
             $id = (int) $row['pegawai']->id;
             $days = $daily->get($id, collect())->keyBy('tanggal');
             $work = $activities->get($id, collect())->keyBy('tanggal');
@@ -86,6 +87,7 @@ class RekapTuService
                 $exam = $supervision[$id][$date] ?? [];
                 $summary['jp_terjadwal'] += $teaching->sum('planned_jp');
                 $summary['jp_tercatat'] += $teaching->sum('masuk_jp');
+                $summary['jp_hadir'] = ($summary['jp_hadir'] ?? 0) + $teaching->sum('hadir_jp');
                 $summary['piket_terjadwal'] += $picket->count();
                 $summary['piket_hadir'] += $picket->whereIn('state', ['ok', 'telat'])->count();
                 $summary['pengawasan_terjadwal'] += count($exam);
@@ -94,6 +96,12 @@ class RekapTuService
                 $detail[] = [
                     'tanggal' => $date, 'hari' => $day,
                     'status' => $attendance['masuk_status'] ?? null,
+                    'status_label' => match ($attendance['masuk_status'] ?? null) {
+                        'hadir' => 'Hadir tepat waktu', 'telat' => 'Hadir terlambat',
+                        'alpa' => 'Tidak ada kehadiran kantor tercatat', 'sakit' => 'Sakit',
+                        'izin' => 'Izin', 'cuti' => 'Cuti', 'libur' => 'Hari libur',
+                        default => 'Tidak ada catatan kantor; periksa jadwal dan hari kerja unit',
+                    },
                     'masuk' => $attendance['masuk_jam'] ?? null,
                     'pulang' => $attendance['pulang_jam'] ?? null,
                     'belum_pulang' => ($attendance['pulang_state'] ?? null) === 'belum',
@@ -109,6 +117,11 @@ class RekapTuService
                 'sakit' => $row['sakit'], 'izin' => $row['izin'], 'cuti' => $row['cuti'],
                 'alpa' => $row['alpa'], 'hari_kerja' => $row['hariKerja'],
                 'persen' => $row['persen'],
+                'rumus' => [
+                    'hari_berbobot' => BobotKehadiran::hadirEq($row['hadir'], $row['telat'], $row['sakit_surat'], $row['sakit_tanpa_surat'], $row['izin'], 0, $row['cuti'], $row['pegawai']->units->firstWhere('id', $unitId)->bobotHadiran()),
+                    'hari_kerja' => $row['hariKerja'],
+                    'bobot' => $row['pegawai']->units->firstWhere('id', $unitId)->bobotHadiran(),
+                ],
                 'summary' => array_map(fn ($value) => is_float($value) ? round($value, 2) : $value, $summary),
                 'detail' => $detail,
             ];

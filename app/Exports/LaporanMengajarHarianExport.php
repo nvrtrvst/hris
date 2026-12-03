@@ -206,6 +206,15 @@ class LaporanMengajarHarianExport implements FromCollection, ShouldAutoSize, Wit
                 }
 
                 $sesi[] = [
+                    'jadwal_id' => $slot->id,
+                    'jadwal_mulai' => $slot->jam_mulai,
+                    'jadwal_selesai' => $slot->jam_selesai,
+                    'presensi_masuk' => $sesiRows->firstWhere('jadwal_id', $slot->id)?->jam_masuk,
+                    'status_sumber' => $sesiRows->firstWhere('jadwal_id', $slot->id)?->status,
+                    'durasi_jp' => (int) ($durasiJpByUnit[$slot->unit_sekolah_id] ?? 45) ?: 45,
+                    'hadir_jp' => in_array($state, ['ok', 'telat'], true) ? $plannedJp : 0,
+                    'perlu_periksa' => ($state === 'ok' && ($sesiRows->firstWhere('jadwal_id', $slot->id)?->jam_masuk ?? '') > $slot->jam_mulai)
+                        || ($sesiRows->firstWhere('jadwal_id', $slot->id)?->status === 'hadir' && ! $sesiRows->firstWhere('jadwal_id', $slot->id)?->jam_masuk),
                     'jenis' => $slot->jenis_jadwal,
                     'state' => $state,
                     'jam' => $jamLabel,
@@ -257,7 +266,7 @@ class LaporanMengajarHarianExport implements FromCollection, ShouldAutoSize, Wit
         return max(0, Carbon::parse($slot->jam_mulai)->diffInMinutes(Carbon::parse($slot->jam_selesai)));
     }
 
-    private function jpWeight(int $menit, Collection $durasiJpByUnit, Jadwal $slot): float
+    private function jpWeight(float $menit, Collection $durasiJpByUnit, Jadwal $slot): float
     {
         $durasiJp = (int) ($durasiJpByUnit[$slot->unit_sekolah_id] ?? 45);
         if ($durasiJp <= 0) {
@@ -267,15 +276,17 @@ class LaporanMengajarHarianExport implements FromCollection, ShouldAutoSize, Wit
         return $menit / $durasiJp;
     }
 
-    private function durasiText(int $menit): string
+    private function durasiText(float $menit): string
     {
         if ($menit <= 0) {
             return '0m';
         }
-        $j = intdiv($menit, 60);
-        $m = $menit % 60;
+        $seconds = (int) round($menit * 60);
+        $j = intdiv($seconds, 3600);
+        $m = intdiv($seconds % 3600, 60);
+        $s = $seconds % 60;
 
-        return trim(($j > 0 ? $j.'j ' : '').($m > 0 ? $m.'m' : ''));
+        return trim(($j > 0 ? $j.'j ' : '').($m > 0 ? $m.'m ' : '').($s > 0 ? $s.'d' : ''));
     }
 
     /**
@@ -288,19 +299,19 @@ class LaporanMengajarHarianExport implements FromCollection, ShouldAutoSize, Wit
         $slotEnd = substr($slot->jam_selesai, 0, 5);
 
         $row = $sesiRows->firstWhere('jadwal_id', $slot->id);
-        if ($row) {
+        if ($row && in_array($row->status, ['hadir', 'telat'], true) && $row->jam_masuk) {
             $state = $row->status === 'telat' ? 'telat' : 'ok';
-            $masukJam = $row->jam_masuk ? substr($row->jam_masuk, 0, 5) : $slotStart;
-            $recorded = max(0, Carbon::parse($masukJam)->diffInMinutes(Carbon::parse($slotEnd)));
+            $masukJam = substr($row->jam_masuk, 0, 8);
+            $recorded = max(0, Carbon::parse($masukJam)->diffInSeconds(Carbon::parse($slotEnd), false) / 60);
 
-            return [$state, $masukJam, min($recorded, $this->durasiSlot($slot))];
+            return [$state, substr($masukJam, 0, 5), min($recorded, $this->durasiSlot($slot))];
         }
 
         // Piket: absen kantor hari itu dianggap menutup slot piket.
-        if ($slot->jenis_jadwal === 'piket' && $masukRow !== null) {
+        if ($slot->jenis_jadwal === 'piket' && $masukRow?->jam_masuk && in_array($masukRow->status, ['hadir', 'telat'], true)) {
             $state = $masukRow->status === 'telat' ? 'telat' : 'ok';
             $masukJam = $masukRow->jam_masuk ? substr($masukRow->jam_masuk, 0, 5) : $slotStart;
-            $recorded = max(0, Carbon::parse($masukJam)->diffInMinutes(Carbon::parse($slotEnd)));
+            $recorded = max(0, Carbon::parse($masukJam)->diffInSeconds(Carbon::parse($slotEnd), false) / 60);
 
             return [$state, $masukJam, min($recorded, $this->durasiSlot($slot))];
         }
