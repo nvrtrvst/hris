@@ -397,6 +397,27 @@ class PayrollBaruTest extends TestCase
         $this->assertEquals(100000, $snapshot['amount']);
     }
 
+    public function test_transport_tetap_disimpan_dengan_nol_hari_agar_dasar_hitung_tampil(): void
+    {
+        $pegawai = $this->makePegawai('pegawai_tetap_yayasan', 'Staf Tanpa Presensi', 27);
+        KomponenGaji::query()->update(['is_active' => false]);
+        $this->makeKomponen([
+            'nama' => 'Transport Harian',
+            'kode' => 'transport_harian',
+            'jenis' => 'dinamis_kehadiran',
+            'nilai_default' => 25000,
+            'unit_sekolah_id' => $this->unit->id,
+            'applies_to_status_kepegawaian' => 'tetap',
+        ]);
+
+        $this->runDraft();
+        $payroll = Penggajian::where('pegawai_id', $pegawai->id)->where('periode_bulan', '06-2026')->firstOrFail();
+        $detail = $payroll->details()->where('komponen_gaji_id', KomponenGaji::where('kode', 'transport_harian')->value('id'))->firstOrFail();
+
+        $this->assertSame(0.0, (float) $detail->nominal);
+        $this->assertSame(['days' => 0, 'rate' => 25000], $detail->calculation['inputs']);
+    }
+
     public function test_non_guru_tanpa_jadwal_hari_kerja_dari_unit(): void
     {
         $pegawai = $this->makePegawai('pegawai_tetap_yayasan', 'Staf', 5);
