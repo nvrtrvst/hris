@@ -6,6 +6,7 @@ import Modal from '@/Components/Modal';
 import axios from 'axios';
 import { formatRupiah } from '@/Utils/format';
 import RupiahInput from '@/Components/RupiahInput';
+import WorksheetColumnHeader from './WorksheetColumnHeader';
 import {
     ArrowLeft,
     ArrowRight,
@@ -44,6 +45,9 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [search, setSearch] = useState('');
+    const [inspectedColumn, setInspectedColumn] = useState(null);
+    const [columnInfoOpen, setColumnInfoOpen] = useState(false);
+    const inspectColumn = (column) => { setInspectedColumn(column); setColumnInfoOpen(true); };
 
     // Status simpan per baris: undefined | 'saving' | 'saved' | 'error'
     const [saveState, setSaveState] = useState({});
@@ -87,7 +91,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
             }
         }));
 
-        return cols;
+        return cols.sort((a, b) => Number(a.tipe === 'potongan') - Number(b.tipe === 'potongan'));
     }, [rows]);
 
     // ── Index O(1): penggajianId → (kolomKey → index detail) ──
@@ -319,11 +323,11 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
         <AdminShell user={auth.user} header={<h2 className="page-title">Worksheet Penggajian</h2>}>
             <Head title="Draft Worksheet" />
 
-            <div className="mx-auto w-full max-w-7xl space-y-5">
+            <div className="w-full min-w-0 space-y-4">
                 <PageHeader
                     eyebrow="Penggajian"
                     title="Worksheet Penggajian"
-                    description={`Review dan koreksi komponen gaji periode ${periode} sebelum finalisasi.`}
+                    description={`Periksa gaji periode ${periode}. Semua nominal ditampilkan dalam rupiah.`}
                     actions={
                         <Link href={route('penggajian.index')} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
                             <ArrowLeft className="h-4 w-4" /> Kembali
@@ -437,45 +441,34 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                     </div>
                                 </div>
 
-                                <div className="overflow-auto max-h-[60vh]">
-                                    <table className="min-w-full divide-y divide-border">
-                                        <thead className="bg-surface sticky top-0 z-30 shadow-card">
-                                            <tr>
-                                                <th className="sticky left-0 top-0 bg-surface z-40 px-3 py-2.5 text-left text-[10px] font-bold text-text-secondary uppercase tracking-wider border-b border-border border-r">
+                                <div role="region" aria-label="Tabel gaji, geser untuk melihat komponen lainnya" tabIndex={0} className="max-h-[72vh] overflow-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                    <table className="w-full table-fixed border-separate border-spacing-0" style={{ minWidth: 440 + columns.length * 184 }}>
+                                        <colgroup><col style={{ width: 260 }} />{columns.map((col) => <col key={col.key} style={{ width: 184 }} />)}<col style={{ width: 180 }} /></colgroup>
+                                        <thead>
+                                            <tr className="h-9">
+                                                <th rowSpan={2} scope="col" className="sticky left-0 top-0 z-40 border-b border-r border-border bg-surface px-4 py-3 text-left text-sm font-semibold text-text-primary">
                                                     Pegawai
                                                 </th>
-                                                {columns.map((col) => (
-                                                    <th key={col.key} className={`sticky top-0 bg-surface z-30 px-3 py-2.5 text-right text-[10px] font-bold uppercase tracking-wider border-b border-border border-r min-w-[110px] ${col.tipe === 'pendapatan' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                                                        <span className="inline-flex items-center gap-1">
-                                                            {col.tipe === 'pendapatan' ? '+' : '−'} {col.nama_komponen}
-                                                                    {canEdit && col.isAdHoc && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => removeAdHocColumn(col)}
-                                                                    className="rounded p-0.5 text-text-muted transition-colors hover:bg-rose-50 hover:text-danger"
-                                                                    title={`Hapus kolom ${col.nama_komponen}`}
-                                                                >
-                                                                    <X className="h-3 w-3" />
-                                                                </button>
-                                                            )}
-                                                        </span>
-                                                    </th>
-                                                ))}
-                                                <th className="sticky right-0 top-0 bg-primary-50/80 z-40 px-3 py-2.5 text-right text-[10px] font-black text-primary uppercase tracking-wider border-b border-primary/20 border-l">
-                                                    Total Gaji Bersih
-                                                </th>
+                                                {['pendapatan', 'potongan'].map((type) => {
+                                                    const total = columns.filter((col) => col.tipe === type).length;
+                                                    return total > 0 && <th key={type} scope="colgroup" colSpan={total} className={`sticky top-0 z-30 h-9 border-b border-r border-border px-3 text-left text-xs font-semibold ${type === 'pendapatan' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}><span className="sticky left-[272px] inline-block">{type === 'pendapatan' ? 'Pendapatan' : 'Potongan'} · {total} komponen</span></th>;
+                                                })}
+                                                <th rowSpan={2} scope="col" className="sticky right-0 top-0 z-40 border-b border-l border-primary/20 bg-primary-50 px-4 py-3 text-right text-sm font-bold text-primary">Gaji bersih<span className="mt-1 block text-xs font-normal text-text-secondary">Pendapatan dikurangi potongan</span></th>
+                                            </tr>
+                                            <tr>
+                                                {columns.map((col) => <WorksheetColumnHeader key={col.key} column={col} canEdit={canEdit} onInspect={inspectColumn} onRemove={removeAdHocColumn} />)}
                                             </tr>
                                         </thead>
                                         <tbody className="bg-white divide-y divide-border/50">
                                             {filteredRows.map((p, pIdx) => (
                                                 <tr key={p.id} className={`group transition-colors ${pIdx % 2 !== 0 ? 'bg-surface/50' : 'bg-white'} hover:bg-primary-50/30`}>
-                                                    <td className={`sticky left-0 z-10 px-3 py-2 whitespace-nowrap border-r border-border ${pIdx % 2 !== 0 ? 'bg-surface/50' : 'bg-white'} group-hover:bg-primary-50/30`}>
+                                                    <td className={`sticky left-0 z-10 px-3 py-2 whitespace-nowrap border-r border-border ${pIdx % 2 !== 0 ? 'bg-surface' : 'bg-white'} group-hover:bg-primary-50`}>
                                                         <div className="flex items-center gap-2">
                                                             <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold ${pIdx % 3 === 0 ? 'bg-emerald-100 text-emerald-700' : pIdx % 3 === 1 ? 'bg-sky-100 text-sky-700' : 'bg-purple-100 text-purple-700'}`}>
                                                                 {pegawaiInitials(p.pegawai?.nama_lengkap)}
                                                             </span>
                                                             <div className="min-w-0">
-                                                                <div className="truncate text-[11px] font-bold text-text-primary max-w-[150px]">{p.pegawai?.nama_lengkap || 'Unknown'}</div>
+                                                                <div className="whitespace-normal break-words text-sm font-semibold text-text-primary">{p.pegawai?.nama_lengkap || 'Unknown'}</div>
                                                                 <div className="text-[9px] text-text-muted">
                                                                     {p.pegawai?.units?.[0]?.singkatan || p.pegawai?.units?.[0]?.nama || p.pegawai?.nuptk || '-'}
                                                                 </div>
@@ -496,7 +489,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                                                     </div>
                                                                     <RupiahInput
                                                                         readOnly={!canEdit}
-                                                                        className="input-field w-full rounded-none border-0 border-b border-transparent bg-transparent py-1 pl-5 pr-2 text-right text-[11px] shadow-none hover:border-border focus:border-primary focus:ring-0"
+                                                                        className="input-field w-full rounded-none border-0 border-b border-transparent bg-transparent py-1 pl-5 pr-2 text-right text-sm shadow-none hover:border-border focus:border-primary focus:ring-0"
                                                                         value={detail.nominal}
                                                                         onChange={(value) => updateCell(p.id, col, value)}
                                                                         onBlur={() => saveRow(p)}
@@ -508,7 +501,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
 
                                                         return <td key={col.key} className="border-r border-border px-2 py-2 text-center text-[9px] text-text-muted">-</td>;
                                                     })}
-                                                    <td className={`sticky right-0 z-10 whitespace-nowrap border-l border-primary/20 px-3 py-2 text-right text-[11px] font-black text-primary ${pIdx % 2 !== 0 ? 'bg-primary-100/40' : 'bg-primary-50/40'} group-hover:bg-primary-100/60`}>
+                                                    <td className={`sticky right-0 z-10 whitespace-nowrap border-l border-primary/20 px-3 py-2 text-right text-sm font-bold text-primary ${pIdx % 2 !== 0 ? 'bg-primary-100' : 'bg-primary-50'} group-hover:bg-primary-100`}>
                                                         {formatRupiah(bersihByRow.get(p.id))}
                                                     </td>
                                                 </tr>
@@ -604,6 +597,18 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                         <Button type="submit">Tambah Kolom</Button>
                     </div>
                 </form>
+            </Modal>
+            <Modal show={columnInfoOpen} onClose={() => setColumnInfoOpen(false)} maxWidth="lg">
+                <div className="space-y-4 p-6">
+                    <div className="flex items-start justify-between gap-3">
+                        <h2 className="text-lg font-bold text-primary">Rincian komponen gaji</h2>
+                        <button type="button" onClick={() => setColumnInfoOpen(false)} className="rounded p-2 text-text-secondary hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" aria-label="Tutup rincian komponen"><X className="h-5 w-5" /></button>
+                    </div>
+                    <p className="text-sm font-semibold text-text-secondary">{inspectedColumn?.tipe === 'pendapatan' ? 'Pendapatan: menambah gaji' : 'Potongan: mengurangi gaji'}</p>
+                    <p className="whitespace-pre-wrap break-words rounded-lg border border-border bg-surface p-4 text-sm leading-relaxed text-text-primary">{inspectedColumn?.nama_komponen}</p>
+                    <p className="text-sm text-text-secondary">Nama dan keterangan lengkap sesuai rincian gaji periode ini. Nominal setiap pegawai tersedia pada sel di bawah kolom tersebut.</p>
+                    <div className="flex justify-end"><Button variant="secondary" onClick={() => setColumnInfoOpen(false)}>Tutup</Button></div>
+                </div>
             </Modal>
             <Modal show={canEdit && Boolean(confirmAction)} onClose={() => !confirmBusy && setConfirmAction(null)} maxWidth="md">
                 <div className="space-y-4 p-6">
