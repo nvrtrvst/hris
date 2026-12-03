@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import AdminShell from '@/Layouts/AdminShell';
 import PayrollSettingsTabs from './Partials/PayrollSettingsTabs';
+import PreparationWorksheet from './Partials/PreparationWorksheet';
 
 const money = (value) => `Rp ${Number(value).toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
 const amountFields = [
@@ -12,15 +13,23 @@ const amountFields = [
 ];
 const inputClass = 'mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 focus:ring-2 focus:ring-primary';
 
-export default function Preparation({ auth, units, employees, filters, sources, preparations }) {
+export default function Preparation({ auth, units, employees, filters, sources, preparations, worksheet = [] }) {
     const [selection, setSelection] = useState({ unit: filters.unit, period: filters.period, pegawai: filters.pegawai || '', tahun_ajaran: filters.tahun_ajaran || '', semester: filters.semester || '1' });
     const [busy, setBusy] = useState(false);
     const [deleting, setDeleting] = useState(null);
-    const form = useForm({ ...selection, scheme: 'tu', workload: '', attendance_percent: '', tenure_points: '', notes: '', deduction_reason: '', ...Object.fromEntries(amountFields.map(([key]) => [key, '0'])) });
+    const [pageError, setPageError] = useState('');
+    const previous = worksheet.find((row) => row.pegawai_id === Number(filters.pegawai))?.snapshot.input;
+    const defaults = { ...selection, scheme: 'tu', workload: '', attendance_percent: '', tenure_points: '', notes: '', deduction_reason: '', ...Object.fromEntries(amountFields.map(([key]) => [key, '0'])) };
+    const form = useForm({ ...defaults, ...Object.fromEntries(Object.keys(defaults).filter((key) => !['unit', 'period', 'pegawai', 'tahun_ajaran', 'semester'].includes(key) && previous?.[key] !== undefined).map((key) => [key, previous[key]])) });
+    useEffect(() => {
+        const key = Object.keys(form.errors)[0];
+        if (key) document.getElementById(`prep-${key}`)?.focus();
+    }, [form.errors]);
     const choose = (event) => {
         event.preventDefault();
         setBusy(true);
-        router.get(route('payroll-preparation.index'), Object.fromEntries(Object.entries(selection).filter(([, value]) => value !== '')), { onFinish: () => setBusy(false) });
+        setPageError('');
+        router.get(route('payroll-preparation.index'), Object.fromEntries(Object.entries(selection).filter(([, value]) => value !== '')), { onError: (errors) => setPageError(Object.values(errors).join(' ')), onFinish: () => setBusy(false) });
     };
     const field = (key, label, props = {}) => <label key={key} className="block text-sm font-semibold text-slate-800">{label}
         <input id={`prep-${key}`} className={inputClass} type="number" min="0" step="0.01" required value={form.data[key]} onChange={(e) => form.setData(key, e.target.value)} aria-invalid={Boolean(form.errors[key])} {...props} />
@@ -30,13 +39,16 @@ export default function Preparation({ auth, units, employees, filters, sources, 
     const remove = (row) => {
         if (!window.confirm(`Hapus simulasi ${row.snapshot.employee_name}? Versi ini akan dihapus.`)) return;
         setDeleting(row.id);
-        router.delete(route('payroll-preparation.destroy', row.id), { preserveScroll: true, onFinish: () => setDeleting(null) });
+        setPageError('');
+        router.delete(route('payroll-preparation.destroy', row.id), { preserveScroll: true, onError: (errors) => setPageError(`Simulasi belum dihapus. ${Object.values(errors).join(' ')}`), onFinish: () => setDeleting(null) });
     };
     return <AdminShell user={auth.user} header={<h2 className="page-title">Persiapan payroll TU / Guru</h2>}>
         <Head title="Persiapan payroll TU / Guru" />
         <div className="space-y-5 text-slate-900">
             <header><h1 className="text-2xl font-bold">Persiapan payroll TU / Guru</h1><p className="mt-2 text-sm text-slate-700">Simulasi belum aktif. Hasil tidak masuk slip, pembayaran, atau payroll berjalan. Setiap penyimpanan membuat versi baru.</p></header>
             <PayrollSettingsTabs />
+            {pageError && <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-800">{pageError}</p>}
+            <PreparationWorksheet rows={worksheet} filters={filters} />
             {auth?.user && <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href={route('penggajian.run')}>Kembali ke hitung gaji aktif</Link>}
             <form onSubmit={choose} className="rounded-xl border border-slate-200 bg-white p-5">
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
@@ -50,7 +62,8 @@ export default function Preparation({ auth, units, employees, filters, sources, 
                 {employees.length === 0 && <p className="mt-3">Tidak ada pegawai aktif di unit ini.</p>}
             </form>
             {sources && <form onSubmit={(event) => { event.preventDefault(); form.post(route('payroll-preparation.store'), { preserveScroll: true }); }} className="rounded-xl border border-slate-200 bg-white p-5">
-                <h2 className="text-lg font-bold">{selectedEmployee?.nama_lengkap} · {filters.period}</h2>
+                <h2 className="text-lg font-bold">{previous ? 'Hitung ulang' : 'Siapkan'}: {selectedEmployee?.nama_lengkap} · {filters.period}</h2>
+                {previous && <p className="mt-2 text-sm">Isian berasal dari versi terakhir bulan ini. Jadwal, pendidikan, dan tanggal transport diperbarui dari sumber saat disimpan. Versi sebelumnya tetap tersedia.</p>}
                 {sources.schedule_issue && <p role="alert" className="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">{sources.schedule_issue}</p>}
                 <p className="mt-2 text-sm">Pendidikan: {sources.education || 'Belum diisi'} · Poin: {sources.education_points ?? 'Belum diatur'} · Pengali: {sources.point_rate == null ? 'Belum diatur' : money(sources.point_rate)} (referensi unit, berlaku {sources.rate_effective_date || '—'}).</p>
                 <p className="mt-2 text-sm">Transport: {sources.transport_dates.length} tanggal hadir/telat dengan jam masuk, sampai {sources.transport_cutoff}. Termasuk penugasan yang tercatat sebagai presensi dan lembur disetujui. Satu tanggal dihitung sekali.</p>
@@ -62,14 +75,17 @@ export default function Preparation({ auth, units, employees, filters, sources, 
                     {field('tenure_points', 'Poin masa bakti · manual', { max: 100, step: 1 })}
                     {amountFields.map(([key, label]) => field(key, label, { max: 999999999 }))}
                 </div>
-                <label className="mt-4 block text-sm font-semibold">Dasar persentase, poin masa bakti, dan tunjangan (wajib)<textarea required minLength={10} maxLength={2000} className={inputClass} rows={3} value={form.data.notes} onChange={(e) => form.setData('notes', e.target.value)} placeholder="Sebutkan sumber rekap bulanan dan penetapan poin/tunjangan." /></label>
-                <label className="mt-4 block text-sm font-semibold">Alasan potongan lain<input className={inputClass} maxLength={500} required={Number(form.data.other_deduction) > 0} value={form.data.deduction_reason} onChange={(e) => form.setData('deduction_reason', e.target.value)} /></label>
+                <label className="mt-4 block text-sm font-semibold">Dasar persentase, poin masa bakti, dan tunjangan (wajib)<textarea id="prep-notes" aria-invalid={Boolean(form.errors.notes)} required minLength={10} maxLength={2000} className={inputClass} rows={3} value={form.data.notes} onChange={(e) => form.setData('notes', e.target.value)} placeholder="Sebutkan sumber rekap bulanan dan penetapan poin/tunjangan." /></label>
+                <label className="mt-4 block text-sm font-semibold">Alasan potongan lain<input id="prep-deduction_reason" aria-invalid={Boolean(form.errors.deduction_reason)} className={inputClass} maxLength={500} required={Number(form.data.other_deduction) > 0} value={form.data.deduction_reason} onChange={(e) => form.setData('deduction_reason', e.target.value)} /></label>
                 {Object.keys(form.errors).length > 0 && <div role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-red-800"><p className="font-semibold">Simulasi belum disimpan</p><ul className="mt-2 list-disc pl-5">{Object.entries(form.errors).map(([key, value]) => <li key={key}>{value}</li>)}</ul></div>}
                 <p className="mt-4 text-sm text-slate-700">Potongan kehadiran otomatis dari payroll lama tidak digunakan. Nominal nol berarti komponen tidak dibayar. Hasil dibulatkan dua desimal per komponen.</p>
                 <button disabled={form.processing || sources.education_points == null || sources.point_rate == null} className="btn-primary mt-4 min-h-11 px-4">{form.processing ? 'Menghitung…' : 'Hitung dan simpan simulasi'}</button>
+                {form.recentlySuccessful && <p role="status" className="mt-3 text-sm font-semibold text-teal-800">Simulasi tersimpan. Hasil terbaru tersedia pada worksheet di atas.</p>}
+                {sources.education_points == null && selectedEmployee && <Link className="ml-3 inline-flex min-h-11 items-center underline" href={route('pegawai.edit', selectedEmployee.id)}>Periksa pendidikan {selectedEmployee.nama_lengkap}</Link>}
                 {(sources.education_points == null || sources.point_rate == null) && <Link className="ml-3 inline-flex min-h-11 items-center underline" href={route('education-reference.index', { unit: filters.unit })}>Lengkapi referensi pendidikan</Link>}
             </form>}
-            <section aria-labelledby="prep-results" className="space-y-3"><h2 id="prep-results" className="text-lg font-bold">Simulasi tersimpan ({preparations.total})</h2>
+            <details className="rounded-lg border border-slate-200 p-4"><summary className="cursor-pointer py-2 font-semibold">Riwayat versi dan hapus simulasi ({preparations.total})</summary>
+            <section aria-labelledby="prep-results" className="space-y-3"><h2 id="prep-results" className="text-lg font-bold">Riwayat simulasi</h2>
                 {preparations.data.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-5">Belum ada simulasi pada unit dan bulan ini. Pilih pegawai untuk mulai.</p>}
                 {preparations.data.map((row) => <details key={row.id} className="rounded-xl border border-slate-200 bg-white p-5"><summary className="cursor-pointer text-base font-semibold">{row.snapshot.employee_name} · {row.scheme.toUpperCase()} · {money(row.snapshot.result.net)} <span className="font-normal">· versi #{row.id} · {row.created_at.slice(0, 10)}</span></summary>
                     <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[500px] text-left text-sm"><caption className="pb-3 text-left">Simulasi, bukan slip gaji. Persentase dan masa bakti diisi manual.</caption><thead><tr><th className="p-2">Komponen</th><th className="p-2">Dasar hitung</th><th className="p-2 text-right">Nominal</th></tr></thead><tbody>{row.snapshot.result.components.map((component) => <tr className="border-t border-slate-200" key={component.name}><td className="p-2">{component.name}</td><td className="p-2">{component.formula || 'Penetapan manual'}</td><td className="p-2 text-right tabular-nums">{money(component.amount)}</td></tr>)}<tr className="border-t"><td className="p-2">Potongan lain</td><td className="p-2">{row.snapshot.input.deduction_reason || 'Tidak ada'}</td><td className="p-2 text-right">{money(row.snapshot.result.deduction)}</td></tr><tr className="border-t font-bold"><td className="p-2" colSpan={2}>Total diterima</td><td className="p-2 text-right">{money(row.snapshot.result.net)}</td></tr></tbody></table></div>
@@ -79,6 +95,7 @@ export default function Preparation({ auth, units, employees, filters, sources, 
                 </details>)}
                 <nav aria-label="Halaman simulasi" className="flex flex-wrap gap-2">{preparations.links.filter((link) => link.url).map((link, index) => <Link key={index} href={link.url} aria-current={link.active ? 'page' : undefined} className="inline-flex min-h-11 items-center rounded border border-slate-300 px-4">{index === 0 && link.label.includes('Previous') ? 'Sebelumnya' : link.label.includes('Next') ? 'Berikutnya' : link.label}</Link>)}</nav>
             </section>
+            </details>
         </div>
     </AdminShell>;
 }

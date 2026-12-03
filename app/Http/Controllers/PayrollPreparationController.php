@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\PayrollPreparationExport;
+use App\Exports\PayrollPreparationWorksheetExport;
 use App\Http\Requests\StorePayrollPreparationRequest;
 use App\Models\EducationLevel;
 use App\Models\Jadwal;
@@ -38,11 +39,23 @@ class PayrollPreparationController extends Controller
         $employee = isset($filters['pegawai']) ? $employees->firstWhere('id', (int) $filters['pegawai']) : null;
         abort_if(isset($filters['pegawai']) && ! $employee, 404);
         $sources = $employee ? $this->sources($unitId, $employee, $period, $filters) : null;
+        $latestIds = PayrollPreparation::where('unit_sekolah_id', $unitId)->where('period', $period.'-01')
+            ->selectRaw('MAX(id)')->groupBy('pegawai_id');
+        $worksheet = PayrollPreparation::whereIn('id', $latestIds)->orderBy('pegawai_id')->get();
+        $identities = Pegawai::whereIn('id', $worksheet->pluck('pegawai_id'))
+            ->with(['jabatans' => fn ($q) => $q->wherePivot('unit_sekolah_id', $unitId)])
+            ->get(['id', 'status_kepegawaian'])->keyBy('id');
+        $worksheet->each(function ($row) use ($identities) {
+            $person = $identities->get($row->pegawai_id);
+            $row->setAttribute('job', $person?->jabatans->pluck('nama')->unique()->implode(', ') ?: 'Jabatan belum diisi');
+            $row->setAttribute('category', $person?->status_kepegawaian ?: 'Belum diisi');
+        });
 
         return inertia('Payroll/Preparation', [
             'units' => $units, 'employees' => $employees,
             'filters' => array_merge($filters, ['unit' => $unitId, 'period' => $period]),
             'sources' => $sources,
+            'worksheet' => $worksheet,
             'preparations' => PayrollPreparation::where('unit_sekolah_id', $unitId)->where('period', $period.'-01')->latest('id')->paginate(20)->withQueryString(),
         ]);
     }
@@ -52,13 +65,19 @@ class PayrollPreparationController extends Controller
         $input = $request->validated();
         $unitId = (int) $input['unit'];
         $this->assertUnit($request, $unitId);
-        $employee = Pegawai::forUnit($unitId)->where('status_aktif', 'aktif')->findOrFail($input['pegawai']);
+        $employee = Pegawai::forUnit($unitId)->where('status_aktif', 'aktif')->find($input['pegawai']);
+        if (! $employee) {
+            throw ValidationException::withMessages(['pegawai' => 'Pegawai tidak aktif atau tidak terdaftar pada unit ini. Pilih kembali unit dan pegawai.']);
+        }
         $sources = $this->sources($unitId, $employee, $input['period'], $input);
         if ($sources['education_points'] === null || $sources['point_rate'] === null) {
             throw ValidationException::withMessages(['pegawai' => $employee->nama_lengkap.': lengkapi pendidikan di profil serta poin dan tarif di Penggajian → Pendidikan.']);
         }
         if ($input['scheme'] === 'guru' && ($sources['weekly_workload'] === null || bccomp($sources['weekly_workload'], '0', 4) <= 0)) {
-            throw ValidationException::withMessages(['tahun_ajaran' => 'Tidak ada beban mengajar valid. Periksa tahun ajaran, semester, jadwal, dan durasi JP unit.']);
+            $reason = $sources['schedule_issue'] ?: ($sources['jp_minutes'] <= 0
+                ? 'Durasi satu JP belum diatur. Lengkapi durasi JP pada pengaturan unit sekolah.'
+                : 'Jadwal mengajar belum ditemukan untuk tahun ajaran dan semester ini. Pilih periode jadwal yang sesuai atau lengkapi jadwal pegawai.');
+            throw ValidationException::withMessages(['tahun_ajaran' => $employee->nama_lengkap.': '.$reason]);
         }
         $input['workload'] = $input['scheme'] === 'guru' ? $sources['weekly_workload'] : $input['workload'];
         $input = array_merge($input, array_intersect_key($sources, array_flip(['education_points', 'point_rate', 'transport_dates'])));
@@ -86,6 +105,16 @@ class PayrollPreparationController extends Controller
         return Excel::download(new PayrollPreparationExport($preparation->snapshot), 'Simulasi_Payroll_'.$preparation->id.'.xlsx');
     }
 
+    public function exportWorksheet(Request $request)
+    {
+        $input = $request->validate(['unit' => ['required', 'integer', 'exists:unit_sekolah,id'], 'period' => ['required', 'date_format:Y-m']]);
+        $this->assertUnit($request, (int) $input['unit']);
+        $ids = PayrollPreparation::where('unit_sekolah_id', $input['unit'])->where('period', $input['period'].'-01')->selectRaw('MAX(id)')->groupBy('pegawai_id');
+        $rows = PayrollPreparation::whereIn('id', $ids)->orderBy('pegawai_id')->get();
+
+        return Excel::download(new PayrollPreparationWorksheetExport($rows, $input['period']), 'Simulasi_Payroll_Gabungan_'.$input['period'].'.xlsx');
+    }
+
     private function assertUnit(Request $request, int $unitId): void
     {
         $user = $request->user();
@@ -107,8 +136,9 @@ class PayrollPreparationController extends Controller
         $schedules = collect();
         if (! empty($filters['tahun_ajaran']) && ! empty($filters['semester'])) {
             $schedules = Jadwal::where('pegawai_id', $employee->id)->where('unit_sekolah_id', $unitId)
+                ->with('pegawaiMapel.mataPelajaran')
                 ->where('jenis_jadwal', 'mengajar')->where('tahun_ajaran', $filters['tahun_ajaran'])->where('semester', $filters['semester'])
-                ->orderBy('hari')->orderBy('jam_mulai')->get(['id', 'hari', 'jam_mulai', 'jam_selesai', 'kelas_label']);
+                ->orderBy('hari')->orderBy('jam_mulai')->get(['id', 'pegawai_mapel_id', 'hari', 'jam_mulai', 'jam_selesai', 'kelas_label']);
         }
         $duration = (int) UnitSekolah::findOrFail($unitId)->durasi_jp;
         $seconds = 0;

@@ -257,6 +257,8 @@ Route::middleware('auth:web_admin')->group(function () {
         ->middleware('can:manage_payroll')->name('payroll-preparation.index');
     Route::post('payroll/preparation', [PayrollPreparationController::class, 'store'])
         ->middleware(['throttle:30,1', 'can:manage_payroll'])->name('payroll-preparation.store');
+    Route::get('payroll/preparation/worksheet-export', [PayrollPreparationController::class, 'exportWorksheet'])
+        ->middleware(['throttle:30,1', 'can:manage_payroll'])->name('payroll-preparation.worksheet-export');
     Route::delete('payroll/preparation/{preparation}', [PayrollPreparationController::class, 'destroy'])
         ->middleware(['throttle:30,1', 'can:manage_payroll'])->name('payroll-preparation.destroy');
     Route::get('payroll/preparation/{preparation}/export', [PayrollPreparationController::class, 'export'])
