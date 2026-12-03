@@ -55,7 +55,7 @@ function Teaching({ person }) {
                 <tbody className="divide-y divide-border">{group.sessions.map((slot) => {
                     const delay = slot.presensi_masuk ? Math.max(0, seconds(slot.presensi_masuk) - seconds(slot.jadwal_mulai)) : 0;
                     const message = slot.hadir_jp > 0 ? (delay ? `Absen terlambat ${Math.floor(delay / 60)} menit ${delay % 60} detik` : 'Hadir tepat waktu')
-                        : ({ sakit: 'Sakit tercatat', izin: 'Izin tercatat', cuti: 'Cuti tercatat', alpa: 'Alpa tercatat; tidak dihitung hadir' }[slot.status_sumber] || 'Belum ada absen mengajar');
+                        : (slot.izin_disetujui ? ({ sakit: 'Sakit disetujui', izin: 'Izin disetujui', cuti: 'Cuti disetujui' }[slot.izin_disetujui]) : ({ sakit: 'Sakit tercatat', izin: 'Izin tercatat', cuti: 'Cuti tercatat', alpa: 'Alpa tercatat; tidak dihitung hadir' }[slot.status_sumber] || 'Belum ada absen mengajar'));
                     return <tr key={`${slot.tanggal}-${slot.jadwal_id}`}>
                         <td className={cell}>{dateLabel(slot.tanggal)}</td><td className={cell}>{slot.jadwal_mulai}–{slot.jadwal_selesai}<span className="block">{number(slot.planned_jp)} JP</span></td>
                         <td className={cell}>{slot.presensi_masuk || 'Tidak tercatat'}</td><td className={cell}><p>{message}</p>{slot.sumber_absen && <p className="mt-1 text-xs text-text-secondary">Catatan absen: {slot.sumber_absen}</p>}{slot.perlu_periksa && <p className="mt-1 font-semibold text-warning">Perlu dicek: waktu absen tidak sesuai status.</p>}</td>

@@ -215,6 +215,7 @@ class LaporanMengajarHarianExport implements FromCollection, ShouldAutoSize, Wit
                     'jadwal_selesai' => $slot->jam_selesai,
                     'presensi_masuk' => $sesiRows->firstWhere('jadwal_id', $slot->id)?->jam_masuk,
                     'status_sumber' => $sesiRows->firstWhere('jadwal_id', $slot->id)?->status,
+                    'izin_disetujui' => $state === 'izin' ? $izinType : null,
                     'durasi_jp' => (int) ($durasiJpByUnit[$slot->unit_sekolah_id] ?? 45) ?: 45,
                     'hadir_jp' => in_array($state, ['ok', 'telat'], true) ? $plannedJp : 0,
                     'perlu_periksa' => ($state === 'ok' && ($sesiRows->firstWhere('jadwal_id', $slot->id)?->jam_masuk ?? '') > $slot->jam_mulai)

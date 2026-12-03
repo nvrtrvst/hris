@@ -80,7 +80,7 @@ class RekapTuExport implements WithMultipleSheets
             $formulas[] = [$employee['nama'], $employee['rumus']['hari_berbobot'], $employee['hari_kerja'], $employee['persen'], $bobot['sakit_surat'], $bobot['sakit_tanpa_surat'], $bobot['izin'], $bobot['cuti']];
             foreach ($employee['detail'] as $day) {
                 foreach ($day['mengajar'] as $slot) {
-                    $sessions[] = [$employee['nama'], $day['tanggal'], $day['hari'], $slot['mata_pelajaran'], $slot['kelas'], $slot['jadwal_mulai'], $slot['jadwal_selesai'], $slot['presensi_masuk'] ?: 'Tidak tercatat', $slot['status_sumber'] ?: 'Belum ada absen mengajar', $slot['durasi_jp'], $slot['hadir_jp'], round($slot['masuk_min'], 4), round($slot['masuk_jp'], 4), $slot['perlu_periksa'] ? 'Perlu dicek: waktu absen tidak sesuai status' : '-', $slot['sumber_absen'] ?: '-'];
+                    $sessions[] = [$employee['nama'], $day['tanggal'], $day['hari'], $slot['mata_pelajaran'], $slot['kelas'], $slot['jadwal_mulai'], $slot['jadwal_selesai'], $slot['presensi_masuk'] ?: 'Tidak tercatat', $slot['izin_disetujui'] ? ucfirst($slot['izin_disetujui']).' disetujui' : ($slot['status_sumber'] ?: 'Belum ada absen mengajar'), $slot['durasi_jp'], $slot['hadir_jp'], round($slot['masuk_min'], 4), round($slot['masuk_jp'], 4), $slot['perlu_periksa'] ? 'Perlu dicek: waktu absen tidak sesuai status' : '-', $slot['sumber_absen'] ?: '-'];
                 }
             }
         }
