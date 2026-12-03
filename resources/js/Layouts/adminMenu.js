@@ -68,7 +68,8 @@ export function buildAdminMenu(auth) {
     if (permissions.includes('view_presensi')) siswa.push({ name: 'Rekap Absen Siswa', href: route('absen-siswa.index'), icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4' });
 
     const payroll = [];
-    if (permissions.includes('manage_payroll')) payroll.push({ name: 'Pengaturan Gaji', href: route('komponen-gaji.index'), active: () => Boolean(route().current('komponen-gaji.*') || route().current('skala-masa-bakti.*') || route().current('reference-types.*')), icon: 'M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4' });
+    if (permissions.includes('manage_payroll')) payroll.push({ name: 'Pengaturan Gaji', href: route('komponen-gaji.index'), active: () => Boolean(route().current('komponen-gaji.*') || route().current('skala-masa-bakti.*') || route().current('reference-types.*') || route().current('education-reference.*')), icon: 'M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4' });
+    if (permissions.includes('manage_payroll')) payroll.push({ name: 'Referensi Pendidikan', href: route('education-reference.index'), icon: 'M12 3v18m9-9H3m3-6h12M6 18h12' });
     if (permissions.includes('view_payroll') || auth.is_payroll_operator) payroll.push({ name: 'Run Payroll', href: route('penggajian.run'), icon: 'M13 10V3L4 14h7v7l9-11h-7z' });
     if (permissions.includes('view_payroll') || auth.is_payroll_operator) payroll.push({ name: 'Riwayat Payroll', href: route('penggajian.index'), icon: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z' });
 

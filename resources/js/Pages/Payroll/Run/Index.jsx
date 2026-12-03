@@ -21,7 +21,7 @@ const STEPS = [
 const PULLS = [
     { Icon: UserCheck, title: 'Kehadiran & Izin', desc: 'Hadir, telat, sakit, izin, cuti — dipotong sesuai status.' },
     { Icon: TrendingUp, title: 'Jam Mengajar', desc: 'Total JP dari jadwal mengajar + jam lembur disetujui.' },
-    { Icon: Sparkles, title: 'Komponen Otomatis', desc: 'Masa bakti, tunjangan kehadiran, persentase & fixed.' },
+    { Icon: Sparkles, title: 'Komponen Otomatis', desc: 'Masa bakti, kehadiran, pendidikan dengan tarif unit, persentase & fixed.' },
 ];
 
 export default function RunPayrollIndex({ auth, units = [], canPickAll = false }) {
@@ -85,6 +85,10 @@ export default function RunPayrollIndex({ auth, units = [], canPickAll = false }
                         </div>
 
                         <form onSubmit={submit} className="space-y-6">
+                            {(errors.education_setup || errors.error) && <div role="alert" className="rounded-xl border border-danger/30 bg-danger-light p-4 text-sm text-danger">
+                                <p className="font-semibold">Payroll belum dibuat</p>
+                                <p className="mt-1">{errors.education_setup || errors.error}</p>
+                            </div>}
                             <div className="flex items-start gap-2 rounded-xl border border-info/30 bg-info-light p-3 text-xs leading-relaxed text-info">
                                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
                                 <span>

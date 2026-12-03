@@ -1,9 +1,10 @@
 import React from 'react';
 import { Link } from '@inertiajs/react';
-import { Layers3, TableProperties, TrendingUp } from 'lucide-react';
+import { GraduationCap, Layers3, TableProperties, TrendingUp } from 'lucide-react';
 
 const tabs = [
     { label: 'Komponen gaji', routeName: 'komponen-gaji.index', active: 'komponen-gaji.index', icon: Layers3 },
+    { label: 'Pendidikan', routeName: 'education-reference.index', active: 'education-reference.*', icon: GraduationCap },
     { label: 'Nilai berdasarkan data pegawai', routeName: 'reference-types.index', active: 'reference-types.*', icon: TableProperties },
     { label: 'Masa bakti', routeName: 'skala-masa-bakti.index', active: 'skala-masa-bakti.*', icon: TrendingUp },
 ];

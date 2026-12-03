@@ -58,7 +58,7 @@ class KomponenGajiController extends Controller
             'nama' => 'required|string|max:255',
             'kode' => 'nullable|string|max:50',
             'tipe' => 'required|in:pendapatan,potongan',
-            'jenis' => 'required|in:fixed,persentase,dinamis_kehadiran,dinamis_jam_mengajar,dinamis_masa_bakti,dinamis_lembur,dinamis_jabatan,dinamis_piket,dinamis_ekskul,dinamis_pengawasan,lookup_reference',
+            'jenis' => 'required|in:fixed,persentase,dinamis_kehadiran,dinamis_jam_mengajar,dinamis_masa_bakti,dinamis_lembur,dinamis_jabatan,dinamis_piket,dinamis_ekskul,dinamis_pengawasan,dinamis_pendidikan,lookup_reference',
             'payroll_reference_type_id' => [
                 'nullable',
                 'exists:payroll_reference_types,id',
@@ -83,6 +83,15 @@ class KomponenGajiController extends Controller
             'jabatan_nominals.*.nominal' => 'required|numeric|min:0',
         ]);
 
+        if (($validated['kode'] ?? null) === 'tunjangan_pendidikan' || $validated['jenis'] === 'dinamis_pendidikan') {
+            if (($validated['kode'] ?? null) !== 'tunjangan_pendidikan' || $validated['jenis'] !== 'dinamis_pendidikan') {
+                return back()->withErrors(['jenis' => 'Komponen Tunjangan Pendidikan harus memakai perhitungan Poin Pendidikan dan kode tunjangan_pendidikan.'])->withInput();
+            }
+            if (! empty($validated['unit_sekolah_id']) || ! empty($validated['applies_to_status_kepegawaian'])) {
+                return back()->withErrors(['unit_sekolah_id' => 'Cakupan unit dan status Tunjangan Pendidikan diatur oleh master pendidikan dan unit utama pegawai.'])->withInput();
+            }
+        }
+
         if (($validated['jenis'] ?? null) === 'dinamis_ekskul') {
             app(MataPelajaranScope::class)->assertAvailable($validated['mata_pelajaran_id'], $validated['unit_sekolah_id'] ?? null);
         }
@@ -97,6 +106,9 @@ class KomponenGajiController extends Controller
         $validated['is_taxable'] = $request->has('is_taxable') ? $request->is_taxable : true;
         $validated['is_active'] = $request->has('is_active') ? $request->is_active : true;
         $validated['tampil_di_matrix'] = $request->has('tampil_di_matrix') ? $request->tampil_di_matrix : true;
+        if ($validated['jenis'] === 'dinamis_pendidikan') {
+            $validated['tampil_di_matrix'] = false;
+        }
         if (! isset($validated['urutan'])) {
             $validated['urutan'] = 99;
         }
@@ -118,7 +130,7 @@ class KomponenGajiController extends Controller
             'nama' => 'required|string|max:255',
             'kode' => 'nullable|string|max:50',
             'tipe' => 'required|in:pendapatan,potongan',
-            'jenis' => 'required|in:fixed,persentase,dinamis_kehadiran,dinamis_jam_mengajar,dinamis_masa_bakti,dinamis_lembur,dinamis_jabatan,dinamis_piket,dinamis_ekskul,dinamis_pengawasan,lookup_reference',
+            'jenis' => 'required|in:fixed,persentase,dinamis_kehadiran,dinamis_jam_mengajar,dinamis_masa_bakti,dinamis_lembur,dinamis_jabatan,dinamis_piket,dinamis_ekskul,dinamis_pengawasan,dinamis_pendidikan,lookup_reference',
             'payroll_reference_type_id' => [
                 'nullable',
                 'exists:payroll_reference_types,id',
@@ -143,6 +155,15 @@ class KomponenGajiController extends Controller
             'jabatan_nominals.*.nominal' => 'required|numeric|min:0',
         ]);
 
+        if ($komponen->kode === 'tunjangan_pendidikan' || ($validated['kode'] ?? null) === 'tunjangan_pendidikan' || $validated['jenis'] === 'dinamis_pendidikan') {
+            if (($validated['kode'] ?? null) !== 'tunjangan_pendidikan' || $validated['jenis'] !== 'dinamis_pendidikan') {
+                return back()->withErrors(['jenis' => 'Komponen Tunjangan Pendidikan harus memakai perhitungan Poin Pendidikan dan kode tunjangan_pendidikan.'])->withInput();
+            }
+            if (! empty($validated['unit_sekolah_id']) || ! empty($validated['applies_to_status_kepegawaian'])) {
+                return back()->withErrors(['unit_sekolah_id' => 'Cakupan unit dan status Tunjangan Pendidikan diatur oleh master pendidikan dan unit utama pegawai.'])->withInput();
+            }
+        }
+
         if (($validated['jenis'] ?? null) === 'dinamis_ekskul') {
             app(MataPelajaranScope::class)->assertAvailable($validated['mata_pelajaran_id'], $validated['unit_sekolah_id'] ?? null);
         }
@@ -155,6 +176,9 @@ class KomponenGajiController extends Controller
         }
 
         if (! isset($validated['tampil_di_matrix'])) {
+            $validated['tampil_di_matrix'] = false;
+        }
+        if ($validated['jenis'] === 'dinamis_pendidikan') {
             $validated['tampil_di_matrix'] = false;
         }
         if (! isset($validated['urutan'])) {

@@ -5,6 +5,7 @@ use App\Http\Controllers\ApprovalPolicyController;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DokumenController;
+use App\Http\Controllers\EducationReferenceController;
 use App\Http\Controllers\HariLiburController;
 use App\Http\Controllers\JabatanController;
 use App\Http\Controllers\JadwalController;
@@ -262,6 +263,14 @@ Route::middleware('auth:web_admin')->group(function () {
     Route::put('skala-masa-bakti/{skalaMasaBakti}', [SkalaMasaBaktiController::class, 'update'])
         ->middleware(['throttle:60,1', 'can:manage_payroll'])
         ->name('skala-masa-bakti.update');
+    Route::get('payroll/education-reference', [EducationReferenceController::class, 'index'])
+        ->middleware('can:manage_payroll')->name('education-reference.index');
+    Route::put('payroll/education-reference/levels/{educationLevel}', [EducationReferenceController::class, 'updateLevel'])
+        ->middleware(['throttle:30,1', 'can:manage_payroll'])->name('education-reference.levels.update');
+    Route::post('payroll/education-reference/rates', [EducationReferenceController::class, 'storeRate'])
+        ->middleware(['throttle:30,1', 'can:manage_payroll'])->name('education-reference.rates.store');
+    Route::put('payroll/education-reference/rates/{unitEducationRate}', [EducationReferenceController::class, 'updateRate'])
+        ->middleware(['throttle:30,1', 'can:manage_payroll'])->name('education-reference.rates.update');
     Route::resource('tugas-luar', TugasLuarController::class)->only(['index', 'store', 'destroy'])->middleware(['throttle:60,1', 'can:manage_master_data']);
 
     // Payroll Reference (lookup_reference komponen gaji)
