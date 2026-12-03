@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Head } from '@inertiajs/react';
 import axios from 'axios';
-import { Download, Search } from 'lucide-react';
+import { Download, Maximize2, Minimize2, Search } from 'lucide-react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, PageHeader } from '@/Components/AdminUI';
 import TeachingCalculation from './Partials/TeachingCalculation';
@@ -19,6 +19,19 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
     const [exporting, setExporting] = useState(false);
     const [error, setError] = useState('');
     const pending = useRef(null);
+    const tablePanel = useRef(null);
+    const [fullscreen, setFullscreen] = useState(false);
+    useEffect(() => {
+        const sync = () => setFullscreen(Boolean(document.fullscreenElement) && document.fullscreenElement === tablePanel.current);
+        document.addEventListener('fullscreenchange', sync);
+        return () => document.removeEventListener('fullscreenchange', sync);
+    }, []);
+    const toggleFullscreen = async () => {
+        try {
+            if (document.fullscreenElement === tablePanel.current) await document.exitFullscreen();
+            else await tablePanel.current.requestFullscreen();
+        } catch { setError('Mode layar penuh tidak tersedia pada browser ini. Tabel tetap dapat digeser.'); }
+    };
     useEffect(() => () => pending.current?.abort(), []);
     const people = useMemo(() => pegawai.filter((person) => person.unit_ids.includes(Number(filter.unit_sekolah_id))), [pegawai, filter.unit_sekolah_id]);
 
@@ -59,7 +72,7 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
 
     return <AdminShell user={auth.user} header={<h2 className="page-title">Rekap Kerja Pegawai</h2>}>
         <Head title="Rekap Kerja Pegawai" />
-        <div className="mx-auto w-full max-w-7xl space-y-5">
+        <div className="w-full min-w-0 space-y-5">
             <PageHeader eyebrow="Laporan" title="Rekap Kerja Pegawai" description="Lihat kehadiran, mengajar, pengawasan, dan piket per pegawai dalam satu periode." />
             <Card className="p-4 sm:p-5">
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -88,19 +101,25 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
                     <Button variant="secondary" disabled={!result || loading || exporting} onClick={download}><Download className="h-4 w-4" /> {exporting ? 'Membuat Excel…' : 'Unduh Excel'}</Button>
                 </div>
             </Card>
-            {result && <Card className="overflow-hidden">
-                <div className="border-b border-border p-4">
+            {result && <div ref={tablePanel} className={fullscreen ? 'h-screen bg-white p-3' : ''}><Card className={`overflow-hidden ${fullscreen ? 'flex h-full flex-col' : ''}`}>
+                <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-border p-4">
+                    <div>
                     <h3 className="font-bold text-text-primary">{count(result.total)} pegawai</h3>
                     <p className="text-xs text-text-muted">Kehadiran kantor dihitung per hari. Mengajar dihitung dalam JP; pengawasan dan piket dalam sesi. Klik nama pegawai untuk rincian dan perhitungan.</p>
+                    </div>
+                    <Button variant="secondary" onClick={toggleFullscreen} aria-pressed={fullscreen}>
+                        {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                        {fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
+                    </Button>
                 </div>
-                <div className="overflow-x-auto">
-                    <table className="min-w-full text-sm">
+                <div tabIndex={0} role="region" aria-label="Tabel rekap kerja pegawai, geser untuk melihat kolom lain" className={`overflow-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${fullscreen ? 'min-h-0 flex-1' : 'max-h-[75vh]'}`}>
+                    <table className="w-full min-w-[1120px] text-sm">
                         <thead className="bg-surface text-left text-xs text-text-muted"><tr>
-                            {['Pegawai', 'Kehadiran', 'Ketidakhadiran', 'Presensi pulang', 'Mengajar', 'Pengawasan ujian', 'Piket'].map((heading) => <th key={heading} scope="col" className="whitespace-nowrap px-3 py-2">{heading}</th>)}
+                            {['Pegawai', 'Kehadiran', 'Ketidakhadiran', 'Presensi pulang', 'Mengajar', 'Pengawasan ujian', 'Piket'].map((heading, index) => <th key={heading} scope="col" className={`sticky top-0 bg-surface px-4 py-3 ${index === 0 ? 'left-0 z-30 w-56 min-w-[13rem] border-r border-border' : 'z-20'}`}>{heading}</th>)}
                         </tr></thead>
                         <tbody className="divide-y divide-border">{result.employees.map((person) => <Fragment key={person.id}>
                             <tr>
-                                <td className="px-3 py-3"><button type="button" aria-expanded={opened === person.id} onClick={() => setOpened(opened === person.id ? null : person.id)} className="font-semibold text-primary underline-offset-2 hover:underline">{person.nama}</button></td>
+                                <td className="sticky left-0 z-10 min-w-[13rem] border-r border-border bg-white px-4 py-3 align-top"><button type="button" aria-expanded={opened === person.id} onClick={() => setOpened(opened === person.id ? null : person.id)} className="min-h-11 w-full break-words text-left font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{person.nama}<span className="mt-1 block text-xs font-normal">{opened === person.id ? 'Tutup rincian' : 'Lihat rincian'}</span></button></td>
                                 <td className="min-w-52 px-3 py-3">Hadir {person.hadir + person.telat} dari {person.hari_kerja} hari kerja<span className="mt-1 block text-xs text-text-secondary">{person.hadir} tepat waktu; {person.telat} terlambat</span><p className="mt-2 text-xs">Nilai sesuai aturan unit: {person.persen}%</p><AttendanceFormula person={person} /></td>
                                 <td className="min-w-44 px-3 py-3">Sakit {person.sakit} hari<span className="block">Izin {person.izin}; cuti {person.cuti} hari</span><span className="block">Tanpa kehadiran {person.alpa} hari</span></td>
                                 <td className="min-w-40 px-3">{person.summary.belum_pulang ? `${person.summary.belum_pulang} hari tanpa presensi pulang` : 'Tidak ada presensi pulang yang kurang'}</td>
@@ -131,7 +150,7 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
                     <span>Halaman {result.page} dari {Math.ceil(result.total / result.per_page)}</span>
                     <div className="flex gap-2"><Button variant="secondary" disabled={loading || result.page <= 1} onClick={() => preview(result.page - 1)}>Sebelumnya</Button><Button variant="secondary" disabled={loading || result.page * result.per_page >= result.total} onClick={() => preview(result.page + 1)}>Berikutnya</Button></div>
                 </div>}
-            </Card>}
+            </Card></div>}
         </div>
     </AdminShell>;
 }
