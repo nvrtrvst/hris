@@ -14,6 +14,7 @@ use App\Models\KpiEvaluation;
 use App\Models\KpiTemplate;
 use App\Models\LaporanPiket;
 use App\Models\MataPelajaran;
+use App\Models\PayrollPreparation;
 use App\Models\PayrollReferenceType;
 use App\Models\PayrollReferenceValue;
 use App\Models\Pegawai;
@@ -40,6 +41,7 @@ use App\Models\UnitLokasi;
 use App\Models\UnitPresensiModeHistory;
 use App\Models\UnitSekolah;
 use App\Models\User;
+use App\Services\PayrollPreparationCalculator;
 use Database\Seeders\KpiTemplateSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -167,6 +169,7 @@ class RouteSmokeTest extends TestCase
         'skala-masa-bakti.index' => 'Payroll/SkalaMasaBakti',
         'reference-types.index' => 'Payroll/ReferenceTypes',
         'education-reference.index' => 'Payroll/EducationReference',
+        'payroll-preparation.index' => 'Payroll/Preparation',
         'unit-sekolah.index' => 'UnitSekolah/Index',
         'unit-sekolah.create' => 'UnitSekolah/Create',
         'unit-sekolah.edit' => 'UnitSekolah/Edit',
@@ -246,6 +249,7 @@ class RouteSmokeTest extends TestCase
      * dll). Jika fixture diubah, update map ini agar tetap sinkron.
      */
     private const INERTIA_PROPS = [
+        'payroll-preparation.index' => ['units' => true, 'employees' => true, 'filters' => true, 'sources' => true, 'preparations' => true],
         // ── Admin (web_admin) ──
         'dashboard' => [
             'roleType' => true,
@@ -577,6 +581,8 @@ class RouteSmokeTest extends TestCase
 
     private UnitEducationRate $unitEducationRate;
 
+    private PayrollPreparation $preparation;
+
     private PayrollReferenceType $disposableReferenceType;
 
     private PayrollReferenceValue $disposableReferenceValue;
@@ -674,6 +680,20 @@ class RouteSmokeTest extends TestCase
             'pendidikan_terakhir' => 'S1',
         ]);
         $this->pegawai->units()->attach($this->unit->id, ['jabatan_id' => $this->jabatan->id, 'is_primary' => true]);
+        $input = [
+            'period' => now()->format('Y-m'), 'scheme' => 'tu', 'workload' => '48',
+            'honor_rate' => '15000', 'attendance_percent' => '100',
+            'education_points' => '13', 'tenure_points' => '3', 'point_rate' => '35000',
+            'transport_dates' => [now()->toDateString()], 'transport_rate' => '3000',
+            'position_allowance' => '0', 'operational_allowance' => '0', 'education_allowance' => '0',
+            'homeroom_allowance' => '0', 'other_deduction' => '0', 'notes' => 'Penetapan simulasi smoke test',
+        ];
+        $this->preparation = PayrollPreparation::create([
+            'unit_sekolah_id' => $this->unit->id, 'pegawai_id' => $this->pegawai->id,
+            'period' => now()->startOfMonth()->toDateString(), 'scheme' => 'tu', 'created_by' => $this->superadmin->id,
+            'snapshot' => ['employee_name' => $this->pegawai->nama_lengkap, 'unit_name' => $this->unit->nama,
+                'input' => $input, 'result' => (new PayrollPreparationCalculator)->calculate($input)],
+        ]);
         $this->pegawai->mapels()->attach($this->mapel->id, ['unit_sekolah_id' => $this->unit->id]);
 
         $this->piketArea = PiketArea::create([
@@ -1478,6 +1498,9 @@ class RouteSmokeTest extends TestCase
     private function payloadFor(string $name): array
     {
         return match ($name) {
+            'payroll-preparation.store' => array_merge($this->preparation->snapshot['input'], [
+                'unit' => $this->unit->id, 'pegawai' => $this->pegawai->id,
+            ]),
             'profile.update', 'presensi.profile.update' => [
                 'name' => 'Nama Diperbarui',
                 'email' => $name === 'presensi.profile.update' ? $this->mobileUser->email : $this->superadmin->email,
@@ -1845,6 +1868,7 @@ class RouteSmokeTest extends TestCase
             'skalaMasaBakti' => $this->disposableSkala->id,
             'educationLevel' => $this->educationLevel->id,
             'unitEducationRate' => $this->unitEducationRate->id,
+            'preparation' => $this->preparation->id,
             'reference_type' => $this->disposableReferenceType->id,
             'value' => $this->disposableReferenceValue->id,
             'mata_pelajaran' => $routeName === 'mata-pelajaran.destroy' ? $this->disposableMapel->id : $this->mapel->id,
@@ -1896,6 +1920,7 @@ class RouteSmokeTest extends TestCase
         ];
 
         return match ($name) {
+            'payroll-preparation.index' => ['unit' => $this->unit->id, 'pegawai' => $this->pegawai->id, 'period' => now()->format('Y-m')],
             'laporan.preview', 'laporan.presensi', 'laporan.penggajian', 'laporan.lemburan', 'laporan.rekap-mengajar', 'laporan.rekap-kehadiran', 'laporan.rekap-kehadiran-harian', 'laporan.pdf' => array_merge(['type' => 'presensi'], $range),
             'laporan.detail-harian' => array_merge(['type' => 'detail_harian'], $range),
             'laporan.mengajar-harian' => array_merge(['type' => 'mengajar_harian'], $range),
