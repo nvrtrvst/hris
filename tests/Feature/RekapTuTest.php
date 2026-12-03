@@ -117,6 +117,29 @@ class RekapTuTest extends TestCase
         $sessions = $result['employees'][0]['detail'][0]['mengajar'];
         $this->assertTrue($sessions[0]['perlu_periksa']);
         $this->assertEquals(0, $sessions[1]['masuk_jp']);
+
+        // Reproduce the production case: two attended JP and four alpa rows.
+        $unit->update(['durasi_jp' => 40]);
+        $teaching->update(['jam_mulai' => '08:10', 'jam_selesai' => '08:50']);
+        $missing->update(['jam_mulai' => '08:50', 'jam_selesai' => '09:30']);
+        Presensi::where('jadwal_id', $teaching->id)->update(['jam_masuk' => '08:12:33']);
+        Presensi::where('jadwal_id', $missing->id)->update(['status' => 'hadir', 'jam_masuk' => '08:50:00']);
+        foreach (['10:30', '11:10', '13:40', '14:20'] as $start) {
+            $slot = $teaching->replicate();
+            $slot->jam_mulai = $start;
+            $slot->jam_selesai = Carbon::parse($start)->addMinutes(40)->format('H:i');
+            $slot->save();
+            Presensi::create([
+                'pegawai_id' => $person->id, 'unit_sekolah_id' => $unit->id,
+                'jadwal_id' => $slot->id, 'tanggal' => '2026-11-30',
+                'tipe_presensi' => 'mengajar',
+            ])->forceFill(['status' => 'alpa'])->save();
+        }
+        $result = app(RekapTuService::class)->build($unit->id, '2026-11-30', '2026-11-30', $person->id);
+        $summary = $result['employees'][0]['summary'];
+        $this->assertSame(1.94, $summary['jp_tercatat']);
+        $this->assertSame(2.0, $summary['jp_hadir']);
+        $this->assertSame(6.0, $summary['jp_terjadwal']);
     }
 
     private function unit(string $name): UnitSekolah

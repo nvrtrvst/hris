@@ -36,7 +36,10 @@ class RekapTuExport implements WithMultipleSheets
         }
 
         $sessions = [];
+        $formulas = [];
         foreach ($this->employees as $employee) {
+            $bobot = $employee['rumus']['bobot'];
+            $formulas[] = [$employee['nama'], $employee['rumus']['hari_berbobot'], $employee['hari_kerja'], $employee['persen'], $bobot['sakit_surat'], $bobot['sakit_tanpa_surat'], $bobot['izin'], $bobot['cuti']];
             foreach ($employee['detail'] as $day) {
                 foreach ($day['mengajar'] as $slot) {
                     $sessions[] = [$employee['nama'], $day['tanggal'], $slot['label'], $slot['jadwal_mulai'], $slot['jadwal_selesai'], $slot['presensi_masuk'] ?: '-', $slot['status_sumber'] ?: 'Tidak ada presensi', $slot['durasi_jp'], $slot['hadir_jp'], round($slot['masuk_min'], 4), round($slot['masuk_jp'], 4), $slot['perlu_periksa'] ? 'Periksa status hadir yang melewati jam mulai' : '-'];
@@ -57,6 +60,7 @@ class RekapTuExport implements WithMultipleSheets
             ]),
             new RekapTuSheet('Rekap Pegawai', ['Pegawai', 'Hari Kerja', 'Tepat Waktu (Hari)', 'Terlambat (Hari)', 'Sakit (Hari)', 'Izin (Hari)', 'Cuti (Hari)', 'Tanpa Kehadiran (Hari)', 'Kehadiran Berbobot (%)', 'Tidak Presensi Pulang (Hari)', 'JP Terjadwal', 'Durasi Diperhitungkan (JP)', 'Pengawasan Terjadwal', 'Pengawasan Hadir', 'Piket Terjadwal', 'Piket Hadir', 'JP Dihadiri'], $summary),
             new RekapTuSheet('Perhitungan Mengajar', ['Pegawai', 'Tanggal', 'Pelajaran', 'Mulai Jadwal', 'Selesai Jadwal', 'Presensi Masuk', 'Status Sumber', 'Menit per JP', 'JP Dihadiri', 'Menit Diperhitungkan', 'Durasi Diperhitungkan (JP)', 'Pemeriksaan'], $sessions),
+            new RekapTuSheet('Rumus Kehadiran', ['Pegawai', 'Hari Berbobot', 'Hari Kerja', 'Persen Kehadiran', 'Bobot Sakit Lengkap', 'Bobot Sakit Belum Lengkap', 'Bobot Izin', 'Bobot Cuti'], $formulas),
             new RekapTuSheet('Rincian Harian', ['Pegawai', 'Tanggal', 'Hari', 'Status', 'Masuk', 'Pulang', 'JP Terjadwal', 'JP Tercatat', 'Pengawasan Terjadwal', 'Pengawasan Hadir', 'Piket Terjadwal', 'Piket Hadir'], $detail),
         ];
     }
