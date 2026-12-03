@@ -390,6 +390,11 @@ class PayrollBaruTest extends TestCase
         $this->assertEquals(2000000, (float) ($rows['Gaji Pokok'] ?? 0));
         $this->assertEquals(400000, (float) ($rows['Potongan Kehadiran — (Rp 2.000.000 ÷ 5 hari × 1 hari)'] ?? 0));
         $this->assertEquals(100000, (float) ($rows['Transport (4 × Rp 25.000)'] ?? 0));
+        $payroll = Penggajian::where('pegawai_id', $pegawai->id)->where('periode_bulan', '06-2026')->firstOrFail();
+        $snapshot = $payroll->details()->where('nama_komponen', 'Transport (4 × Rp 25.000)')->firstOrFail()->calculation;
+        $this->assertIsArray($snapshot);
+        $this->assertSame('4 hari × Rp 25.000,00', $snapshot['equation']);
+        $this->assertEquals(100000, $snapshot['amount']);
     }
 
     public function test_non_guru_tanpa_jadwal_hari_kerja_dari_unit(): void
