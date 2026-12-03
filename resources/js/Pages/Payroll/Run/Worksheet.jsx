@@ -6,8 +6,9 @@ import Modal from '@/Components/Modal';
 import axios from 'axios';
 import { formatRupiah } from '@/Utils/format';
 import RupiahInput from '@/Components/RupiahInput';
-import WorksheetColumnHeader from './WorksheetColumnHeader';
 import WorksheetRowDetails from './WorksheetRowDetails';
+import PreparationWorksheet from '../Partials/PreparationWorksheet';
+import { activeMatrixRows } from './activeMatrixRows';
 import { componentGroup, GROUPS, payrollError } from './worksheetPresentation';
 import {
     ArrowLeft,
@@ -36,9 +37,6 @@ const STEPS = [
 ];
 
 /** Identitas unik kolom = tipe + nama (ad-hoc dgn nama sama + tipe sama = 1 kolom). */
-const pegawaiInitials = (nama = '') =>
-    nama.split(' ').map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
-
 export default function RunPayrollWorksheet({ auth, month, year, periode, unit = null }) {
     const canEdit = !auth.permissions?.includes('view_all_units');
     const [rows, setRows] = useState([]);
@@ -46,12 +44,8 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
     const [loadError, setLoadError] = useState('');
     const [search, setSearch] = useState('');
     const [scheme, setScheme] = useState('all');
-    const [expandedRow, setExpandedRow] = useState(null);
     const [wide, setWide] = useState(false);
     const [rowErrors, setRowErrors] = useState({});
-    const [inspectedColumn, setInspectedColumn] = useState(null);
-    const [columnInfoOpen, setColumnInfoOpen] = useState(false);
-    const inspectColumn = (column) => { setInspectedColumn(column); setColumnInfoOpen(true); };
 
     // Status simpan per baris: undefined | 'saving' | 'saved' | 'error'
     const [saveState, setSaveState] = useState({});
@@ -126,7 +120,6 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
 
         return cols.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
     }, [rows]);
-    const columnGroups = useMemo(() => GROUPS.map((name) => ({ name, count: columns.filter((col) => col.group === name).length })).filter((group) => group.count), [columns]);
 
     // ── Index O(1): penggajianId → (kolomKey → index detail) ──
     const detailIndexByRow = useMemo(() => {
@@ -166,6 +159,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
             return (scheme === 'all' || r.employee_group === scheme) && (nama.includes(q) || nuptk.includes(q));
         });
     }, [rows, search, scheme]);
+    const matrixRows = useMemo(() => activeMatrixRows(filteredRows), [filteredRows]);
 
     const summary = useMemo(() => {
         let pendapatan = 0;
@@ -179,12 +173,6 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
         return { pegawai: filteredRows.length, pendapatan, potongan, bersih: pendapatan - potongan };
     }, [filteredRows]);
     const allNet = useMemo(() => [...bersihByRow.values()].reduce((sum, amount) => sum + amount, 0), [bersihByRow]);
-    const columnTotals = useMemo(() => {
-        const totals = new Map();
-        filteredRows.forEach((row) => row.details.forEach((detail) => totals.set(keyOf(detail), (totals.get(keyOf(detail)) || 0) + Number(detail.nominal || 0))));
-        return totals;
-    }, [filteredRows, repeatedComponents]);
-
     const dirtyCount = dirtyIds.size;
 
     // ── Mutasi sel ──
@@ -474,81 +462,47 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                 </div>
                                 <p className="border-b border-border px-4 py-2 text-xs text-slate-700">Klik nama pegawai atau Rincian hitung pada sel untuk melihat rumus dan sumber. Draft lama dapat belum memiliki rincian rumus. Ringkasan bawah mengikuti filter; finalisasi tetap mencakup seluruh draft pada unit/periode ini.</p>
 
-                                <div role="region" aria-label="Tabel gaji, geser untuk melihat komponen lainnya" tabIndex={0} className="max-h-[72vh] overflow-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                                    <table className="w-full table-fixed border-separate border-spacing-0 max-sm:[&_.right-0]:static" style={{ minWidth: 440 + columns.length * 184 }}>
-                                        <colgroup><col style={{ width: 260 }} />{columns.map((col) => <col key={col.key} style={{ width: 184 }} />)}<col style={{ width: 180 }} /></colgroup>
-                                        <thead>
-                                            <tr className="h-9">
-                                                <th rowSpan={2} scope="col" className="sticky left-0 top-0 z-40 border-b border-r border-border bg-surface px-4 py-3 text-left text-sm font-semibold text-text-primary">
-                                                    Pegawai
-                                                </th>
-                                                {columnGroups.map((group) => <th key={group.name} scope="colgroup" colSpan={group.count} className="sticky top-0 z-30 h-9 border-b border-r border-border bg-slate-100 px-3 text-left text-xs font-semibold text-slate-800">{group.name}</th>)}
-                                                <th rowSpan={2} scope="col" className="sticky right-0 top-0 z-40 border-b border-l border-primary/20 bg-primary-50 px-4 py-3 text-right text-sm font-bold text-primary">Gaji bersih<span className="mt-1 block text-xs font-normal text-text-secondary">Pendapatan dikurangi potongan</span></th>
-                                            </tr>
-                                            <tr>
-                                                {columns.map((col) => <WorksheetColumnHeader key={col.key} column={col} canEdit={canEdit} onInspect={inspectColumn} onRemove={removeAdHocColumn} />)}
-                                            </tr>
-                                        </thead>
-                                        <tbody className="bg-white divide-y divide-border/50">
-                                            {filteredRows.map((p, pIdx) => (
-                                                <React.Fragment key={p.id}><tr className={`group transition-colors ${pIdx % 2 !== 0 ? 'bg-surface/50' : 'bg-white'} hover:bg-primary-50/30`}>
-                                                    <td className={`sticky left-0 z-10 px-3 py-2 whitespace-nowrap border-r border-border ${pIdx % 2 !== 0 ? 'bg-surface' : 'bg-white'} group-hover:bg-primary-50`}>
-                                                        <div className="flex items-center gap-2">
-                                                            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold ${pIdx % 3 === 0 ? 'bg-emerald-100 text-emerald-700' : pIdx % 3 === 1 ? 'bg-sky-100 text-sky-700' : 'bg-purple-100 text-purple-700'}`}>
-                                                                {pegawaiInitials(p.pegawai?.nama_lengkap)}
-                                                            </span>
-                                                            <div className="min-w-0">
-                                                                <button type="button" aria-expanded={expandedRow === p.id} onClick={() => setExpandedRow(expandedRow === p.id ? null : p.id)} className="min-h-9 whitespace-normal break-words text-left text-sm font-semibold text-primary underline-offset-4 hover:underline">{p.pegawai?.nama_lengkap || 'Nama belum tersedia'}</button>
-                                                                <p className="whitespace-normal text-xs text-slate-700">{p.employee_group === 'guru' ? 'Guru' : p.employee_group === 'tu' ? 'TU/non-guru' : 'Skema belum dikenali'} · {p.pegawai?.jabatans?.map((job) => job.nama).join(', ') || 'Jabatan belum diisi'}</p>
-                                                                <div className="text-[9px] text-text-muted">
-                                                                    {p.pegawai?.units?.[0]?.singkatan || p.pegawai?.units?.[0]?.nama || p.pegawai?.nuptk || '-'}
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                        <SaveStateChip row={p} />
-                                                    </td>
-                                                    {columns.map((col) => {
-                                                        const idx = detailIndexByRow.get(p.id)?.get(col.key);
-
-                                                        if (idx !== undefined) {
-                                                            const detail = p.details[idx];
-
-                                                            return (
-                                                                <td key={col.key} className="relative px-2 py-2 whitespace-nowrap border-r border-border focus-within:bg-primary-50/30 transition-colors">
-                                                                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2">
-                                                                        <span className="text-[9px] text-text-muted">Rp</span>
+<div className="p-3">
+                                    <PreparationWorksheet
+                                        active
+                                        rows={matrixRows}
+                                        filters={{ period: periode, unit }}
+                                        renderStatus={(row) => <SaveStateChip row={row} />}
+                                        renderDetails={(row) => (
+                                            <div className="space-y-4">
+                                                {canEdit && (
+                                                    <section aria-label={`Edit komponen gaji ${row.pegawai?.nama_lengkap}`}>
+                                                        <h3 className="mb-2 font-semibold">Ubah nominal komponen</h3>
+                                                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                                            {row.details.map((detail) => {
+                                                                const key = keyOf(detail);
+                                                                const column = columns.find((item) => item.key === key);
+                                                                return (
+                                                                    <div key={key} className="rounded-lg border border-slate-200 bg-white p-3">
+                                                                        <label className="mb-1 block text-sm font-medium">{detail.nama_komponen}</label>
+                                                                        <RupiahInput
+                                                                            className="input-field w-full"
+                                                                            value={detail.nominal}
+                                                                            onChange={(value) => column && updateCell(row.id, column, value)}
+                                                                            onBlur={() => saveRow(row)}
+                                                                            onKeyDown={(event) => { if (event.key === 'Enter') event.target.blur(); }}
+                                                                            aria-label={`${detail.nama_komponen}, ${row.pegawai?.nama_lengkap}`}
+                                                                        />
+                                                                        {!detail.komponen_gaji_id && (
+                                                                            <button type="button" className="mt-2 min-h-9 text-sm font-semibold text-rose-700 underline" onClick={() => removeAdHocColumn({ key, nama_komponen: detail.nama_komponen })}>
+                                                                                Hapus komponen khusus
+                                                                            </button>
+                                                                        )}
                                                                     </div>
-                                                                    <RupiahInput
-                                                                        readOnly={!canEdit}
-                                                                        className="input-field w-full rounded-none border-0 border-b border-transparent bg-transparent py-1 pl-5 pr-2 text-right text-sm shadow-none hover:border-border focus:border-primary focus:ring-0"
-                                                                        value={detail.nominal}
-                                                                        onChange={(value) => updateCell(p.id, col, value)}
-                                                                        onBlur={() => saveRow(p)}
-                                                                        onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
-                                                                        aria-label={`${col.nama_komponen}, ${p.pegawai?.nama_lengkap}`}
-                                                                    />
-                                                                    <button type="button" onClick={() => setExpandedRow(expandedRow === p.id ? null : p.id)} className="relative z-10 mt-1 min-h-8 w-full whitespace-normal text-right text-[11px] text-primary underline underline-offset-2">{detail.calculation && Number(detail.nominal) !== Number(detail.calculation.amount) ? 'Diubah manual · rincian' : 'Rincian hitung'}</button>
-                                                                </td>
-                                                            );
-                                                        }
-
-                                                        return <td key={col.key} className="border-r border-border px-2 py-2 text-center text-[9px] text-text-muted">-</td>;
-                                                    })}
-                                                    <td className={`sticky right-0 z-10 whitespace-nowrap border-l border-primary/20 px-3 py-2 text-right text-sm font-bold text-primary ${pIdx % 2 !== 0 ? 'bg-primary-100' : 'bg-primary-50'} group-hover:bg-primary-100`}>
-                                                        {formatRupiah(bersihByRow.get(p.id))}
-                                                    </td>
-                                                </tr>{expandedRow === p.id && <WorksheetRowDetails row={p} columnsCount={columns.length} />}</React.Fragment>
-                                            ))}
-                                            {filteredRows.length === 0 && (
-                                                <tr>
-                                                    <td colSpan={columns.length + 2} className="px-6 py-12 text-center text-sm text-text-muted">
-                                                        Tidak ada pegawai yang cocok dengan pencarian.
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </tbody>
-                                        <tfoot className="sticky bottom-0 z-30"><tr className="font-semibold"><th scope="row" className="sticky left-0 z-40 border-r border-t border-border bg-slate-100 p-3 text-left text-sm">Jumlah {filteredRows.length} pegawai</th>{columns.map((col) => <td key={col.key} className="border-r border-t border-border bg-slate-100 p-3 text-right text-sm tabular-nums">{formatRupiah(columnTotals.get(col.key) || 0)}</td>)}<td className="sticky right-0 z-40 border-l border-t border-border bg-teal-100 p-3 text-right text-sm tabular-nums">{formatRupiah(summary.bersih)}</td></tr></tfoot>
-                                    </table>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </section>
+                                                )}
+                                                <WorksheetRowDetails row={row} contentOnly />
+                                            </div>
+                                        )}
+                                    />
                                 </div>
                             </>
                         )}
@@ -631,19 +585,6 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                         <Button type="submit">Tambah Kolom</Button>
                     </div>
                 </form>
-            </Modal>
-            <Modal show={columnInfoOpen} onClose={() => setColumnInfoOpen(false)} maxWidth="lg">
-                <div className="space-y-4 p-6">
-                    <div className="flex items-start justify-between gap-3">
-                        <h2 className="text-lg font-bold text-primary">Rincian komponen gaji</h2>
-                        <button type="button" onClick={() => setColumnInfoOpen(false)} className="rounded p-2 text-text-secondary hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" aria-label="Tutup rincian komponen"><X className="h-5 w-5" /></button>
-                    </div>
-                    <p className="text-sm font-semibold text-text-secondary">{inspectedColumn?.tipe === 'pendapatan' ? 'Pendapatan: menambah gaji' : 'Potongan: mengurangi gaji'}</p>
-                    <p className="whitespace-pre-wrap break-words rounded-lg border border-border bg-surface p-4 text-sm leading-relaxed text-text-primary">{inspectedColumn?.nama_komponen}</p>
-                    <p className="text-sm font-semibold">{inspectedColumn?.calculation?.formula || 'Dasar hitung belum tersimpan pada draft ini.'}</p>
-                    <p className="text-sm text-text-secondary">Nama dan keterangan lengkap sesuai rincian gaji periode ini. Nominal setiap pegawai tersedia pada sel di bawah kolom tersebut.</p>
-                    <div className="flex justify-end"><Button variant="secondary" onClick={() => setColumnInfoOpen(false)}>Tutup</Button></div>
-                </div>
             </Modal>
             <Modal show={canEdit && Boolean(confirmAction)} onClose={() => !confirmBusy && setConfirmAction(null)} maxWidth="md">
                 <div className="space-y-4 p-6">

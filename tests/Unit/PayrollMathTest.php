@@ -420,6 +420,7 @@ class PayrollMathTest extends TestCase
         $this->assertSame(500000.0, $nominal);
         $this->assertSame('JP dibayar bulan ini × tarif/JP', $controller->calculation()['formula']);
         $this->assertSame('10,0000 JP × Rp 50.000,00', $controller->calculation()['equation']);
+        $this->assertSame(['quantity' => 10.0, 'quantity_unit' => 'JP/bulan', 'rate' => 50000], $controller->calculation()['inputs']);
     }
 
     public function test_lookup_reference_uses_pegawai_attribute(): void

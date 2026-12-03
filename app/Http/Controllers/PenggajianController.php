@@ -341,7 +341,8 @@ class PenggajianController extends Controller
                             'calculation' => $komponen->jenis === 'dinamis_pendidikan'
                                 ? $this->calculationSnapshot('Pendidikan & masa bakti', 'Poin pendidikan × pengali',
                                     $educationContext['details'][$pegawai->id]['points'].' × Rp '.number_format($educationContext['details'][$pegawai->id]['rate'], 2, ',', '.'),
-                                    'Referensi pendidikan dan tarif unit yang berlaku saat draft dibuat.', $nominal)
+                                    'Referensi pendidikan dan tarif unit yang berlaku saat draft dibuat.', $nominal,
+                                    ['education_points' => $educationContext['details'][$pegawai->id]['points'], 'point_rate' => $educationContext['details'][$pegawai->id]['rate']])
                                 : ($this->componentCalculation ? array_merge($this->componentCalculation, ['amount' => $nominal]) : null),
                             'is_taxable' => (bool) $komponen->is_taxable,
                         ];
@@ -1268,7 +1269,8 @@ class PenggajianController extends Controller
 
                 $this->componentCalculation = $this->calculationSnapshot('Transport', 'Hari kantor tercatat × tarif/hari',
                     $hariKantor.' hari × Rp '.number_format($rateHarian, 2, ',', '.'),
-                    'Tanggal masuk kantor yang memenuhi aturan payroll saat draft dibuat, dihitung sekali per tanggal.', $rateHarian * $hariKantor);
+                    'Tanggal masuk kantor yang memenuhi aturan payroll saat draft dibuat, dihitung sekali per tanggal.', $rateHarian * $hariKantor,
+                    ['days' => $hariKantor, 'rate' => $rateHarian]);
 
                 return (float) ($rateHarian * $hariKantor);
             }
@@ -1391,7 +1393,8 @@ class PenggajianController extends Controller
             $nominal = $rate * $totalHoursMonthly;
             $this->componentCalculation = $this->calculationSnapshot('Honor kerja', 'JP dibayar bulan ini × tarif/JP',
                 number_format($totalHoursMonthly, 4, ',', '.').' JP × Rp '.number_format((float) $rate, 2, ',', '.'),
-                'JP dari jadwal dan syarat bayar: '.$syarat.'. Periode '.$periodeStart->toDateString().' sampai '.$attendanceCutoff->toDateString().'. Ini JP bulanan, bukan beban JP mingguan.', $nominal);
+                'JP dari jadwal dan syarat bayar: '.$syarat.'. Periode '.$periodeStart->toDateString().' sampai '.$attendanceCutoff->toDateString().'. Ini JP bulanan, bukan beban JP mingguan.', $nominal,
+                ['quantity' => $totalHoursMonthly, 'quantity_unit' => 'JP/bulan', 'rate' => $rate]);
         } elseif ($komponen->jenis === 'dinamis_lembur') {
             $rate = $pegawaiKomponens->has($komponen->id) && $pegawaiKomponens[$komponen->id]->pivot->nominal !== null
                 ? $pegawaiKomponens[$komponen->id]->pivot->nominal
@@ -1514,9 +1517,9 @@ class PenggajianController extends Controller
         return (float) $nominal;
     }
 
-    protected function calculationSnapshot(string $group, string $formula, string $equation, string $source, float $amount): array
+    protected function calculationSnapshot(string $group, string $formula, string $equation, string $source, float $amount, array $inputs = []): array
     {
-        return ['group' => $group, 'formula' => $formula, 'equation' => $equation, 'source' => $source, 'amount' => round($amount, 2)];
+        return ['group' => $group, 'formula' => $formula, 'equation' => $equation, 'source' => $source, 'amount' => round($amount, 2), 'inputs' => $inputs];
     }
 
     /**
