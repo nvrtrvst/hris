@@ -2,9 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Exports\RekapTuExport;
 use App\Models\Jabatan;
 use App\Models\Jadwal;
+use App\Models\LaporanPiket;
+use App\Models\MataPelajaran;
 use App\Models\Pegawai;
+use App\Models\PegawaiMapel;
+use App\Models\PiketPetugas;
+use App\Models\PiketSesi;
 use App\Models\Presensi;
 use App\Models\UnitSekolah;
 use App\Models\User;
@@ -140,6 +146,34 @@ class RekapTuTest extends TestCase
         $this->assertSame(1.94, $summary['jp_tercatat']);
         $this->assertSame(2.0, $summary['jp_hadir']);
         $this->assertSame(6.0, $summary['jp_terjadwal']);
+
+        $mapel = MataPelajaran::create(['nama' => 'Matematika', 'unit_sekolah_id' => $unit->id]);
+        $assignment = PegawaiMapel::create(['pegawai_id' => $person->id, 'unit_sekolah_id' => $unit->id, 'mata_pelajaran_id' => $mapel->id]);
+        $teaching->update(['pegawai_mapel_id' => $assignment->id, 'kelas_label' => 'VII A']);
+        $missing->update(['pegawai_mapel_id' => $assignment->id, 'kelas_label' => 'VII B']);
+        Presensi::where('jadwal_id', $missing->id)->update(['keterangan' => 'auto-cover dari slide JP #1 pukul 08:12']);
+        $sesi = PiketSesi::create(['unit_sekolah_id' => $unit->id, 'tanggal' => '2026-11-30', 'jam_mulai' => '07:00', 'jam_selesai' => '15:00', 'status' => 'incomplete']);
+        PiketPetugas::create(['sesi_id' => $sesi->id, 'pegawai_id' => $person->id, 'peran' => 'area', 'status' => 'aktif']);
+        LaporanPiket::create(['pegawai_id' => $person->id, 'unit_sekolah_id' => $unit->id, 'sesi_id' => $sesi->id, 'tanggal' => '2026-11-30', 'items' => [], 'status' => LaporanPiket::STATUS_DRAFT]);
+        $result = app(RekapTuService::class)->build($unit->id, '2026-11-30', '2026-11-30', $person->id);
+        $employee = $result['employees'][0];
+        $groups = collect($employee['pelajaran']);
+        $this->assertCount(3, $groups);
+        $this->assertEquals(6, $groups->sum('jadwal_jp'));
+        $this->assertEquals(2, $groups->sum('hadir_jp'));
+        $this->assertSame('Matematika', $groups->firstWhere('kelas', 'VII A')['mata_pelajaran']);
+        $this->assertSame('Matematika', $groups->firstWhere('kelas', 'VII B')['mata_pelajaran']);
+        $this->assertStringContainsString('auto-cover', $groups->firstWhere('kelas', 'VII B')['sessions'][0]['sumber_absen']);
+        $this->assertContains('2026-11-30', $employee['tanggal_kehadiran']['hadir']);
+        $this->assertSame(1, $employee['summary']['piket_terjadwal']);
+        $this->assertSame(1, $employee['summary']['piket_hadir']);
+        $this->assertFalse($employee['laporan_piket'][0]['terkirim']);
+        $sheets = (new RekapTuExport([$employee]))->sheets();
+        foreach ($sheets as $sheet) {
+            foreach ($sheet->array() as $values) {
+                $this->assertCount(count($sheet->headings()), $values, $sheet->title());
+            }
+        }
     }
 
     private function unit(string $name): UnitSekolah

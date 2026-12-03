@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use Carbon\Carbon;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
@@ -18,10 +19,33 @@ class RekapTuExport implements WithMultipleSheets
             $employee['sakit'], $employee['izin'], $employee['cuti'], $employee['alpa'],
             $employee['persen'], $employee['summary']['belum_pulang'],
         ], $this->employees);
-        $teaching = array_map(fn ($employee) => [
-            $employee['nama'], $employee['summary']['jp_terjadwal'], $employee['summary']['jp_hadir'],
-            $employee['summary']['jp_tercatat'],
-        ], $this->employees);
+        $teaching = [];
+        $attendanceDates = [];
+        $exams = [];
+        $pickets = [];
+        $reports = [];
+        foreach ($this->employees as $employee) {
+            foreach ($employee['pelajaran'] as $group) {
+                $teaching[] = [$employee['nama'], $group['mata_pelajaran'], $group['kelas'], round($group['jadwal_jp'], 2), round($group['hadir_jp'], 2)];
+            }
+            foreach (['hadir' => 'Hadir tepat waktu', 'telat' => 'Terlambat', 'sakit' => 'Sakit', 'izin' => 'Izin', 'cuti' => 'Cuti', 'alpa' => 'Belum ada absen masuk', 'belum_pulang' => 'Tidak absen pulang'] as $key => $label) {
+                foreach ($employee['tanggal_kehadiran'][$key] as $date) {
+                    $attendanceDates[] = [$employee['nama'], $label, Carbon::parse($date)->locale('id')->translatedFormat('l, d F Y')];
+                }
+            }
+            foreach ($employee['detail'] as $day) {
+                foreach ($day['pengawasan'] as $task) {
+                    $exams[] = [$employee['nama'], $day['tanggal'], $day['hari'], $task['kegiatan'], $task['label'], $task['mulai'], $task['selesai'], $task['masuk'] ?: 'Tidak tercatat', $task['status']];
+                }
+                foreach ($day['piket'] as $task) {
+                    $linked = collect($employee['laporan_piket'])->filter(fn ($report) => $report['tanggal'] === $day['tanggal'] && ((! empty($task['sesi_id']) && $report['sesi_id'] === $task['sesi_id']) || (! empty($task['jadwal_id']) && $report['jadwal_id'] === $task['jadwal_id'])));
+                    $pickets[] = [$employee['nama'], $day['tanggal'], $day['hari'], $task['label'], $task['jadwal_mulai'], $task['jadwal_selesai'], in_array($task['state'], ['ok', 'telat'], true) ? 'Ada bukti kehadiran' : 'Belum ada bukti kehadiran piket', $linked->contains('terkirim', true) ? 'Sudah dikirim' : 'Belum ada laporan terkirim yang terhubung'];
+                }
+            }
+            foreach ($employee['laporan_piket'] as $report) {
+                $reports[] = [$employee['nama'], $report['tanggal'], $report['area'] ?: 'Piket', $report['terkirim'] ? 'Sudah dikirim' : 'Belum dikirim', $report['waktu_kirim'] ?: '-'];
+            }
+        }
         $duties = array_map(fn ($employee) => [
             $employee['nama'],
             $employee['summary']['pengawasan_terjadwal'], $employee['summary']['pengawasan_hadir'],
@@ -56,7 +80,7 @@ class RekapTuExport implements WithMultipleSheets
             $formulas[] = [$employee['nama'], $employee['rumus']['hari_berbobot'], $employee['hari_kerja'], $employee['persen'], $bobot['sakit_surat'], $bobot['sakit_tanpa_surat'], $bobot['izin'], $bobot['cuti']];
             foreach ($employee['detail'] as $day) {
                 foreach ($day['mengajar'] as $slot) {
-                    $sessions[] = [$employee['nama'], $day['tanggal'], $slot['label'], $slot['jadwal_mulai'], $slot['jadwal_selesai'], $slot['presensi_masuk'] ?: '-', $slot['status_sumber'] ?: 'Tidak ada presensi', $slot['durasi_jp'], $slot['hadir_jp'], round($slot['masuk_min'], 4), round($slot['masuk_jp'], 4), $slot['perlu_periksa'] ? 'Periksa status hadir yang melewati jam mulai' : '-'];
+                    $sessions[] = [$employee['nama'], $day['tanggal'], $day['hari'], $slot['mata_pelajaran'], $slot['kelas'], $slot['jadwal_mulai'], $slot['jadwal_selesai'], $slot['presensi_masuk'] ?: 'Tidak tercatat', $slot['status_sumber'] ?: 'Belum ada absen mengajar', $slot['durasi_jp'], $slot['hadir_jp'], round($slot['masuk_min'], 4), round($slot['masuk_jp'], 4), $slot['perlu_periksa'] ? 'Perlu dicek: waktu absen tidak sesuai status' : '-', $slot['sumber_absen'] ?: '-'];
                 }
             }
         }
@@ -74,9 +98,13 @@ class RekapTuExport implements WithMultipleSheets
             ]),
             new RekapTuSheet('Ringkasan Pegawai', ['Pegawai', 'Kehadiran', 'Ketidakhadiran', 'Presensi Pulang', 'Mengajar', 'Pengawasan Ujian', 'Piket'], $summary),
             new RekapTuSheet('Kehadiran Harian', ['Pegawai', 'Hari Kerja', 'Hadir Tepat Waktu (Hari)', 'Hadir Terlambat (Hari)', 'Sakit (Hari)', 'Izin (Hari)', 'Cuti (Hari)', 'Tanpa Kehadiran (Hari)', 'Nilai Kehadiran Sesuai Aturan Unit (%)', 'Tanpa Presensi Pulang (Hari)'], $attendance),
-            new RekapTuSheet('Mengajar', ['Pegawai', 'Jadwal Mengajar (JP)', 'Hadir Mengajar (JP)', 'Waktu Mengajar Setelah Pengurangan Keterlambatan (JP)'], $teaching),
+            new RekapTuSheet('Mengajar per Pelajaran', ['Pegawai', 'Mata Pelajaran', 'Kelas', 'Jadwal (JP)', 'Hadir (JP)'], $teaching),
+            new RekapTuSheet('Tanggal Kehadiran', ['Pegawai', 'Keterangan', 'Hari dan Tanggal'], $attendanceDates),
+            new RekapTuSheet('Pengawasan Ujian', ['Pegawai', 'Tanggal', 'Hari', 'Ujian', 'Ruang', 'Mulai', 'Selesai', 'Absen', 'Keterangan'], $exams),
+            new RekapTuSheet('Kehadiran Piket', ['Pegawai', 'Tanggal', 'Hari', 'Piket', 'Mulai', 'Selesai', 'Kehadiran', 'Laporan'], $pickets),
+            new RekapTuSheet('Laporan Piket', ['Pegawai', 'Tanggal', 'Area', 'Laporan', 'Jam Kirim'], $reports),
             new RekapTuSheet('Pengawasan dan Piket', ['Pegawai', 'Jadwal Pengawasan (Sesi)', 'Hadir Pengawasan (Sesi)', 'Jadwal Piket (Sesi)', 'Hadir Piket (Sesi)'], $duties),
-            new RekapTuSheet('Perhitungan Mengajar', ['Pegawai', 'Tanggal', 'Pelajaran', 'Mulai Jadwal', 'Selesai Jadwal', 'Presensi Masuk', 'Status Sumber', 'Menit per JP', 'JP Dihadiri', 'Menit Diperhitungkan', 'Durasi Diperhitungkan (JP)', 'Pemeriksaan'], $sessions),
+            new RekapTuSheet('Perhitungan Mengajar', ['Pegawai', 'Tanggal', 'Hari', 'Mata Pelajaran', 'Kelas', 'Mulai Jadwal', 'Selesai Jadwal', 'Absen Mengajar', 'Status Tercatat', 'Menit per JP', 'Hadir (JP)', 'Waktu Mengajar (Menit)', 'Waktu Mengajar Setelah Pengurangan (JP)', 'Perlu Dicek', 'Catatan Absen'], $sessions),
             new RekapTuSheet('Rumus Kehadiran', ['Pegawai', 'Hari Berbobot', 'Hari Kerja', 'Persen Kehadiran', 'Bobot Sakit Lengkap', 'Bobot Sakit Belum Lengkap', 'Bobot Izin', 'Bobot Cuti'], $formulas),
             new RekapTuSheet('Rincian Harian', ['Pegawai', 'Tanggal', 'Hari', 'Status', 'Masuk', 'Pulang', 'JP Terjadwal', 'JP Tercatat', 'Pengawasan Terjadwal', 'Pengawasan Hadir', 'Piket Terjadwal', 'Piket Hadir'], $detail),
         ];

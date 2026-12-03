@@ -21,6 +21,7 @@ class RekapTuRequest extends FormRequest
             'end_date' => 'required|date|after_or_equal:start_date|before_or_equal:today',
             'pegawai_id' => 'nullable|integer|exists:pegawai,id',
             'page' => 'nullable|integer|min:1',
+            'include_details' => 'nullable|boolean',
         ];
     }
 

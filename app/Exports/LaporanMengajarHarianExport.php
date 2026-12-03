@@ -87,7 +87,7 @@ class LaporanMengajarHarianExport implements FromCollection, ShouldAutoSize, Wit
             ->when($this->search !== null && $this->search !== '', fn ($q) => $q->whereHas('pegawai', fn ($p) => $p->where('nama_lengkap', 'like', '%'.$this->search.'%')))
             ->get([
                 'pegawai_id', 'jadwal_id', 'unit_sekolah_id', 'tipe_presensi', 'tanggal',
-                'status', 'jam_masuk', 'is_lembur', 'is_tugas_luar',
+                'status', 'jam_masuk', 'is_lembur', 'is_tugas_luar', 'keterangan',
             ]);
 
         $presensiByPegDate = $presensiRows->groupBy(fn ($p) => $p->pegawai_id.'|'.($p->tanggal instanceof \DateTimeInterface ? $p->tanggal->format('Y-m-d') : (string) $p->tanggal));
@@ -206,6 +206,10 @@ class LaporanMengajarHarianExport implements FromCollection, ShouldAutoSize, Wit
                 }
 
                 $sesi[] = [
+                    'mata_pelajaran_id' => $slot->pegawaiMapel?->mata_pelajaran_id,
+                    'mata_pelajaran' => $slot->pegawaiMapel?->mataPelajaran?->nama ?: 'Mata pelajaran belum diisi',
+                    'kelas' => $slot->kelas_label ?: 'Kelas belum diisi',
+                    'sumber_absen' => $sesiRows->firstWhere('jadwal_id', $slot->id)?->keterangan,
                     'jadwal_id' => $slot->id,
                     'jadwal_mulai' => $slot->jam_mulai,
                     'jadwal_selesai' => $slot->jam_selesai,
