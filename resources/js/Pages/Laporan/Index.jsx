@@ -186,6 +186,13 @@ export default function LaporanIndex({ auth, units }) {
         || { types: [] };
     const reportLinks = [
         {
+            name: 'Rekap Kerja Pegawai',
+            description: 'Kehadiran, JP mengajar, pengawasan, piket, dan presensi pulang dalam satu rekap.',
+            href: route('laporan.rekap-tu'),
+            visible: permissions.includes('view_presensi'),
+            Icon: ClipboardList,
+        },
+        {
             name: 'Pengawasan',
             description: 'Kehadiran, JP guru, dan kelas belum terpantau dalam satu laporan.',
             href: route('laporan.pengawasan'),

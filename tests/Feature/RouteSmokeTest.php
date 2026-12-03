@@ -78,6 +78,8 @@ class RouteSmokeTest extends TestCase
         'presensi.laporan-saya.pdf',   // butuh data pegawai milik user
         'laporan.presensi-guru.preview', // butuh unit + guru + periode
         'laporan.presensi-guru.pdf',     // side-effect: generate PDF download
+        'laporan.rekap-tu.preview',      // butuh unit dan rentang tanggal
+        'laporan.rekap-tu.excel',        // side-effect: generate Excel download
         'laporan.pengawasan.preview',    // butuh rentang tanggal
         'laporan.pengawasan.pdf',        // side-effect: generate PDF download
         'laporan.pengawasan.excel',      // side-effect: generate Excel download
@@ -190,6 +192,7 @@ class RouteSmokeTest extends TestCase
         'approval-policies.index' => 'Settings/ApprovalPolicies',
         'laporan.kcd' => 'Laporan/Kcd',
         'laporan.presensi-guru' => 'Laporan/PresensiGuru',
+        'laporan.rekap-tu' => 'Laporan/RekapTu',
         'laporan.pengawasan' => 'Laporan/Pengawasan',
         'laporan.rekap-detail' => 'Laporan/RekapDetail',
         'laporan.rekap-mengajar-detail' => 'Laporan/RekapMengajarDetail',
