@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AbsenSiswaSesi;
 use App\Models\Announcement;
 use App\Models\Dokumen;
+use App\Models\EducationLevel;
 use App\Models\HariLibur;
 use App\Models\Jabatan;
 use App\Models\Jadwal;
@@ -34,6 +35,7 @@ use App\Models\Presensi;
 use App\Models\Reminder;
 use App\Models\SkalaMasaBakti;
 use App\Models\TugasLuar;
+use App\Models\UnitEducationRate;
 use App\Models\UnitLokasi;
 use App\Models\UnitPresensiModeHistory;
 use App\Models\UnitSekolah;
@@ -162,6 +164,7 @@ class RouteSmokeTest extends TestCase
         'komponen-gaji.pegawai.index' => 'Payroll/PegawaiKomponen',
         'skala-masa-bakti.index' => 'Payroll/SkalaMasaBakti',
         'reference-types.index' => 'Payroll/ReferenceTypes',
+        'education-reference.index' => 'Payroll/EducationReference',
         'unit-sekolah.index' => 'UnitSekolah/Index',
         'unit-sekolah.create' => 'UnitSekolah/Create',
         'unit-sekolah.edit' => 'UnitSekolah/Edit',
@@ -567,6 +570,10 @@ class RouteSmokeTest extends TestCase
 
     private SkalaMasaBakti $disposableSkala;
 
+    private EducationLevel $educationLevel;
+
+    private UnitEducationRate $unitEducationRate;
+
     private PayrollReferenceType $disposableReferenceType;
 
     private PayrollReferenceValue $disposableReferenceValue;
@@ -616,6 +623,13 @@ class RouteSmokeTest extends TestCase
             'jam_pulang_kantor' => '16:00',
             'max_jam_minggu' => 30,
             'toleransi_slide_menit' => 15,
+        ]);
+
+        $this->educationLevel = EducationLevel::query()->firstOrFail();
+        $this->unitEducationRate = UnitEducationRate::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'tarif_per_poin' => 10000,
+            'berlaku_mulai' => now()->startOfMonth()->toDateString(),
         ]);
 
         $this->presensiModeHistory = UnitPresensiModeHistory::create([
@@ -1680,6 +1694,16 @@ class RouteSmokeTest extends TestCase
                 'masa_kerja_tahun' => 25,
                 'nominal_gaji' => 2500000,
             ],
+            'education-reference.levels.update' => ['poin' => 16],
+            'education-reference.rates.store' => [
+                'unit_sekolah_id' => $this->unit->id,
+                'tarif_per_poin' => 12000,
+                'berlaku_mulai' => now()->addYears(5)->startOfMonth()->toDateString(),
+            ],
+            'education-reference.rates.update' => [
+                'tarif_per_poin' => 11000,
+                'berlaku_mulai' => now()->startOfMonth()->toDateString(),
+            ],
             'penggajian.run.init' => [
                 'month' => now()->addMonth()->format('m'),
                 'year' => now()->addMonth()->format('Y'),
@@ -1816,6 +1840,8 @@ class RouteSmokeTest extends TestCase
             'komponen_gaji' => $routeName === 'komponen-gaji.destroy' ? $this->disposableKomponen->id : $this->komponen->id,
             'skala_masa_bakti' => $this->disposableSkala->id,
             'skalaMasaBakti' => $this->disposableSkala->id,
+            'educationLevel' => $this->educationLevel->id,
+            'unitEducationRate' => $this->unitEducationRate->id,
             'reference_type' => $this->disposableReferenceType->id,
             'value' => $this->disposableReferenceValue->id,
             'mata_pelajaran' => $routeName === 'mata-pelajaran.destroy' ? $this->disposableMapel->id : $this->mapel->id,

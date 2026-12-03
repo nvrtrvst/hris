@@ -415,9 +415,9 @@ class PayrollMathTest extends TestCase
     public function test_lookup_reference_uses_pegawai_attribute(): void
     {
         $refType = new PayrollReferenceType([
-            'kode' => 'pendidikan',
-            'nama' => 'Pendidikan',
-            'source_field' => 'pendidikan_terakhir',
+            'kode' => 'status_kepegawaian',
+            'nama' => 'Status Kepegawaian',
+            'source_field' => 'status_kepegawaian',
         ]);
         $refType->id = 11;
 
@@ -430,14 +430,14 @@ class PayrollMathTest extends TestCase
         ]);
         $komponen->setRelation('payrollReferenceType', $refType);
 
-        // S1 = 500000, S2 = 750000
-        $valS1 = new PayrollReferenceValue(['reference_key' => 'S1', 'nominal' => 500000]);
-        $valS1->payroll_reference_type_id = 11;
-        $valS2 = new PayrollReferenceValue(['reference_key' => 'S2', 'nominal' => 750000]);
-        $valS2->payroll_reference_type_id = 11;
-        $komponen->setRelation('referenceValues', collect([$valS1, $valS2]));
+        // Dua status kepegawaian dengan nominal berbeda.
+        $guruTetap = new PayrollReferenceValue(['reference_key' => 'guru_tetap_yayasan', 'nominal' => 500000]);
+        $guruTetap->payroll_reference_type_id = 11;
+        $guruPemula = new PayrollReferenceValue(['reference_key' => 'guru_pemula', 'nominal' => 750000]);
+        $guruPemula->payroll_reference_type_id = 11;
+        $komponen->setRelation('referenceValues', collect([$guruTetap, $guruPemula]));
 
-        $pegawai = $this->makePegawai(['pendidikan_terakhir' => 'S2']);
+        $pegawai = $this->makePegawai(['status_kepegawaian' => 'guru_pemula']);
         $periodeEnd = Carbon::create(2026, 8, 31);
         $periodeStart = Carbon::create(2026, 8, 1);
 
@@ -459,7 +459,7 @@ class PayrollMathTest extends TestCase
         ]);
         $komponen->setRelation('payrollReferenceType', null);
 
-        $pegawai = $this->makePegawai(['pendidikan_terakhir' => 'S1']);
+        $pegawai = $this->makePegawai(['status_kepegawaian' => 'S1']);
         $periodeEnd = Carbon::create(2026, 8, 31);
         $periodeStart = Carbon::create(2026, 8, 1);
 
@@ -474,8 +474,8 @@ class PayrollMathTest extends TestCase
     public function test_lookup_reference_returns_zero_when_key_not_in_table(): void
     {
         $refType = new PayrollReferenceType([
-            'kode' => 'pendidikan',
-            'source_field' => 'pendidikan_terakhir',
+            'kode' => 'status_kepegawaian',
+            'source_field' => 'status_kepegawaian',
         ]);
         $refType->id = 11;
 
@@ -488,7 +488,7 @@ class PayrollMathTest extends TestCase
         $komponen->setRelation('payrollReferenceType', $refType);
         $komponen->setRelation('referenceValues', collect([]));
 
-        $pegawai = $this->makePegawai(['pendidikan_terakhir' => 'DOKTOR']);
+        $pegawai = $this->makePegawai(['status_kepegawaian' => 'DOKTOR']);
         $periodeEnd = Carbon::create(2026, 8, 31);
         $periodeStart = Carbon::create(2026, 8, 1);
 
