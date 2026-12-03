@@ -555,7 +555,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
 
                     {/* Summary footer */}
                     {!loading && !loadError && rows.length > 0 && (
-                        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <div className="stat-card">
                                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
                                     <Users className="h-5 w-5 text-primary" />

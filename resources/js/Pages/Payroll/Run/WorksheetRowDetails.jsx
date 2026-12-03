@@ -3,7 +3,7 @@ import { formatRupiah } from '@/Utils/format';
 
 export default function WorksheetRowDetails({ row, columnsCount }) {
     return <tr><td colSpan={columnsCount + 2} className="border-b border-border bg-slate-50 p-4">
-        <div className="sticky left-4 max-w-4xl space-y-3 whitespace-normal">
+        <div className="sticky left-4 space-y-3 whitespace-normal" style={{ width: 'min(56rem, calc(100vw - 4rem))' }}>
             <h3 className="font-semibold">Dasar gaji {row.pegawai?.nama_lengkap}</h3>
             <p className="text-sm text-slate-700">Rumus berikut disimpan saat draft dibuat. Perubahan manual ditandai terpisah.</p>
             <div className="grid gap-3 lg:grid-cols-2">{row.details.map((detail, index) => {
