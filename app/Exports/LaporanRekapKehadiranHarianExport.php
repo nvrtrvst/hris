@@ -60,13 +60,15 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
 
     protected $status;
 
+    protected ?array $employeeIds;
+
     /** @var string[] Daftar tanggal periode (semua hari, termasuk weekend). */
     protected $dates = [];
 
     /** @var Collection<int, array{pegawai: Pegawai, cells: array<string, string>, hadir: int, telat: int, sakit: int, izin: int, cuti: int, alpa: int, hariKerja: int}> */
     protected $rekap;
 
-    public function __construct($start_date, $end_date, $unit_id = null, $jenis = null, $search = null, $status = null)
+    public function __construct($start_date, $end_date, $unit_id = null, $jenis = null, $search = null, $status = null, ?array $employeeIds = null)
     {
         $this->start_date = $start_date;
         $this->end_date = $end_date;
@@ -74,6 +76,7 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
         $this->jenis = $jenis;
         $this->search = $search;
         $this->status = $status;
+        $this->employeeIds = $employeeIds;
 
         $cursor = Carbon::parse($start_date);
         $end = Carbon::parse($end_date);
@@ -91,6 +94,7 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
         $end = Carbon::parse($this->end_date);
 
         $query = Presensi::with(['pegawai.jabatans', 'pegawai.units'])
+            ->when($this->employeeIds !== null, fn ($q) => $q->whereIn('pegawai_id', $this->employeeIds))
             ->whereBetween('tanggal', [$this->start_date, $this->end_date])
             ->where('is_lembur', false);
 
@@ -111,6 +115,9 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
         $rows = $query->get(['pegawai_id', 'tanggal', 'status', 'jadwal_id', 'unit_sekolah_id']);
 
         $roster = Pegawai::query()->where('status_aktif', 'aktif')->whereHas('units');
+        if ($this->employeeIds !== null) {
+            $roster->whereIn('id', $this->employeeIds);
+        }
         if ($this->unit_id) {
             $roster->whereHas('units', fn ($q) => $q->where('unit_sekolah.id', $this->unit_id));
         }

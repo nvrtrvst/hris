@@ -4,12 +4,9 @@ import axios from 'axios';
 import { Download, Maximize2, Minimize2, Search } from 'lucide-react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, PageHeader } from '@/Components/AdminUI';
-import TeachingCalculation from './Partials/TeachingCalculation';
-import AttendanceFormula from './Partials/AttendanceFormula';
+import RekapTuDetails from './Partials/RekapTuDetails';
 
 const count = (value) => Number(value || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
-const pair = (done, planned) => planned ? `Hadir ${count(done)} dari ${count(planned)} sesi` : 'Tidak ada jadwal';
-const dateLabel = (value) => new Date(`${value}T00:00:00`).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
 
 export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} }) {
     const [filter, setFilter] = useState({ unit_sekolah_id: String(defaults.unit_sekolah_id || ''), pegawai_id: '', start_date: defaults.start_date, end_date: defaults.end_date });
@@ -19,6 +16,10 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
     const [exporting, setExporting] = useState(false);
     const [error, setError] = useState('');
     const pending = useRef(null);
+    const pendingDetail = useRef(null);
+    const [details, setDetails] = useState({});
+    const [detailLoading, setDetailLoading] = useState(false);
+    const [detailError, setDetailError] = useState('');
     const tablePanel = useRef(null);
     const [fullscreen, setFullscreen] = useState(false);
     useEffect(() => {
@@ -32,11 +33,31 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
             else await tablePanel.current.requestFullscreen();
         } catch { setError('Mode layar penuh tidak tersedia pada browser ini. Tabel tetap dapat digeser.'); }
     };
-    useEffect(() => () => pending.current?.abort(), []);
+    useEffect(() => () => { pending.current?.abort(); pendingDetail.current?.abort(); }, []);
     const people = useMemo(() => pegawai.filter((person) => person.unit_ids.includes(Number(filter.unit_sekolah_id))), [pegawai, filter.unit_sekolah_id]);
 
-    const change = (fields) => { pending.current?.abort(); setLoading(false); setFilter((current) => ({ ...current, ...fields })); setResult(null); setOpened(null); setError(''); };
+    const change = (fields) => { pending.current?.abort(); pendingDetail.current?.abort(); setDetails({}); setLoading(false); setFilter((current) => ({ ...current, ...fields })); setResult(null); setOpened(null); setError(''); };
+    const loadDetail = async (id) => {
+        pendingDetail.current?.abort();
+        setDetailError('');
+        if (details[id]) { setDetailLoading(false); return; }
+        const controller = new AbortController();
+        pendingDetail.current = controller;
+        setDetailLoading(true);
+        try {
+            const { data } = await axios.get(route('laporan.rekap-tu.preview'), { params: { ...filter, pegawai_id: id, include_details: 1 }, signal: controller.signal });
+            if (!data.employees?.[0]) throw new Error('Pegawai tidak ditemukan pada periode ini.');
+            setDetails((current) => ({ ...current, [id]: data.employees[0] }));
+        } catch (exception) {
+            if (!controller.signal.aborted) setDetailError(exception.response?.data?.message || exception.message || 'Rincian gagal dimuat. Coba lagi.');
+        } finally { if (pendingDetail.current === controller) setDetailLoading(false); }
+    };
+    const toggleDetail = (id) => {
+        if (opened === id) { pendingDetail.current?.abort(); setOpened(null); return; }
+        setOpened(id); loadDetail(id);
+    };
     const preview = async (page = 1) => {
+        pendingDetail.current?.abort(); setDetails({});
         setLoading(true); setError('');
         pending.current?.abort();
         const controller = new AbortController();
@@ -94,6 +115,17 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
                         <input className="input-field mt-1" type="date" value={filter.end_date} onChange={(event) => change({ end_date: event.target.value })} />
                     </label>
                 </div>
+                <label className="mt-4 flex flex-wrap items-center gap-2 text-sm font-semibold">Pilih bulan
+                    <input type="month" className="input-field w-auto" value={filter.start_date?.slice(0, 7) || ''} onChange={(event) => {
+                        if (!event.target.value) return;
+                        const [year, month] = event.target.value.split('-').map(Number);
+                        const end = new Date(year, month, 0);
+                        const localToday = new Date();
+                        const today = `${localToday.getFullYear()}-${String(localToday.getMonth() + 1).padStart(2, '0')}-${String(localToday.getDate()).padStart(2, '0')}`;
+                        const last = `${event.target.value}-${String(end.getDate()).padStart(2, '0')}`;
+                        change({ start_date: `${event.target.value}-01`, end_date: last > today ? today : last });
+                    }} />
+                </label>
                 <p className="mt-3 text-xs text-text-muted">Maksimal 31 hari. Persentase kehadiran memakai bobot status dan hari kerja unit. Belum presensi pulang dicatat terpisah; tidak mengubah persentase. Pengawasan dan piket “hadir” berarti ada presensi pada tugas tersebut; laporan piket yang dikirim diperiksa di Laporan Piket.</p>
                 {error && <p role="alert" className="mt-3 rounded-lg bg-danger-light p-3 text-sm text-danger">{error}</p>}
                 <div className="mt-4 flex flex-wrap gap-2">
@@ -113,34 +145,21 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
                     </Button>
                 </div>
                 <div tabIndex={0} role="region" aria-label="Tabel rekap kerja pegawai, geser untuk melihat kolom lain" className={`overflow-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${fullscreen ? 'min-h-0 flex-1' : 'max-h-[75vh]'}`}>
-                    <table className="w-full min-w-[1120px] text-sm">
+                    <table className="w-full min-w-[800px] text-sm">
                         <thead className="bg-surface text-left text-xs text-text-muted"><tr>
-                            {['Pegawai', 'Kehadiran', 'Ketidakhadiran', 'Presensi pulang', 'Mengajar', 'Pengawasan ujian', 'Piket'].map((heading, index) => <th key={heading} scope="col" className={`sticky top-0 bg-surface px-4 py-3 ${index === 0 ? 'left-0 z-30 w-56 min-w-[13rem] border-r border-border' : 'z-20'}`}>{heading}</th>)}
+                            {['Pegawai', 'Kehadiran harian', 'Mengajar', 'Perlu dicek'].map((heading, index) => <th key={heading} scope="col" className={`sticky top-0 bg-surface px-4 py-3 ${index === 0 ? 'left-0 z-30 w-56 min-w-[13rem] border-r border-border' : 'z-20'}`}>{heading}</th>)}
                         </tr></thead>
                         <tbody className="divide-y divide-border">{result.employees.map((person) => <Fragment key={person.id}>
                             <tr>
-                                <td className="sticky left-0 z-10 min-w-[13rem] border-r border-border bg-white px-4 py-3 align-top"><button type="button" aria-expanded={opened === person.id} onClick={() => setOpened(opened === person.id ? null : person.id)} className="min-h-11 w-full break-words text-left font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{person.nama}<span className="mt-1 block text-xs font-normal">{opened === person.id ? 'Tutup rincian' : 'Lihat rincian'}</span></button></td>
-                                <td className="min-w-52 px-3 py-3">Hadir {person.hadir + person.telat} dari {person.hari_kerja} hari kerja<span className="mt-1 block text-xs text-text-secondary">{person.hadir} tepat waktu; {person.telat} terlambat</span><p className="mt-2 text-xs">Nilai sesuai aturan unit: {person.persen}%</p><AttendanceFormula person={person} /></td>
-                                <td className="min-w-44 px-3 py-3">Sakit {person.sakit} hari<span className="block">Izin {person.izin}; cuti {person.cuti} hari</span><span className="block">Tanpa kehadiran {person.alpa} hari</span></td>
-                                <td className="min-w-40 px-3">{person.summary.belum_pulang ? `${person.summary.belum_pulang} hari tanpa presensi pulang` : 'Tidak ada presensi pulang yang kurang'}</td>
-                                <td className="whitespace-nowrap px-3">{person.summary.jp_terjadwal ? <>Hadir {count(person.summary.jp_hadir)} dari {count(person.summary.jp_terjadwal)} JP<span className="mt-1 block text-xs text-text-secondary">Perhitungan waktu tersedia di rincian harian</span></> : 'Tidak ada jadwal'}</td>
-                                <td className="whitespace-nowrap px-3">{pair(person.summary.pengawasan_hadir, person.summary.pengawasan_terjadwal)}</td>
-                                <td className="whitespace-nowrap px-3">{pair(person.summary.piket_hadir, person.summary.piket_terjadwal)}</td>
+                                <td className="sticky left-0 z-10 min-w-[13rem] border-r border-border bg-white px-4 py-3 align-top"><button type="button" aria-expanded={opened === person.id} onClick={() => toggleDetail(person.id)} className="min-h-11 w-full break-words text-left font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{person.nama}<span className="mt-1 block text-xs font-normal">{opened === person.id ? 'Tutup rincian' : 'Lihat rincian'}</span></button></td>
+                                <td className="min-w-[13rem] px-3 py-3">Hadir {person.hadir + person.telat} dari {person.hari_kerja} hari kerja<span className="mt-1 block text-xs text-text-secondary">{person.hadir} tepat waktu; {person.telat} terlambat</span></td>
+                                <td className="whitespace-nowrap px-3">{person.summary.jp_terjadwal ? <>Hadir {count(person.summary.jp_hadir)} dari {count(person.summary.jp_terjadwal)} JP<span className="mt-1 block text-xs text-text-secondary">Lihat rincian per pelajaran dan kelas</span></> : 'Tidak ada jadwal'}</td>
+                                <td className="px-3 py-3">{person.summary.belum_pulang ? `${person.summary.belum_pulang} hari tidak absen pulang. ` : ''}{person.alpa ? `${person.alpa} hari belum ada absen masuk. ` : ''}{!person.summary.belum_pulang && !person.alpa ? 'Tidak ada catatan absen yang kurang.' : ''}<span className="mt-1 block text-xs text-text-secondary">Lihat rincian untuk tanggal dan bukti absen.</span></td>
                             </tr>
-                            {opened === person.id && <tr><td colSpan="7" className="bg-surface p-3">
-                                <p className="mb-3 text-xs text-text-secondary">Status kantor dan presensi mengajar diperiksa terpisah. Jika status kantor menunjukkan tanpa kehadiran tetapi ada JP dihadiri, periksa bukti sesi melalui Lihat perhitungan.</p>
-                                <div className="overflow-x-auto rounded-lg border border-border bg-white"><table className="min-w-full text-xs">
-                                    <thead><tr className="border-b border-border text-left text-text-muted">{['Tanggal', 'Masuk kantor', 'Pulang kantor', 'Status kantor', 'Mengajar', 'Pengawasan ujian', 'Piket'].map((heading) => <th key={heading} className="px-3 py-2">{heading}</th>)}</tr></thead>
-                                    <tbody className="divide-y divide-border">{person.detail.map((day) => <tr key={day.tanggal}>
-                                        <td className="whitespace-nowrap px-3 py-2">{day.hari}, {dateLabel(day.tanggal)}</td>
-                                        <td className="px-3">{day.masuk || '—'}</td>
-                                        <td className={`whitespace-nowrap px-3 ${day.belum_pulang ? 'font-semibold text-warning' : ''}`}>{day.belum_pulang ? 'Belum presensi pulang' : day.pulang || '—'}</td>
-                                        <td className="px-3">{day.status_label}</td>
-                                        <td className="px-3"><TeachingCalculation sessions={day.mengajar} /></td>
-                                        <td className="px-3">{day.pengawasan.map((duty) => `${duty.label}: ${duty.status}`).join('; ') || '—'}</td>
-                                        <td className="px-3">{day.piket.map((duty) => `${duty.label}: ${duty.state === 'ok' || duty.state === 'telat' ? 'Hadir' : duty.state === 'miss' ? 'Belum presensi' : 'Terjadwal'}`).join('; ') || '—'}</td>
-                                    </tr>)}</tbody>
-                                </table></div>
+                            {opened === person.id && <tr><td colSpan="4" className="bg-surface p-3">
+                                {detailLoading && <p role="status" className="p-4 text-sm">Memuat rincian pegawai...</p>}
+                                {detailError && <div role="alert" className="p-4 text-sm text-danger">{detailError}<Button variant="secondary" onClick={() => loadDetail(person.id)}>Coba lagi</Button></div>}
+                                {!detailLoading && !detailError && details[person.id] && <RekapTuDetails person={details[person.id]} />}
                             </td></tr>}
                         </Fragment>)}</tbody>
                     </table>

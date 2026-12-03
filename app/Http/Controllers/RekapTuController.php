@@ -46,6 +46,13 @@ class RekapTuController extends Controller
         $page = (int) ($data['page'] ?? 1);
         $result = $service->build((int) $data['unit_sekolah_id'], $data['start_date'], $data['end_date'], isset($data['pegawai_id']) ? (int) $data['pegawai_id'] : null, $page, $this->allowedEmployeeIds($request));
 
+        if (! ($data['include_details'] ?? false)) {
+            foreach ($result['employees'] as &$employee) {
+                unset($employee['detail'], $employee['pelajaran'], $employee['tanggal_kehadiran'], $employee['laporan_piket']);
+            }
+            unset($employee);
+        }
+
         return response()->json(['total' => $result['total'], 'page' => $page, 'per_page' => 25,
             'employees' => $result['employees']]);
     }
