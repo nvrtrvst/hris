@@ -11,7 +11,8 @@ class PayrollReferenceTypeController extends Controller
 {
     public function index()
     {
-        $types = PayrollReferenceType::with('values.komponenGaji')->orderBy('kode')->get();
+        $types = PayrollReferenceType::where('kode', '!=', 'pendidikan')
+            ->with('values.komponenGaji')->orderBy('kode')->get();
         $allowedSources = PenggajianController::referenceSourceFields();
         $komponens = KomponenGaji::where('is_active', true)
             ->select('id', 'kode', 'nama', 'jenis', 'unit_sekolah_id')

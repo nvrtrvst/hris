@@ -9,7 +9,6 @@ import PayrollSettingsTabs from './Partials/PayrollSettingsTabs';
 import RupiahInput from '@/Components/RupiahInput';
 
 const SOURCE_LABELS = {
-    pendidikan_terakhir: 'Pendidikan terakhir',
     jenis_kelamin: 'Jenis kelamin',
     status_pernikahan: 'Status pernikahan',
     status_kepegawaian: 'Status kepegawaian',
@@ -99,7 +98,7 @@ export default function ReferenceTypes({ auth, types, allowedSources, komponens 
     return <AdminShell user={auth.user} header={<h2 className="page-title">Nilai Gaji Berdasarkan Data Pegawai</h2>}>
         <Head title="Referensi Penggajian" />
         <div className="mx-auto max-w-7xl space-y-5">
-            <PageHeader eyebrow="Penggajian" title="Nilai berdasarkan data pegawai" description="Atur nominal komponen yang berbeda menurut data pegawai, seperti pendidikan atau status kepegawaian."
+            <PageHeader eyebrow="Penggajian" title="Nilai berdasarkan data pegawai" description="Atur nominal komponen yang berbeda menurut data pegawai, seperti status kepegawaian. Poin pendidikan dikelola di tab Pendidikan."
                 actions={<Button type="button" onClick={() => setFormType(null)}><Plus className="h-4 w-4" />Buat kelompok</Button>} />
             <PayrollSettingsTabs />
             <section className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Cara kerja referensi">

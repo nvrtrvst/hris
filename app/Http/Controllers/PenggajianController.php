@@ -8,6 +8,7 @@ use App\Helpers\DownloadFilename;
 use App\Http\Controllers\Concerns\ScopesPimpinan;
 use App\Models\HariLibur;
 use App\Models\Jadwal;
+use App\Models\EducationLevel;
 use App\Models\KomponenGaji;
 use App\Models\LaporanPiket;
 use App\Models\Pegawai;
@@ -16,6 +17,7 @@ use App\Models\Penggajian;
 use App\Models\PenggajianDetail;
 use App\Models\SkalaMasaBakti;
 use App\Models\StatusKepegawaian;
+use App\Models\UnitEducationRate;
 use App\Models\UnitSekolah;
 use App\Models\User;
 use App\Services\PresensiAggregator;
@@ -202,6 +204,14 @@ class PenggajianController extends Controller
 
         $periodeStart = Carbon::createFromDate($year, $month, 1)->startOfMonth();
         $periodeEnd = Carbon::createFromDate($year, $month, 1)->endOfMonth();
+        $educationContext = ['amounts' => [], 'details' => [], 'issues' => []];
+        $educationComponent = $globalKomponens->first(fn ($component) => $component->kode === 'tunjangan_pendidikan' && $component->jenis === 'dinamis_pendidikan');
+        if ($educationComponent) {
+            $educationContext = $this->educationPayrollContext($pegawais, $unitTerpilih, $periodeStart);
+            if ($educationContext['issues']) {
+                return back()->withErrors(['education_setup' => implode(' ', $educationContext['issues'])])->withInput();
+            }
+        }
         $today = Carbon::today();
         $isCurrentMonth = ((int) $today->year === (int) $year && (int) $today->month === (int) $month);
         $attendanceCutoff = $isCurrentMonth ? $today : $periodeEnd;
@@ -298,7 +308,7 @@ class PenggajianController extends Controller
                             continue;
                         }
                         $nominal = round((float) $this->computeComponentNominal(
-                            $komponen, $pegawai, $pegawaiKomponens, $globalKomponens, $counts, $skalas, $periodeEnd, $periodeStart, $attendanceCutoff, $lemburByPegawai, $sakitProrata, $presentDaysByPegawai, $attendedJadwalByPegawai, $holidayMap, $jabatanRates, $kantorDaysByPegawai, (float) $totalTaxable, (float) $totalPendapatan, $piketSubmittedByPegawai, $harianPagiByPegawai
+                            $komponen, $pegawai, $pegawaiKomponens, $globalKomponens, $counts, $skalas, $periodeEnd, $periodeStart, $attendanceCutoff, $lemburByPegawai, $sakitProrata, $presentDaysByPegawai, $attendedJadwalByPegawai, $holidayMap, $jabatanRates, $kantorDaysByPegawai, (float) $totalTaxable, (float) $totalPendapatan, $piketSubmittedByPegawai, $harianPagiByPegawai, $educationContext['amounts']
                         ), 2);
 
                         if ($nominal <= 0) {
@@ -316,10 +326,12 @@ class PenggajianController extends Controller
 
                         $details[] = [
                             'komponen_gaji_id' => $komponen->id,
-                            'nama_komponen' => $this->detailNama(
-                                $komponen, $pegawai, $pegawaiKomponens,
-                                $kantorDaysByPegawai, $attendedJadwalByPegawai, $piketSubmittedByPegawai
-                            ),
+                            'nama_komponen' => $komponen->jenis === 'dinamis_pendidikan'
+                                ? $this->educationDetailName($educationContext['details'][$pegawai->id])
+                                : $this->detailNama(
+                                    $komponen, $pegawai, $pegawaiKomponens,
+                                    $kantorDaysByPegawai, $attendedJadwalByPegawai, $piketSubmittedByPegawai
+                                ),
                             'tipe' => $komponen->tipe,
                             'nominal' => $nominal,
                             'is_taxable' => (bool) $komponen->is_taxable,
@@ -1003,6 +1015,109 @@ class PenggajianController extends Controller
     }
 
     /**
+     * Prepare education allowance inputs in bulk before payroll transaction.
+     * Missing primary unit, point, or applicable unit tariff blocks generation.
+     *
+     * @return array{amounts: array<int, float>, details: array<int, array>, issues: list<string>}
+     */
+    private function educationPayrollContext(Collection $pegawais, ?int $selectedUnitId, Carbon $periodeStart): array
+    {
+        $levels = EducationLevel::orderBy('urutan')->get()->keyBy('kode');
+        $employeeInputs = [];
+        $payrollUnitIds = [];
+        $missingPrimaryCount = 0;
+        $missingPointValues = [];
+
+        foreach ($pegawais as $pegawai) {
+            if ($selectedUnitId) {
+                $unit = $pegawai->units->firstWhere('id', $selectedUnitId);
+            } else {
+                $primaryUnits = $pegawai->units->filter(fn ($item) => (bool) $item->pivot?->is_primary);
+                $unit = $primaryUnits->count() === 1 ? $primaryUnits->first() : null;
+            }
+
+            if (! $unit) {
+                $missingPrimaryCount++;
+                continue;
+            }
+
+            $levelCode = EducationLevel::canonicalCode($pegawai->pendidikan_terakhir);
+            $level = $levelCode ? $levels->get($levelCode) : null;
+            if (! $level || $level->poin === null) {
+                $label = trim((string) $pegawai->pendidikan_terakhir) ?: '(kosong)';
+                $missingPointValues[$label] = ($missingPointValues[$label] ?? 0) + 1;
+                continue;
+            }
+
+            $employeeInputs[$pegawai->id] = [
+                'unit_id' => (int) $unit->id,
+                'unit_name' => $unit->nama,
+                'level_name' => $level->nama,
+                'points' => (int) $level->poin,
+            ];
+            $payrollUnitIds[] = (int) $unit->id;
+        }
+
+        $rateUnitIds = array_values(array_unique($payrollUnitIds));
+        $rates = collect();
+        if ($rateUnitIds) {
+            $latestRates = DB::table('unit_education_rates')
+                ->select('unit_sekolah_id')
+                ->selectRaw('MAX(berlaku_mulai) as latest_date')
+                ->whereIn('unit_sekolah_id', $rateUnitIds)
+                ->whereDate('berlaku_mulai', '<=', $periodeStart->toDateString())
+                ->groupBy('unit_sekolah_id');
+
+            $rates = UnitEducationRate::query()
+                ->joinSub($latestRates, 'latest_rates', function ($join) {
+                    $join->on('unit_education_rates.unit_sekolah_id', '=', 'latest_rates.unit_sekolah_id')
+                        ->on('unit_education_rates.berlaku_mulai', '=', 'latest_rates.latest_date');
+                })
+                ->get(['unit_education_rates.id', 'unit_education_rates.unit_sekolah_id', 'unit_education_rates.tarif_per_poin', 'unit_education_rates.berlaku_mulai'])
+                ->keyBy('unit_sekolah_id');
+        }
+
+        $amounts = [];
+        $details = [];
+        $missingRates = [];
+        foreach ($employeeInputs as $pegawaiId => $input) {
+            $rate = $rates->get($input['unit_id']);
+            if (! $rate) {
+                $missingRates[$input['unit_id']] = $input['unit_name'];
+                continue;
+            }
+
+            $rateValue = (float) $rate->tarif_per_poin;
+            $amounts[$pegawaiId] = round($input['points'] * $rateValue, 2);
+            $details[$pegawaiId] = $input + ['rate' => $rateValue];
+        }
+
+        $issues = [];
+        if ($missingPrimaryCount > 0) {
+            $issues[] = $selectedUnitId
+                ? "$missingPrimaryCount pegawai tidak terhubung dengan unit yang dipilih. Periksa penempatan unit pegawai."
+                : "$missingPrimaryCount pegawai tidak memiliki tepat satu unit utama. Tetapkan satu unit utama sebelum payroll semua unit.";
+        }
+        if ($missingPointValues) {
+            $labels = collect($missingPointValues)->map(fn ($count, $label) => "$label ($count pegawai)")->implode(', ');
+            $issues[] = "Poin pendidikan belum diatur atau pendidikan pegawai tidak dikenali: $labels. Lengkapi profil atau atur poin di Penggajian → Pendidikan.";
+        }
+        if ($missingRates) {
+            $unitNames = implode(', ', array_values($missingRates));
+            $issues[] = "Tarif per poin belum berlaku pada periode payroll untuk unit: $unitNames. Tambahkan tarif dengan tanggal berlaku yang sesuai di Penggajian → Pendidikan.";
+        }
+
+        return ['amounts' => $amounts, 'details' => $details, 'issues' => $issues];
+    }
+
+    private function educationDetailName(array $detail): string
+    {
+        $rate = number_format($detail['rate'], 0, ',', '.');
+
+        return "Tunjangan Pendidikan ({$detail['level_name']}, {$detail['points']} poin × Rp{$rate} · {$detail['unit_name']})";
+    }
+
+    /**
      * Hitung nominal satu komponen gaji untuk pegawai pada periode tertentu.
      *
      * Mendukung beberapa jenis komponen:
@@ -1032,7 +1147,7 @@ class PenggajianController extends Controller
      * @param  Collection|null  $harianPagiByPegawai  Map pegawai_id => [tanggal => jam_masuk paling awal]
      * @return float nominal komponen gaji
      */
-    protected function computeComponentNominal(KomponenGaji $komponen, Pegawai $pegawai, $pegawaiKomponens, $globalKomponens, array $counts, $skalas, Carbon $periodeEnd, Carbon $periodeStart, Carbon $attendanceCutoff, $lemburByPegawai = null, $sakitProrata = null, $presentDays = null, $attendedJadwalByPegawai = null, array $holidayMap = [], $jabatanRatesByKomponen = null, $kantorDaysByPegawai = null, float $totalTaxable = 0, float $totalPendapatan = 0, $piketSubmittedByPegawai = null, $harianPagiByPegawai = null): float
+    protected function computeComponentNominal(KomponenGaji $komponen, Pegawai $pegawai, $pegawaiKomponens, $globalKomponens, array $counts, $skalas, Carbon $periodeEnd, Carbon $periodeStart, Carbon $attendanceCutoff, $lemburByPegawai = null, $sakitProrata = null, $presentDays = null, $attendedJadwalByPegawai = null, array $holidayMap = [], $jabatanRatesByKomponen = null, $kantorDaysByPegawai = null, float $totalTaxable = 0, float $totalPendapatan = 0, $piketSubmittedByPegawai = null, $harianPagiByPegawai = null, array $educationAmounts = []): float
     {
         $nominal = 0;
 
@@ -1269,6 +1384,8 @@ class PenggajianController extends Controller
             }
 
             $nominal = min($rate * $pertemuan, self::EKSKUL_CAP_NOMINAL);
+        } elseif ($komponen->jenis === 'dinamis_pendidikan') {
+            $nominal = $educationAmounts[$pegawai->id] ?? 0;
         } elseif ($komponen->jenis === 'dinamis_pengawasan') {
             $rate = $this->resolveFixedNominal($komponen, $pegawaiKomponens);
             $attendedJadwalIds = $attendedJadwalByPegawai && isset($attendedJadwalByPegawai[$pegawai->id])
@@ -1313,7 +1430,6 @@ class PenggajianController extends Controller
     public static function referenceSourceFields(): array
     {
         return [
-            'pendidikan_terakhir',
             'jenis_kelamin',
             'status_pernikahan',
             'status_kepegawaian',

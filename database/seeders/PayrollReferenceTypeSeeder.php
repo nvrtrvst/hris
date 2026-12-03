@@ -11,12 +11,6 @@ class PayrollReferenceTypeSeeder extends Seeder
     {
         $types = [
             [
-                'kode' => 'pendidikan',
-                'nama' => 'Pendidikan Terakhir',
-                'source_field' => 'pendidikan_terakhir',
-                'is_active' => true,
-            ],
-            [
                 'kode' => 'status_kepegawaian',
                 'nama' => 'Status Kepegawaian',
                 'source_field' => 'status_kepegawaian',
