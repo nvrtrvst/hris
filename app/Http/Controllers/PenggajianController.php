@@ -315,7 +315,9 @@ class PenggajianController extends Controller
                             $komponen, $pegawai, $pegawaiKomponens, $globalKomponens, $counts, $skalas, $periodeEnd, $periodeStart, $attendanceCutoff, $lemburByPegawai, $sakitProrata, $presentDaysByPegawai, $attendedJadwalByPegawai, $holidayMap, $jabatanRates, $kantorDaysByPegawai, (float) $totalTaxable, (float) $totalPendapatan, $piketSubmittedByPegawai, $harianPagiByPegawai, $educationContext['amounts']
                         ), 2);
 
-                        if ($nominal <= 0 && $komponen->kode !== 'transport_harian') {
+                        $isZeroTransport = $komponen->kode === 'transport_harian'
+                            && ($this->componentCalculation['group'] ?? null) === 'Transport';
+                        if ($nominal <= 0 && ! $isZeroTransport) {
                             continue;
                         }
 
