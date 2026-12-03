@@ -46,19 +46,19 @@ class LaporanController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $isAdmin = $user && ($user->can('view_dashboard') || $user->can('view_payroll') || $user->isPayrollOperator());
+        $isAdmin = $user && ($user->can('view_dashboard') || $user->can('view_payroll') || $user->can('view_presensi') || $user->can('view_piket') || $user->can('view_absen_siswa') || $user->can('view_laporan_kcd') || $user->isPayrollOperator());
         if (! $isAdmin) {
             abort(403, 'Akses Ditolak. Anda tidak memiliki izin melihat modul laporan.');
         }
 
         if ($user && $user->can('view_all_units')) {
-            $units = UnitSekolah::all();
+            $units = UnitSekolah::query()->select('id', 'nama')->orderBy('nama')->get();
         } elseif ($user && $user->isPayrollOperator()) {
-            $units = UnitSekolah::whereIn('id', $user->payrollUnitIds())->get();
+            $units = UnitSekolah::query()->select('id', 'nama')->whereIn('id', $user->payrollUnitIds())->orderBy('nama')->get();
         } elseif ($user && $user->unit_sekolah_id) {
-            $units = UnitSekolah::where('id', $user->unit_sekolah_id)->get();
+            $units = UnitSekolah::query()->select('id', 'nama')->where('id', $user->unit_sekolah_id)->get();
         } else {
-            $units = UnitSekolah::all();
+            $units = UnitSekolah::query()->select('id', 'nama')->orderBy('nama')->get();
         }
 
         return Inertia::render('Laporan/Index', [
@@ -98,9 +98,17 @@ class LaporanController extends Controller
             return response()->json(['error' => 'Invalid type'], 400);
         }
 
-        $all = $export->collection();
-        $total = $all->count();
-        $data = $all->take(500);
+        if ($validated['type'] === 'presensi') {
+            $preview = $export->previewData(500);
+            $data = $preview['data'];
+            $total = $preview['total'];
+            $counts = $preview['counts'];
+        } else {
+            $all = $export->collection();
+            $total = $all->count();
+            $data = $all->take(500);
+            $counts = null;
+        }
         $headings = $export->headings();
 
         $mappedData = $data->map(function ($item) use ($export) {
@@ -114,7 +122,6 @@ class LaporanController extends Controller
         ];
 
         if ($validated['type'] === 'presensi') {
-            $counts = $all->countBy('status');
             $hadir = $counts->get('hadir', 0);
             $telat = $counts->get('telat', 0);
             $hadirTelat = $hadir + $telat;
@@ -627,16 +634,32 @@ class LaporanController extends Controller
      */
     private function resolveEffectiveUnitId(?int $requestUnitId): ?int
     {
-        if ($requestUnitId) {
+        $user = auth()->user();
+        if (! $user) {
+            abort(403);
+        }
+
+        if ($user->can('view_all_units')) {
             return $requestUnitId;
         }
 
-        $user = auth()->user();
-        if ($user && $user->unit_sekolah_id && ! $user->can('view_all_units')) {
+        if ($user->isPayrollOperator()) {
+            $unitIds = $user->payrollUnitIds();
+            if ($requestUnitId && in_array($requestUnitId, $unitIds, true)) {
+                return $requestUnitId;
+            }
+            if (! $requestUnitId && count($unitIds) === 1) {
+                return $unitIds[0];
+            }
+
+            throw ValidationException::withMessages(['unit_sekolah_id' => 'Pilih unit yang Anda kelola.']);
+        }
+
+        if ($user->unit_sekolah_id) {
             return $user->unit_sekolah_id;
         }
 
-        return null;
+        abort(403, 'Akun Anda belum memiliki unit laporan.');
     }
 
     /**
