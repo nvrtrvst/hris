@@ -24,6 +24,7 @@ const JENIS_META = {
     dinamis_kehadiran: { label: 'Dinamis Kehadiran', desc: 'Berubah sesuai absensi' },
     dinamis_jam_mengajar: { label: 'Honor Jam Mengajar', desc: 'Dihitung dari JTM' },
     dinamis_masa_bakti: { label: 'Masa Bakti', desc: 'Otomatis dari skala' },
+    dinamis_pendidikan: { label: 'Poin Pendidikan', desc: 'Poin jenjang × tarif per poin unit' },
     dinamis_lembur: { label: 'Lembur', desc: 'Dihitung dari jam lembur' },
     dinamis_jabatan: { label: 'Tunjangan Jabatan', desc: 'Jumlah nominal semua jabatan pegawai' },
     dinamis_pengawasan: { label: 'Honor Pengawas UAS', desc: 'Rate x sesi pengawas yang dihadiri' },
@@ -277,7 +278,9 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
                                                         })()}
                                                     </td>
                                                     <td className="hidden whitespace-nowrap px-4 py-3.5 text-sm font-medium text-text-secondary tabular-nums sm:px-6 md:table-cell">
-                                                        {k.nilai_default !== null && k.nilai_default !== '' && k.nilai_default != 0
+                                                        {k.jenis === 'dinamis_pendidikan'
+                                                            ? <span className="text-xs italic text-text-muted">Poin × tarif unit</span>
+                                                            : k.nilai_default !== null && k.nilai_default !== '' && k.nilai_default != 0
                                                             ? (k.jenis === 'persentase' ? `${k.nilai_default}%` : formatRupiah(k.nilai_default))
                                                             : <span className="text-xs italic text-text-muted">Default / per pegawai</span>}
                                                     </td>
@@ -294,10 +297,10 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
                                                     </td>
                                                     <td className="w-16 px-2 py-3.5 text-right md:w-48 md:px-6">
                                                         <div className="flex flex-col items-end gap-1.5 md:inline-flex md:flex-row md:items-center">
-                                                            <Link href={route('komponen-gaji.pegawai.index', k.id)} title="Atur nominal khusus per pegawai" className={aksiClass}>
+                                                            {k.jenis !== 'dinamis_pendidikan' && <Link href={route('komponen-gaji.pegawai.index', k.id)} title="Atur nominal khusus per pegawai" className={aksiClass}>
                                                                 <UsersIcon className="h-4 w-4" aria-hidden="true" />
                                                                 <span className="sr-only">Pegawai: atur nominal khusus {k.nama}</span>
-                                                            </Link>
+                                                            </Link>}
                                                             <button type="button" onClick={() => handleEdit(k)} className={aksiClass} title="Edit komponen ini">
                                                                 <Pencil className="h-4 w-4" aria-hidden="true" />
                                                                 <span className="sr-only">Edit {k.nama}</span>

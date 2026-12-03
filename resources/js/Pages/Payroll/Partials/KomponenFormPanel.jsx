@@ -47,6 +47,7 @@ const JENIS_META = {
     dinamis_kehadiran: { label: 'Dinamis Kehadiran', desc: 'Berubah sesuai absensi' },
     dinamis_jam_mengajar: { label: 'Honor Jam Mengajar', desc: 'Dihitung dari JTM' },
     dinamis_masa_bakti: { label: 'Masa Bakti', desc: 'Otomatis dari skala' },
+    dinamis_pendidikan: { label: 'Poin Pendidikan', desc: 'Poin jenjang × tarif per poin unit, sesuai tanggal berlaku' },
     dinamis_lembur: { label: 'Lembur', desc: 'Dihitung dari jam lembur' },
     dinamis_jabatan: { label: 'Tunjangan Jabatan', desc: 'Jumlah nominal semua jabatan pegawai' },
     dinamis_pengawasan: { label: 'Honor Pengawas UAS', desc: 'Rate x sesi pengawas yang dihadiri' },
@@ -120,6 +121,7 @@ export default function KomponenFormPanel({ open, onClose, isEditing, data, setD
                                             <option value="dinamis_kehadiran">Dinamis Kehadiran (Uang Makan / Telat)</option>
                                             <option value="dinamis_jam_mengajar">Dinamis Jam Mengajar (Honor JTM)</option>
                                             <option value="dinamis_masa_bakti">Dinamis Masa Bakti (Otomatis dari Skala)</option>
+                                            <option value="dinamis_pendidikan">Poin Pendidikan (Tarif per Unit)</option>
                                             <option value="dinamis_lembur">Dinamis Lembur (Dihitung dari Jam Lembur)</option>
                                             <option value="dinamis_jabatan">Dinamis Jabatan (Tunjangan per Jabatan)</option>
                                             <option value="dinamis_pengawasan">Dinamis Pengawasan (Honor Pengawas UAS)</option>
@@ -137,12 +139,12 @@ export default function KomponenFormPanel({ open, onClose, isEditing, data, setD
                                             <option value="total_pendapatan">Total pendapatan</option>
                                         </select>
                                     </Field>}
-                                    <Field id="komponen-nilai-default" label={data.jenis === 'persentase' ? 'Persentase (%)' : 'Nominal / tarif (Rp)'} error={errors.nilai_default}
+                                    {data.jenis === 'dinamis_pendidikan' ? <div className="rounded-lg border border-info/30 bg-info-light p-3 text-sm text-info">Poin jenjang dan tarif unit dikelola di tab <strong>Pendidikan</strong>. Nilai komponen ini dihitung otomatis saat payroll dibuat.</div> : <Field id="komponen-nilai-default" label={data.jenis === 'persentase' ? 'Persentase (%)' : 'Nominal / tarif (Rp)'} error={errors.nilai_default}
                                         hint="Biarkan kosong jika nilai diatur spesifik per pegawai. Untuk persentase isi angka saja (cth: 5 = 5%).">
                                         {data.jenis === 'persentase'
                                             ? <input type="number" step="0.01" value={data.nilai_default} onChange={(e) => setData('nilai_default', e.target.value)} placeholder="Contoh: 5 untuk 5%" className={inputClass} />
                                             : <RupiahInput value={data.nilai_default} onChange={(value) => setData('nilai_default', value)} placeholder="Contoh: 5.000.000" className={inputClass} />}
-                                    </Field>{data.jenis === 'dinamis_jabatan' && (
+                                    </Field>}{data.jenis === 'dinamis_jabatan' && (
                                         <Field id="komponen-jabatan-nominals" label="Nominal per Jabatan" error={errors.jabatan_nominals}
                                             hint="Rangkap jabatan dijumlah semua (full sebulan). Override manual per pegawai tetap menang.">
                                             <div className="space-y-2">
@@ -242,9 +244,10 @@ export default function KomponenFormPanel({ open, onClose, isEditing, data, setD
                                         </Field><div className="space-y-2 rounded-xl border border-border bg-surface p-4">
                                         <label className="flex cursor-pointer items-center justify-between text-sm font-medium text-text-primary">
                                             <span>Tampil di Matrix</span>
-                                            <input type="checkbox" checked={data.tampil_di_matrix} onChange={(e) => setData('tampil_di_matrix', e.target.checked)}
+                                            <input type="checkbox" checked={data.jenis === 'dinamis_pendidikan' ? false : data.tampil_di_matrix} disabled={data.jenis === 'dinamis_pendidikan'} onChange={(e) => setData('tampil_di_matrix', e.target.checked)}
                                                 className="h-4 w-4 rounded border-border text-primary focus:ring-primary" />
                                         </label>
+                                        {data.jenis === 'dinamis_pendidikan' && <p className="text-xs text-text-secondary">Nominal ditentukan dari profil pendidikan dan tarif unit, jadi tidak dapat diubah per pegawai atau lewat Matrix.</p>}
                                         <label className="flex cursor-pointer items-center justify-between text-sm font-medium text-text-primary">
                                             <span>Masukkan ke dasar pajak</span>
                                             <input type="checkbox" checked={data.is_taxable} onChange={(e) => setData('is_taxable', e.target.checked)}

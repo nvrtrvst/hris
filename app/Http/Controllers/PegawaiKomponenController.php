@@ -218,7 +218,10 @@ class PegawaiKomponenController extends Controller
             $query->where(fn ($q) => $q->whereNull('unit_sekolah_id')->orWhereIn('unit_sekolah_id', $unitIds));
         }
 
-        return $query->findOrFail($id);
+        $komponen = $query->findOrFail($id);
+        abort_if($komponen->jenis === 'dinamis_pendidikan', 404, 'Nilai Tunjangan Pendidikan dikelola dari Referensi Pendidikan.');
+
+        return $komponen;
     }
 
     /** Null means all units; an empty list means no unit access. */
