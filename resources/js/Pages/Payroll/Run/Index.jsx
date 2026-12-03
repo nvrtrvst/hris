@@ -24,10 +24,10 @@ const PULLS = [
     { Icon: Sparkles, title: 'Komponen Otomatis', desc: 'Masa bakti, kehadiran, pendidikan dengan tarif unit, persentase & fixed.' },
 ];
 
-export default function RunPayrollIndex({ auth, units = [], canPickAll = false }) {
+export default function RunPayrollIndex({ auth, units = [], canPickAll = false, educationIssues = [] }) {
     const now = new Date();
     const monthInit = String(now.getMonth() + 1).padStart(2, '0');
-    const { data, setData, post, processing, errors } = useForm({
+    const { data, setData, post, processing, errors } = useForm('RunPayroll', {
         month: monthInit,
         year: now.getFullYear().toString(),
         unit_sekolah_id: units[0]?.id ?? '',
@@ -88,6 +88,16 @@ export default function RunPayrollIndex({ auth, units = [], canPickAll = false }
                             {(errors.education_setup || errors.error) && <div role="alert" className="rounded-xl border border-danger/30 bg-danger-light p-4 text-sm text-danger">
                                 <p className="font-semibold">Payroll belum dibuat</p>
                                 <p className="mt-1">{errors.education_setup || errors.error}</p>
+                                {errors.education_setup && educationIssues.length > 0 && <div className="mt-3">
+                                    <p className="font-semibold">Pegawai yang perlu diperiksa:</p>
+                                    <ul className="mt-2 max-h-72 space-y-3 overflow-y-auto">
+                                        {educationIssues.map((pegawai) => <li key={pegawai.id} className="rounded-lg border border-danger/20 bg-white p-3 text-text-primary">
+                                            <Link href={route('pegawai.edit', pegawai.id)} className="font-semibold text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{pegawai.nama}</Link>
+                                            <p className="mt-1">{pegawai.reason}</p>
+                                        </li>)}
+                                    </ul>
+                                    <p className="mt-2">Klik nama untuk melengkapi data pegawai, lalu kembali ke halaman ini dan coba hitung gaji lagi.</p>
+                                </div>}
                             </div>}
                             <div className="flex items-start gap-2 rounded-xl border border-info/30 bg-info-light p-3 text-xs leading-relaxed text-info">
                                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
