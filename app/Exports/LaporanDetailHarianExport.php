@@ -281,7 +281,7 @@ class LaporanDetailHarianExport implements FromCollection, ShouldAutoSize, WithC
 
             if ($pulangRow && $pulangRow->jam_keluar) {
                 $pulangState = 'tercatat';
-            } elseif ($isPast || $dayDone) {
+            } elseif ($jam && in_array($status, ['hadir', 'telat'], true) && ($isPast || $dayDone)) {
                 $pulangState = 'belum';
             } else {
                 $pulangState = '';

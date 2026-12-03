@@ -56,7 +56,10 @@ class RekapTuController extends Controller
         $this->authorizeUnit($request, (int) $data['unit_sekolah_id'], $data['pegawai_id'] ?? null);
         $employees = $service->build((int) $data['unit_sekolah_id'], $data['start_date'], $data['end_date'], isset($data['pegawai_id']) ? (int) $data['pegawai_id'] : null, null, $this->allowedEmployeeIds($request))['employees'];
 
-        return Excel::download(new RekapTuExport($employees), 'Rekap_Kerja_Pegawai_'.$data['start_date'].'_'.$data['end_date'].'.xlsx');
+        return Excel::download(new RekapTuExport($employees, [
+            'unit' => UnitSekolah::findOrFail($data['unit_sekolah_id'])->nama,
+            'start_date' => $data['start_date'], 'end_date' => $data['end_date'],
+        ]), 'Rekap_Kerja_Pegawai_'.$data['start_date'].'_'.$data['end_date'].'.xlsx');
     }
 
     private function authorizeUnit(Request $request, int $unitId, ?int $pegawaiId): void

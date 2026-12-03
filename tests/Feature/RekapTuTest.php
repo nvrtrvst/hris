@@ -96,6 +96,27 @@ class RekapTuTest extends TestCase
         $this->assertSame(1.0, $summary['jp_tercatat']);
         $this->assertSame(1, $summary['piket_hadir']);
         $this->assertSame(1, $summary['belum_pulang']);
+
+        Presensi::where('jadwal_id', $teaching->id)->update(['jam_masuk' => '08:02:33']);
+        $missing = $teaching->replicate();
+        $missing->jam_mulai = '09:00';
+        $missing->jam_selesai = '09:45';
+        $missing->save();
+        Presensi::create([
+            'pegawai_id' => $person->id, 'unit_sekolah_id' => $unit->id,
+            'jadwal_id' => $missing->id, 'tanggal' => '2026-11-30',
+            'tipe_presensi' => 'mengajar',
+        ])->forceFill(['status' => 'alpa'])->save();
+        Presensi::whereNull('jadwal_id')->update(['status' => 'alpa', 'jam_masuk' => null]);
+
+        $result = app(RekapTuService::class)->build($unit->id, '2026-11-30', '2026-11-30', $person->id);
+        $summary = $result['employees'][0]['summary'];
+        $this->assertSame(0.94, $summary['jp_tercatat']);
+        $this->assertSame(1.0, $summary['jp_hadir']);
+        $this->assertSame(0, $summary['belum_pulang']);
+        $sessions = $result['employees'][0]['detail'][0]['mengajar'];
+        $this->assertTrue($sessions[0]['perlu_periksa']);
+        $this->assertEquals(0, $sessions[1]['masuk_jp']);
     }
 
     private function unit(string $name): UnitSekolah
