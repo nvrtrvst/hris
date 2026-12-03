@@ -249,7 +249,7 @@ class RouteSmokeTest extends TestCase
      * dll). Jika fixture diubah, update map ini agar tetap sinkron.
      */
     private const INERTIA_PROPS = [
-        'payroll-preparation.index' => ['units' => true, 'employees' => true, 'filters' => true, 'sources' => true, 'preparations' => true],
+        'payroll-preparation.index' => ['units' => true, 'employees' => true, 'filters' => true, 'sources' => true, 'preparations' => true, 'worksheet' => true],
         // ── Admin (web_admin) ──
         'dashboard' => [
             'roleType' => true,
@@ -1921,6 +1921,7 @@ class RouteSmokeTest extends TestCase
 
         return match ($name) {
             'payroll-preparation.index' => ['unit' => $this->unit->id, 'pegawai' => $this->pegawai->id, 'period' => now()->format('Y-m')],
+            'payroll-preparation.worksheet-export' => ['unit' => $this->unit->id, 'period' => now()->format('Y-m')],
             'laporan.preview', 'laporan.presensi', 'laporan.penggajian', 'laporan.lemburan', 'laporan.rekap-mengajar', 'laporan.rekap-kehadiran', 'laporan.rekap-kehadiran-harian', 'laporan.pdf' => array_merge(['type' => 'presensi'], $range),
             'laporan.detail-harian' => array_merge(['type' => 'detail_harian'], $range),
             'laporan.mengajar-harian' => array_merge(['type' => 'mengajar_harian'], $range),
