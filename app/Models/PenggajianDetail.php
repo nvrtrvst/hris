@@ -15,7 +15,10 @@ class PenggajianDetail extends Model
         'tipe',
         'nominal',
         'is_taxable',
+        'calculation',
     ];
+
+    protected $casts = ['calculation' => 'array'];
 
     public function penggajian()
     {

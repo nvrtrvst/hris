@@ -54,6 +54,8 @@ class PenggajianController extends Controller
      */
     protected ?array $guruKodeCache = null;
 
+    protected ?array $componentCalculation = null;
+
     public function __construct(
         private readonly PresensiAggregator $presensiAggregator,
     ) {}
@@ -336,6 +338,11 @@ class PenggajianController extends Controller
                                 ),
                             'tipe' => $komponen->tipe,
                             'nominal' => $nominal,
+                            'calculation' => $komponen->jenis === 'dinamis_pendidikan'
+                                ? $this->calculationSnapshot('Pendidikan & masa bakti', 'Poin pendidikan × pengali',
+                                    $educationContext['details'][$pegawai->id]['points'].' × Rp '.number_format($educationContext['details'][$pegawai->id]['rate'], 2, ',', '.'),
+                                    'Referensi pendidikan dan tarif unit yang berlaku saat draft dibuat.', $nominal)
+                                : ($this->componentCalculation ? array_merge($this->componentCalculation, ['amount' => $nominal]) : null),
                             'is_taxable' => (bool) $komponen->is_taxable,
                         ];
                     }
@@ -359,6 +366,7 @@ class PenggajianController extends Controller
                 $now = Carbon::now();
                 foreach ($details as $d) {
                     $d['penggajian_id'] = $penggajian->id;
+                    $d['calculation'] = isset($d['calculation']) ? json_encode($d['calculation'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null;
                     $d['is_taxable'] = (int) $d['is_taxable'];
                     $d['created_at'] = $now;
                     $d['updated_at'] = $now;
@@ -423,7 +431,7 @@ class PenggajianController extends Controller
         abort_unless($this->isPayrollAdmin($user), 403, 'Akses ditolak.');
         $periode = $month.'-'.$year;
 
-        $query = Penggajian::with(['pegawai.units:id,nama,singkatan', 'details'])
+        $query = Penggajian::with(['pegawai.units:id,nama,singkatan', 'pegawai.jabatans:id,nama', 'details.komponenGaji:id,jenis,kode'])
             ->where('periode_bulan', $periode)
             ->where('status', 'draft');
 
@@ -442,7 +450,14 @@ class PenggajianController extends Controller
             $this->scopePayrollQuery($query, $user);
         }
 
-        return response()->json($query->get());
+        $statuses = StatusKepegawaian::query()->get(['kode', 'is_guru'])->keyBy('kode');
+        $rows = $query->get();
+        foreach ($rows as $row) {
+            $status = $statuses->get($row->pegawai?->status_kepegawaian);
+            $row->setAttribute('employee_group', $status ? ($status->is_guru ? 'guru' : 'tu') : 'unknown');
+        }
+
+        return response()->json($rows);
     }
 
     public function saveWorksheet(Request $request, $month, $year)
@@ -457,6 +472,19 @@ class PenggajianController extends Controller
             'details.*.nama_komponen' => ['required', 'string', 'max:150'],
             'details.*.tipe' => ['required', 'in:pendapatan,potongan'],
             'details.*.nominal' => ['required', 'numeric', 'min:0', 'max:9999999999999'],
+        ], [
+            'required' => 'Isi :attribute sebelum menyimpan.',
+            'numeric' => ':attribute harus berupa angka. Masukkan nominal tanpa tulisan Rp.',
+            'min' => ':attribute tidak boleh kurang dari :min.',
+            'max' => ':attribute melebihi batas :max.',
+            'exists' => ':attribute tidak ditemukan. Muat ulang data sebelum mencoba lagi.',
+            'in' => ':attribute tidak sesuai pilihan yang tersedia.',
+            'array' => 'Data komponen gaji tidak lengkap. Muat ulang halaman sebelum mencoba lagi.',
+            'string' => ':attribute harus berupa teks.',
+        ], [
+            'penggajian_id' => 'draft gaji', 'details' => 'daftar komponen',
+            'details.*.komponen_gaji_id' => 'komponen gaji', 'details.*.nama_komponen' => 'nama komponen',
+            'details.*.tipe' => 'jenis pendapatan/potongan', 'details.*.nominal' => 'nominal komponen',
         ]);
 
         DB::beginTransaction();
@@ -479,6 +507,8 @@ class PenggajianController extends Controller
                 abort(422, 'Ada komponen gaji yang tidak dapat digunakan pada unit ini.');
             }
 
+            $originalDetails = $penggajian->details()->get()->keyBy(fn ($detail) => $detail->komponen_gaji_id
+                ? 'component:'.$detail->komponen_gaji_id : 'name:'.$detail->nama_komponen);
             // Hapus semua detail lama
             $penggajian->details()->delete();
 
@@ -512,13 +542,22 @@ class PenggajianController extends Controller
                         $totalTaxable = bcadd($totalTaxable, (string) $nominal, 2);
                     }
 
+                    $original = $originalDetails->get(! empty($d['komponen_gaji_id']) ? 'component:'.$d['komponen_gaji_id'] : 'name:'.$d['nama_komponen']);
+                    $calculation = $original?->calculation;
+                    if ($calculation && bccomp((string) $nominal, (string) $calculation['amount'], 2) !== 0) {
+                        $calculation['manual_amount'] = $nominal;
+                    } elseif ($calculation) {
+                        unset($calculation['manual_amount']);
+                    }
+
                     PenggajianDetail::create([
                         'penggajian_id' => $penggajian->id,
                         'komponen_gaji_id' => $d['komponen_gaji_id'] ?? null,
-                        'nama_komponen' => $component?->nama ?? $d['nama_komponen'],
+                        'nama_komponen' => $original?->nama_komponen ?? $component?->nama ?? $d['nama_komponen'],
                         'tipe' => $tipe,
                         'nominal' => $nominal,
                         'is_taxable' => $isTaxable,
+                        'calculation' => $calculation,
                     ]);
                 }
             }
@@ -540,7 +579,9 @@ class PenggajianController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
 
-            return response()->json(['error' => $e->getMessage()], 400);
+            report($e);
+
+            return response()->json(['error' => 'Perubahan belum tersimpan karena sistem mengalami kendala. Data sebelumnya tetap tersimpan. Coba lagi; jika berulang, hubungi pengelola.'], 500);
         }
     }
 
@@ -575,10 +616,14 @@ class PenggajianController extends Controller
             DB::commit();
 
             return redirect()->route('penggajian.index')->with('message', 'Payroll berhasil dikunci (Finalize).');
+        } catch (HttpExceptionInterface $e) {
+            DB::rollBack();
+            throw $e;
         } catch (\Exception $e) {
             DB::rollBack();
+            report($e);
 
-            return redirect()->back()->withErrors(['error' => 'Gagal finalize: '.$e->getMessage()]);
+            return redirect()->back()->withErrors(['error' => 'Payroll belum dikunci karena sistem mengalami kendala. Coba lagi; jika berulang, hubungi pengelola.']);
         }
     }
 
@@ -971,6 +1016,9 @@ class PenggajianController extends Controller
             ),
             'tipe' => 'potongan',
             'nominal' => $potongan,
+            'calculation' => $this->calculationSnapshot('Potongan', 'Gaji pokok ÷ hari kerja × hari tidak dibayar',
+                'Rp '.number_format($base, 2, ',', '.').' ÷ '.$workingDays.' hari × '.$hariNol.' hari',
+                'Hari tidak dibayar = hari kerja dikurangi nilai kehadiran berbobot. Batas periode mengikuti tanggal perhitungan payroll.', $potongan),
             'is_taxable' => false,
         ];
         $totalPotongan = bcadd($totalPotongan, (string) $potongan, 2);
@@ -1163,6 +1211,7 @@ class PenggajianController extends Controller
      */
     protected function computeComponentNominal(KomponenGaji $komponen, Pegawai $pegawai, $pegawaiKomponens, $globalKomponens, array $counts, $skalas, Carbon $periodeEnd, Carbon $periodeStart, Carbon $attendanceCutoff, $lemburByPegawai = null, $sakitProrata = null, $presentDays = null, $attendedJadwalByPegawai = null, array $holidayMap = [], $jabatanRatesByKomponen = null, $kantorDaysByPegawai = null, float $totalTaxable = 0, float $totalPendapatan = 0, $piketSubmittedByPegawai = null, $harianPagiByPegawai = null, array $educationAmounts = []): float
     {
+        $this->componentCalculation = null;
         $nominal = 0;
 
         // Filter by grup status kepegawaian (group-key, bukan kode individual):
@@ -1183,6 +1232,9 @@ class PenggajianController extends Controller
         }
 
         if ($komponen->jenis === 'fixed') {
+            $this->componentCalculation = $this->calculationSnapshot('Tunjangan & pendapatan lain', 'Nominal yang ditetapkan',
+                'Rp '.number_format($this->resolveFixedNominal($komponen, $pegawaiKomponens), 2, ',', '.'),
+                'Nominal khusus pegawai jika diisi; jika tidak, nominal komponen saat draft dibuat.', $this->resolveFixedNominal($komponen, $pegawaiKomponens));
             if ($pegawaiKomponens->has($komponen->id) && $pegawaiKomponens[$komponen->id]->pivot->nominal !== null) {
                 $nominal = $pegawaiKomponens[$komponen->id]->pivot->nominal;
             } else {
@@ -1201,6 +1253,9 @@ class PenggajianController extends Controller
                 $base = $gajiPokok ? $this->resolveFixedNominal($gajiPokok, $pegawaiKomponens) : 0;
             }
             $nominal = ($komponen->nilai_default / 100) * $base;
+            $this->componentCalculation = $this->calculationSnapshot($komponen->tipe === 'potongan' ? 'Potongan' : 'Tunjangan & pendapatan lain', 'Dasar × persentase',
+                'Rp '.number_format($base, 2, ',', '.').' × '.$komponen->nilai_default.'%',
+                'Dasar persentase: '.($komponen->persentase_base ?: 'gaji_pokok').'. Nilai disimpan saat draft dibuat.', $nominal);
         } elseif ($komponen->jenis === 'dinamis_kehadiran') {
             // Transport harian: tarif × hari kantor-masuk (bukan semua hadir).
             // Override pivot menang sebagai TARIF (bukan nominal flat) — jenis
@@ -1211,6 +1266,10 @@ class PenggajianController extends Controller
                     ? count($kantorDaysByPegawai[$pegawai->id])
                     : 0;
 
+                $this->componentCalculation = $this->calculationSnapshot('Transport', 'Hari kantor tercatat × tarif/hari',
+                    $hariKantor.' hari × Rp '.number_format($rateHarian, 2, ',', '.'),
+                    'Tanggal masuk kantor yang memenuhi aturan payroll saat draft dibuat, dihitung sekali per tanggal.', $rateHarian * $hariKantor);
+
                 return (float) ($rateHarian * $hariKantor);
             }
 
@@ -1218,21 +1277,28 @@ class PenggajianController extends Controller
                 ? $pegawaiKomponens[$komponen->id]->pivot->nominal
                 : ($komponen->nilai_default ?? 0);
 
+            $quantity = 0;
+            $multiplier = 1;
             if ($this->isKehadiranType($komponen, 'kehadiran_telat', ['telat'])) {
+                $quantity = $counts['telat'];
                 $nominal = $rate * $counts['telat'];
             } elseif ($this->isKehadiranType($komponen, 'kehadiran_alpa', ['alpa'])) {
+                $quantity = $counts['alpa'];
                 $nominal = $rate * $counts['alpa'];
             } elseif ($this->isKehadiranType($komponen, 'kehadiran_sakit', ['sakit'])) {
                 // Potongan/honor sakit hanya atas hari TANPA surat dokter
                 // (dengan surat dianggap tetap bayaran penuh via bobot).
                 $sakitTanpa = (int) ($counts['sakit_tanpa_surat'] ?? $counts['sakit']);
+                $quantity = $sakitTanpa;
                 $multiplier = ($sakitProrata && $sakitTanpa > 0 && $sakitProrata->has($pegawai->id))
                     ? min(1, (int) $sakitProrata[$pegawai->id] / ($counts['sakit'] * 100))
                     : 1;
                 $nominal = $rate * $sakitTanpa * $multiplier;
             } elseif ($this->isKehadiranType($komponen, 'kehadiran_izin', ['izin'])) {
+                $quantity = $counts['izin'];
                 $nominal = $rate * $counts['izin'];
             } elseif ($this->isKehadiranType($komponen, 'kehadiran_cuti', ['cuti'])) {
+                $quantity = $counts['cuti'];
                 $nominal = $rate * $counts['cuti'];
             } elseif ($this->isKehadiranType($komponen, 'tunjangan_kehadiran', ['makan', 'transport', 'hadir'])) {
                 // Dibayar 1x per hari kalender (dedup per tanggal), bukan per record jadwal.
@@ -1240,9 +1306,14 @@ class PenggajianController extends Controller
                     ? (int) $presentDays[$pegawai->id]
                     : $counts['hadir'] + $counts['telat'];
                 $nominal = $rate * $present;
+                $quantity = $present;
             } else {
                 $nominal = 0;
             }
+            $this->componentCalculation = $this->calculationSnapshot($komponen->tipe === 'potongan' ? 'Potongan' : 'Tunjangan & pendapatan lain',
+                'Hari sesuai aturan × tarif/hari'.($multiplier !== 1 ? ' × faktor pembayaran' : ''),
+                $quantity.' hari × Rp '.number_format((float) $rate, 2, ',', '.').($multiplier !== 1 ? ' × '.$multiplier : ''),
+                'Hari dihitung menurut jenis komponen '.$komponen->nama.' dan aturan kehadiran saat draft dibuat.', (float) $nominal);
         } elseif ($komponen->jenis === 'dinamis_masa_bakti') {
             if ($pegawaiKomponens->has($komponen->id) && $pegawaiKomponens[$komponen->id]->pivot->nominal !== null) {
                 $nominal = $pegawaiKomponens[$komponen->id]->pivot->nominal;
@@ -1318,6 +1389,9 @@ class PenggajianController extends Controller
                 $totalHoursMonthly += $sessionHours * $count;
             }
             $nominal = $rate * $totalHoursMonthly;
+            $this->componentCalculation = $this->calculationSnapshot('Honor kerja', 'JP dibayar bulan ini × tarif/JP',
+                number_format($totalHoursMonthly, 4, ',', '.').' JP × Rp '.number_format((float) $rate, 2, ',', '.'),
+                'JP dari jadwal dan syarat bayar: '.$syarat.'. Periode '.$periodeStart->toDateString().' sampai '.$attendanceCutoff->toDateString().'. Ini JP bulanan, bukan beban JP mingguan.', $nominal);
         } elseif ($komponen->jenis === 'dinamis_lembur') {
             $rate = $pegawaiKomponens->has($komponen->id) && $pegawaiKomponens[$komponen->id]->pivot->nominal !== null
                 ? $pegawaiKomponens[$komponen->id]->pivot->nominal
@@ -1342,6 +1416,9 @@ class PenggajianController extends Controller
                     : collect();
                 $nominal = $rates->whereIn('jabatan_id', $jabatanIds)->sum('nominal');
             }
+            $this->componentCalculation = $this->calculationSnapshot('Tunjangan & pendapatan lain', 'Jumlah tunjangan jabatan yang berlaku',
+                'Rp '.number_format((float) $nominal, 2, ',', '.'),
+                'Jumlah tarif jabatan pegawai saat draft dibuat, atau nominal khusus pegawai jika ditetapkan.', (float) $nominal);
         } elseif ($komponen->jenis === 'dinamis_piket') {
             $rate = $this->resolveFixedNominal($komponen, $pegawaiKomponens);
 
@@ -1435,6 +1512,11 @@ class PenggajianController extends Controller
         }
 
         return (float) $nominal;
+    }
+
+    protected function calculationSnapshot(string $group, string $formula, string $equation, string $source, float $amount): array
+    {
+        return ['group' => $group, 'formula' => $formula, 'equation' => $equation, 'source' => $source, 'amount' => round($amount, 2)];
     }
 
     /**
