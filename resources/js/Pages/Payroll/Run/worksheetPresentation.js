@@ -2,6 +2,7 @@ export const GROUPS = ['Honor kerja', 'Tunjangan & pendapatan lain', 'Pendidikan
 
 export function componentGroup(detail) {
     if (detail.tipe === 'potongan') return 'Potongan';
+    if (/^honor\s+(mengajar|kerja)(?:\s|\(|$)/i.test(detail.nama_komponen || '')) return 'Honor kerja';
     if (GROUPS.includes(detail.calculation?.group)) return detail.calculation.group;
     const component = detail.komponen_gaji || {};
     if (component.jenis === 'dinamis_jam_mengajar') return 'Honor kerja';

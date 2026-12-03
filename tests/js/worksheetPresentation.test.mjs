@@ -6,6 +6,7 @@ test('deductions never appear as income even if stored group is income', () => {
     assert.equal(componentGroup({ tipe: 'potongan', calculation: { group: 'Honor kerja' } }), 'Potongan');
 });
 test('legacy teaching, education and transport can be grouped without inventing a formula', () => {
+    assert.equal(componentGroup({ nama_komponen: 'Honor Mengajar', calculation: { group: 'Tunjangan & pendapatan lain', formula: 'Nominal yang ditetapkan' } }), 'Honor kerja');
     assert.equal(componentGroup({ komponen_gaji: { jenis: 'dinamis_jam_mengajar' } }), 'Honor kerja');
     assert.equal(componentGroup({ komponen_gaji: { jenis: 'dinamis_pendidikan' } }), 'Pendidikan & masa bakti');
     assert.equal(componentGroup({ komponen_gaji: { kode: 'transport_harian' } }), 'Transport');

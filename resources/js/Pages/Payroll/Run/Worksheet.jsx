@@ -300,6 +300,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
         rowsRef.current = nextRows;
         setRows(nextRows);
         const nextDirty = new Set([...dirtyRef.current, ...rows.map((r) => r.id)]);
+        nextRows.forEach((row) => editVersionRef.current.set(row.id, (editVersionRef.current.get(row.id) || 0) + 1));
         dirtyRef.current = nextDirty;
         setDirtyIds(nextDirty);
         setAdHocTipe(null);
@@ -333,6 +334,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
             const nextRows = rowsRef.current.map((r) => ({ ...r, details: r.details.filter((d) => keyOf(d) !== column.key) }));
             rowsRef.current = nextRows;
             setRows(nextRows);
+            nextRows.forEach((row) => editVersionRef.current.set(row.id, (editVersionRef.current.get(row.id) || 0) + 1));
             const nextDirty = new Set([...dirtyRef.current, ...rowsRef.current.map((r) => r.id)]);
             dirtyRef.current = nextDirty;
             setDirtyIds(nextDirty);
