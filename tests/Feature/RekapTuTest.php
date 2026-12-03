@@ -2,8 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Jabatan;
+use App\Models\Jadwal;
+use App\Models\Pegawai;
+use App\Models\Presensi;
 use App\Models\UnitSekolah;
 use App\Models\User;
+use App\Services\RekapTuService;
+use Carbon\Carbon;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -45,6 +51,51 @@ class RekapTuTest extends TestCase
                 'end_date' => '2026-11-30',
             ]))
             ->assertForbidden();
+    }
+
+    public function test_recap_separates_teaching_picket_and_missing_checkout(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-01 10:00:00'));
+        $unit = $this->unit('Unit Guru');
+        $jabatan = Jabatan::create(['nama' => 'Guru Rekap', 'is_guru' => true]);
+        $person = Pegawai::create([
+            'user_id' => User::factory()->create()->id,
+            'nik' => '1234567890123456', 'nama_lengkap' => 'Guru Rekap',
+            'tempat_lahir' => 'Garut', 'tanggal_lahir' => '1990-01-01',
+            'jenis_kelamin' => 'L', 'agama' => 'Islam',
+            'status_pernikahan' => 'Belum Menikah', 'alamat' => 'Jl. Contoh',
+            'no_hp' => '081234567890', 'status_kepegawaian' => 'guru_tetap_yayasan',
+            'status_aktif' => 'aktif', 'pendidikan_terakhir' => 'S1',
+        ]);
+        $person->units()->attach($unit->id, ['jabatan_id' => $jabatan->id, 'is_primary' => true]);
+        $teaching = Jadwal::create([
+            'pegawai_id' => $person->id, 'unit_sekolah_id' => $unit->id,
+            'hari' => 'Senin', 'jam_mulai' => '08:00', 'jam_selesai' => '08:45',
+            'jenis_jadwal' => 'mengajar', 'kelas_label' => '7A',
+            'tahun_ajaran' => '2026/2027', 'semester' => 1,
+        ]);
+        Jadwal::create([
+            'pegawai_id' => $person->id, 'unit_sekolah_id' => $unit->id,
+            'hari' => 'Senin', 'jam_mulai' => '07:00', 'jam_selesai' => '07:45',
+            'jenis_jadwal' => 'piket', 'tahun_ajaran' => '2026/2027', 'semester' => 1,
+        ]);
+        Presensi::create([
+            'pegawai_id' => $person->id, 'unit_sekolah_id' => $unit->id,
+            'tanggal' => '2026-11-30', 'tipe_presensi' => 'kantor',
+            'jam_masuk' => '07:00:00',
+        ])->forceFill(['status' => 'hadir'])->save();
+        Presensi::create([
+            'pegawai_id' => $person->id, 'unit_sekolah_id' => $unit->id,
+            'jadwal_id' => $teaching->id, 'tanggal' => '2026-11-30',
+            'tipe_presensi' => 'mengajar', 'jam_masuk' => '08:00:00',
+        ])->forceFill(['status' => 'hadir'])->save();
+
+        $result = app(RekapTuService::class)->build($unit->id, '2026-11-30', '2026-11-30', $person->id);
+        $this->assertSame(1, $result['total']);
+        $summary = $result['employees'][0]['summary'];
+        $this->assertSame(1.0, $summary['jp_tercatat']);
+        $this->assertSame(1, $summary['piket_hadir']);
+        $this->assertSame(1, $summary['belum_pulang']);
     }
 
     private function unit(string $name): UnitSekolah

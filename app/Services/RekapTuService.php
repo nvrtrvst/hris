@@ -54,7 +54,7 @@ class RekapTuService
         for ($date = Carbon::parse($startDate); $date->lte(Carbon::parse($endDate)); $date->addDay()) {
             $dates[$date->toDateString()] = $date->locale('id')->translatedFormat('l');
         }
-        $today = Carbon::today()->toDateString();
+        $now = Carbon::now();
         $supervision = [];
         foreach ($duties as $duty) {
             foreach ($dates as $date => $day) {
@@ -66,7 +66,7 @@ class RekapTuService
                     ->contains(fn ($row) => in_array($row->status, ['hadir', 'telat'], true));
                 $supervision[$duty->pegawai_id][$date][] = [
                     'label' => $duty->kelas_label ?: $duty->pekanUjian->nama,
-                    'status' => $attended ? 'Hadir' : ($date < $today ? 'Belum presensi' : 'Terjadwal'),
+                    'status' => $attended ? 'Hadir' : (Carbon::parse($date.' '.$duty->jam_selesai)->lte($now) ? 'Belum presensi' : 'Terjadwal'),
                 ];
             }
         }

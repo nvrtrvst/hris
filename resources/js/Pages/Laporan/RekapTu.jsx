@@ -14,6 +14,7 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
     const [result, setResult] = useState(null);
     const [opened, setOpened] = useState(null);
     const [loading, setLoading] = useState(false);
+    const [exporting, setExporting] = useState(false);
     const [error, setError] = useState('');
     const people = useMemo(() => pegawai.filter((person) => person.unit_ids.includes(Number(filter.unit_sekolah_id))), [pegawai, filter.unit_sekolah_id]);
 
@@ -28,8 +29,21 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
                 || exception.response?.data?.message || 'Rekap gagal dimuat. Periksa unit dan tanggal.');
         } finally { setLoading(false); }
     };
-    const download = () => {
-        window.location.href = `${route('laporan.rekap-tu.excel')}?${new URLSearchParams(filter).toString()}`;
+    const download = async () => {
+        setExporting(true); setError('');
+        try {
+            const response = await fetch(`${route('laporan.rekap-tu.excel')}?${new URLSearchParams(filter).toString()}`);
+            if (!response.ok) {
+                const body = await response.json().catch(() => ({}));
+                throw new Error(Object.values(body.errors || {}).flat()[0] || body.message || 'Excel gagal dibuat. Coba lagi.');
+            }
+            const url = URL.createObjectURL(await response.blob());
+            const link = document.createElement('a');
+            link.href = url; link.download = `Rekap_Kerja_Pegawai_${filter.start_date}_${filter.end_date}.xlsx`;
+            document.body.appendChild(link); link.click(); link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (exception) { setError(exception.message || 'Koneksi terputus saat membuat Excel.'); }
+        finally { setExporting(false); }
     };
 
     return <AdminShell user={auth.user} header={<h2 className="page-title">Rekap Kerja Pegawai</h2>}>
@@ -60,7 +74,7 @@ export default function RekapTu({ auth, units = [], pegawai = [], defaults = {} 
                 {error && <p role="alert" className="mt-3 rounded-lg bg-danger-light p-3 text-sm text-danger">{error}</p>}
                 <div className="mt-4 flex flex-wrap gap-2">
                     <Button disabled={loading || !filter.unit_sekolah_id} onClick={() => preview()}><Search className="h-4 w-4" /> {loading ? 'Memuat…' : 'Tampilkan'}</Button>
-                    <Button variant="secondary" disabled={!result || loading} onClick={download}><Download className="h-4 w-4" /> Unduh Excel</Button>
+                    <Button variant="secondary" disabled={!result || loading || exporting} onClick={download}><Download className="h-4 w-4" /> {exporting ? 'Membuat Excel…' : 'Unduh Excel'}</Button>
                 </div>
             </Card>
             {result && <Card className="overflow-hidden">
