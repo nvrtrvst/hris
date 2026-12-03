@@ -117,10 +117,19 @@ export default function LaporanIndex({ auth, units }) {
     const isSuperadmin = auth.permissions?.includes('view_all_units');
     const userUnitId = auth.user?.unit_sekolah_id;
 
+    const groups = [
+        { name: 'Kehadiran Pegawai', types: [['rekap_kehadiran','Rekap periode'],['rekap_kehadiran_harian','Matriks harian'],['detail_harian','Detail harian']], links: ['Presensi Pegawai','Pengawasan'] },
+        { name: 'Mengajar', types: [['rekap_mengajar','Rekap JP'],['mengajar_harian','Detail harian']], links: [] },
+        { name: 'Penggajian', types: [['penggajian','Rekap gaji'],['lemburan','Lembur & potongan']], links: [] },
+        { name: 'Operasional Sekolah', types: [], links: ['Laporan Piket','Laporan Absen Siswa','Keterlambatan Gerbang'] },
+        { name: 'Laporan Khusus', types: [['presensi','Daftar presensi (audit)']], links: ['Laporan KCD'] },
+    ];
+    const [groupIndex, setGroupIndex] = useState(0);
+    const activeGroup = groups[groupIndex];
     const [filter, setFilter] = useState({
         start_date: firstDay,
         end_date: today,
-        report_type: 'presensi',
+        report_type: 'rekap_kehadiran',
         unit_sekolah_id: isSuperadmin ? '' : (userUnitId || ''),
         jenis_filter: '',
         tipe_filter: '',
@@ -192,7 +201,7 @@ export default function LaporanIndex({ auth, units }) {
             visible: permissions.includes('view_laporan_kcd'),
             Icon: FileSpreadsheet,
         },
-    ].filter((link) => link.visible);
+    ].filter((link) => link.visible && activeGroup.links.includes(link.name));
 
     const handlePreview = async () => {
         setLoading(true);
@@ -416,8 +425,8 @@ export default function LaporanIndex({ auth, units }) {
             <div className="mx-auto w-full max-w-7xl space-y-5">
                 <PageHeader
                     eyebrow="Laporan"
-                    title="Ekspor & Pratinjau Laporan"
-                    description="Pilih jenis laporan, atur periode, lalu pratinjau atau unduh ke Excel."
+                    title="Laporan"
+                    description="Pilih kelompok laporan, lalu tampilkan ringkasan atau rincian yang dibutuhkan."
                     actions={auth.permissions?.includes('view_kpi') ? (
                         <Link href={route('kpi.index')} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
                             Laporan KPI Pegawai
@@ -425,8 +434,13 @@ export default function LaporanIndex({ auth, units }) {
                     ) : null}
                 />
 
+                    <nav aria-label="Kelompok laporan" className="flex flex-wrap gap-2">
+                        {groups.map((group, index) => <button key={group.name} type="button" aria-pressed={groupIndex === index}
+                            onClick={() => { setGroupIndex(index); setFilter(current => ({ ...current, report_type: group.types[0]?.[0] || '', jenis_filter: '', tipe_filter: '', status_filter: '', jadwal_filter: '', lembur_status: '', search: '' })); setPreviewData(null); setActivePreview(null); setError(''); }}
+                            className={groupIndex === index ? 'min-h-11 rounded-lg border border-primary bg-primary px-4 text-sm font-semibold text-white' : 'min-h-11 rounded-lg border border-border bg-white px-4 text-sm font-semibold text-text-secondary hover:border-primary'}>{group.name}</button>)}
+                    </nav>
                     {reportLinks.length > 0 && (
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                             {reportLinks.map(({ name, description, href, Icon }) => (
                                 <Link
                                     key={name}
@@ -448,7 +462,7 @@ export default function LaporanIndex({ auth, units }) {
                     )}
 
                     {/* Filter: sheet di mobile, kartu di desktop */}
-                    <FilterSheet
+                    {activeGroup.types.length > 0 && <FilterSheet
                         open={filterSheetOpen}
                         onOpenChange={setFilterSheetOpen}
                         activeCount={activeFilterCount}
@@ -468,20 +482,7 @@ export default function LaporanIndex({ auth, units }) {
                                         value={filter.report_type}
                                         onChange={(e) => setFilter({ ...filter, report_type: e.target.value, tipe_filter: e.target.value === 'presensi' ? filter.tipe_filter : '', status_filter: ['presensi', 'rekap_kehadiran', 'rekap_kehadiran_harian'].includes(e.target.value) ? filter.status_filter : '' })}
                                     >
-                                        <optgroup label="Harian (detail)">
-                                            <option value="detail_harian">Detail presensi harian</option>
-                                            <option value="mengajar_harian">Detail mengajar harian</option>
-                                        </optgroup>
-                                        <optgroup label="Rekap periode">
-                                            <option value="rekap_kehadiran">Rekap kehadiran</option>
-                                            <option value="rekap_kehadiran_harian">Rekap kehadiran harian (matriks)</option>
-                                            <option value="rekap_mengajar">Rekap mengajar</option>
-                                            <option value="presensi">Daftar presensi (audit)</option>
-                                        </optgroup>
-                                        <optgroup label="Payroll">
-                                            <option value="penggajian">Rekap gaji</option>
-                                            <option value="lemburan">Detail lembur & potongan</option>
-                                        </optgroup>
+                                        {activeGroup.types.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                                     </select>
                                 </div>
                                 <p className="mt-1.5 text-xs leading-relaxed text-text-muted">{REPORT_HINTS[filter.report_type] || 'Pilih jenis laporan untuk melihat keterangannya.'}</p>
@@ -653,7 +654,7 @@ export default function LaporanIndex({ auth, units }) {
                                 </Field>
                             )}
                         </div>
-                    </FilterSheet>
+                    </FilterSheet>}
 
                     {error && (
                             <div role="alert" className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-danger/30 bg-danger-light px-4 py-3 text-sm font-semibold text-danger">

@@ -15,6 +15,7 @@ use App\Http\Controllers\PengajuanKoreksiController;
 use App\Http\Controllers\PengajuanPulangCepatController;
 use App\Http\Controllers\PresensiController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\WhatsAppConsentController;
 use App\Http\Controllers\PushSubscriptionController;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\Request;
@@ -173,6 +174,7 @@ Route::middleware('auth:web_mobile')->group(function () {
     })->name('presensi.profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->middleware('throttle:10,1')->name('presensi.profile.update');
     Route::patch('/profile/data', [ProfileController::class, 'updatePegawaiData'])->middleware('throttle:10,1')->name('presensi.profile.data.update');
+    Route::patch('/profile/whatsapp-consent', [WhatsAppConsentController::class, 'update'])->middleware('throttle:10,1')->name('presensi.profile.whatsapp-consent');
     Route::put('/password', [PasswordController::class, 'update'])->middleware('throttle:6,1')->name('presensi.password.update');
 
     Route::get('/lengkapi-data', [ProfileController::class, 'editPegawai'])->name('presensi.lengkapi-data');

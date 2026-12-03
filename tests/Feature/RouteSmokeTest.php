@@ -18,6 +18,9 @@ use App\Models\PayrollReferenceValue;
 use App\Models\Pegawai;
 use App\Models\PegawaiDokumen;
 use App\Models\PegawaiMapel;
+use App\Models\PegawaiMessage;
+use App\Models\PegawaiMessageDelivery;
+use App\Models\PegawaiMessageSignature;
 use App\Models\PegawaiUnit;
 use App\Models\PekanUjian;
 use App\Models\PengajuanIzin;
@@ -162,6 +165,7 @@ class RouteSmokeTest extends TestCase
         'komponen-gaji.pegawai.index' => 'Payroll/PegawaiKomponen',
         'skala-masa-bakti.index' => 'Payroll/SkalaMasaBakti',
         'reference-types.index' => 'Payroll/ReferenceTypes',
+        'pegawai-messages.index' => 'PegawaiMessages/Index',
         'unit-sekolah.index' => 'UnitSekolah/Index',
         'unit-sekolah.create' => 'UnitSekolah/Create',
         'unit-sekolah.edit' => 'UnitSekolah/Edit',
@@ -530,6 +534,12 @@ class RouteSmokeTest extends TestCase
 
     private PengajuanPulangCepat $pulangCepat;
 
+    private PegawaiMessage $pegawaiMessage;
+
+    private PegawaiMessageDelivery $pegawaiMessageDelivery;
+
+    private PegawaiMessageSignature $pegawaiMessageSignature;
+
     private KomponenGaji $komponen;
 
     private Penggajian $penggajianDraft;
@@ -658,6 +668,28 @@ class RouteSmokeTest extends TestCase
         ]);
         $this->pegawai->units()->attach($this->unit->id, ['jabatan_id' => $this->jabatan->id, 'is_primary' => true]);
         $this->pegawai->mapels()->attach($this->mapel->id, ['unit_sekolah_id' => $this->unit->id]);
+
+        $this->pegawaiMessage = PegawaiMessage::create([
+            'created_by' => $this->superadmin->id,
+            'subject' => 'Smoke test',
+            'body' => 'Isi pesan smoke test',
+            'send_email' => true,
+            'send_whatsapp' => false,
+            'attachments' => [],
+        ]);
+        $this->pegawaiMessageDelivery = PegawaiMessageDelivery::create([
+            'pegawai_message_id' => $this->pegawaiMessage->id,
+            'pegawai_id' => $this->pegawai->id,
+            'unit_sekolah_id' => $this->unit->id,
+            'channel' => 'email',
+            'destination' => 'smoke@example.test',
+            'status' => 'sent',
+        ]);
+        $this->pegawaiMessageSignature = PegawaiMessageSignature::create([
+            'user_id' => $this->superadmin->id,
+            'name' => 'Smoke test',
+            'content' => 'Salam',
+        ]);
 
         $this->piketArea = PiketArea::create([
             'unit_sekolah_id' => $this->unit->id,
@@ -1816,6 +1848,9 @@ class RouteSmokeTest extends TestCase
             'komponen_gaji' => $routeName === 'komponen-gaji.destroy' ? $this->disposableKomponen->id : $this->komponen->id,
             'skala_masa_bakti' => $this->disposableSkala->id,
             'skalaMasaBakti' => $this->disposableSkala->id,
+            'message' => $this->pegawaiMessage->id,
+            'signature' => $this->pegawaiMessageSignature->id,
+            'delivery' => $this->pegawaiMessageDelivery->id,
             'reference_type' => $this->disposableReferenceType->id,
             'value' => $this->disposableReferenceValue->id,
             'mata_pelajaran' => $routeName === 'mata-pelajaran.destroy' ? $this->disposableMapel->id : $this->mapel->id,
@@ -1884,6 +1919,10 @@ class RouteSmokeTest extends TestCase
             // Form koreksi butuh presensi pemilik (milik mobileUser) — tanpa
             // query ini controller balas 404.
             'presensi.koreksi.create' => ['presensi_id' => $this->presensi->id],
+            'pegawai-messages.pegawai.search' => [
+                'search' => 'Smoke',
+                'unit_ids' => [$this->unit->id],
+            ],
             'laporan.kcd.preview', 'laporan.kcd.pdf' => [
                 'unit_sekolah_id' => $this->unit->id,
                 'periode' => now()->format('Y-m'),

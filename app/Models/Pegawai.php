@@ -39,6 +39,9 @@ class Pegawai extends Model
         'jumlah_tanggungan',
         'alamat',
         'no_hp',
+        'whatsapp_consent_at',
+        'whatsapp_consent_source',
+        'whatsapp_consent_recorded_by',
         'no_hp_darurat',
         'email',
         'status_kepegawaian',
@@ -104,6 +107,7 @@ class Pegawai extends Model
         'no_bpjs_ketenagakerjaan' => 'encrypted',
         'wajib_kantor' => 'boolean',
         'use_primary_location' => 'boolean',
+        'whatsapp_consent_at' => 'datetime',
     ];
 
     protected static function booted(): void

@@ -19,6 +19,11 @@ use Spatie\Permission\Traits\HasRoles;
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
+    public function pegawaiMessageSignatures()
+    {
+        return $this->hasMany(\App\Models\PegawaiMessageSignature::class);
+    }
+
     /** @use HasFactory<UserFactory> */
     use HasFactory, HasPushSubscriptions, HasRoles, Notifiable;
 

@@ -77,6 +77,7 @@ const STATUS_META = {
     cuti: { label: 'Cuti', badge: 'bg-cyan-50 text-cyan-700 border-cyan-200', dot: 'bg-cyan-500' },
     alpa: { label: 'Alpa', badge: 'bg-rose-50 text-rose-700 border-rose-200', dot: 'bg-rose-500' },
     belum_presensi: { label: 'Belum Presensi', badge: 'bg-slate-50 text-slate-700 border-slate-200', dot: 'bg-slate-500' },
+    tidak_wajib_presensi: { label: 'Tidak wajib presensi', badge: 'bg-slate-50 text-slate-700 border-slate-200', dot: 'bg-slate-500' },
 };
 
 const StatusBadge = ({ status }) => {
@@ -813,11 +814,8 @@ const RingkasBody = ({ data, auth, now, expanded, setExpanded, openReview, openA
                         ) : <span className="text-xs text-text-secondary">—</span>}
                     </td>
                     <td className="px-4 py-4 whitespace-nowrap">
-                        {parent.status === 'belum_presensi' ? (
-                            <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase ${STATUS_META.belum_presensi.badge}`}>
-                                <span className={`h-1.5 w-1.5 rounded-full ${STATUS_META.belum_presensi.dot}`} />
-                                Belum Presensi
-                            </span>
+                        {parent.is_sintetis ? (
+                            <StatusBadge status={parent.status} />
                         ) : auth.permissions?.includes('manage_master_data') ? (
                             <select
                                 className={`cursor-pointer rounded-full border px-3 py-1 pr-7 text-[11px] font-bold uppercase shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${STATUS_META[parent.status]?.badge || 'bg-gray-50 text-gray-700 border-gray-200'}`}
@@ -898,8 +896,8 @@ const RingkasCards = ({ data, auth, expanded, setExpanded, openTugasLuar, setCon
                                 </p>
                             </div>
                             <div className="shrink-0">
-                                {parent.status === 'belum_presensi' ? (
-                                    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-bold uppercase ${STATUS_META.belum_presensi.badge}`}>Belum presensi</span>
+                                {parent.is_sintetis ? (
+                                    <StatusBadge status={parent.status} />
                                 ) : canManage ? (
                                     <select
                                         className={`min-h-11 cursor-pointer rounded-lg border px-2 text-[11px] font-bold uppercase shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${STATUS_META[parent.status]?.badge || 'bg-gray-50 text-gray-700 border-gray-200'}`}
@@ -1143,6 +1141,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
     const [lokasiFilter, setLokasiFilter] = React.useState(filters?.lokasi_filter || '');
     const [suspiciousFilter, setSuspiciousFilter] = React.useState(filters?.suspicious_filter || '');
     const [statusFilter, setStatusFilter] = React.useState(filters?.status_filter || '');
+    const [viewScope, setViewScope] = React.useState(filters?.view_scope || '');
     const [jadwalFilter, setJadwalFilter] = React.useState(filters?.jadwal_filter || '');
     const [jenisFilter, setJenisFilter] = React.useState(filters?.jenis_filter || '');
     const [dataViewMode, setDataViewMode] = React.useState(filters?.view_mode || (is_pimpinan ? 'all' : ''));
@@ -1169,8 +1168,8 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
     const [openAtPeriode, setOpenAtPeriode] = React.useState(false);
     const filterSheetRef = React.useRef(null);
 
-    const hasFilter = Boolean(search || statusFilter || jadwalFilter || jenisFilter || unitId || lemburFilter || lokasiFilter || suspiciousFilter || startDate || endDate);
-    const activeFilterCount = [statusFilter, unitId, jenisFilter, jadwalFilter, lemburFilter, lokasiFilter, suspiciousFilter].filter(Boolean).length;
+    const hasFilter = Boolean(search || statusFilter || viewScope || jadwalFilter || jenisFilter || unitId || lemburFilter || lokasiFilter || suspiciousFilter || startDate || endDate);
+    const activeFilterCount = [statusFilter, viewScope, unitId, jenisFilter, jadwalFilter, lemburFilter, lokasiFilter, suspiciousFilter].filter(Boolean).length;
 
     React.useEffect(() => {
         if (!filterSheetOpen) return undefined;
@@ -1222,6 +1221,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
         lokasi_filter: lokasiFilter,
         suspicious_filter: suspiciousFilter,
         status_filter: statusFilter,
+        view_scope: viewScope || undefined,
         jadwal_filter: jadwalFilter,
         jenis_filter: jenisFilter,
         search,
@@ -1231,7 +1231,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
         sort: sortKey || undefined,
         dir: sortDir || undefined,
         ...overrides,
-    }), [startDate, endDate, unitId, lemburFilter, lokasiFilter, suspiciousFilter, statusFilter, jadwalFilter, jenisFilter, search, dataViewMode, viewMode, perPage, sortKey, sortDir]);
+    }), [startDate, endDate, unitId, lemburFilter, lokasiFilter, suspiciousFilter, statusFilter, viewScope, jadwalFilter, jenisFilter, search, dataViewMode, viewMode, perPage, sortKey, sortDir]);
 
     const applyFilters = React.useCallback((overrides = {}) => {
         router.get(route('presensi.index'), buildParams(overrides), { preserveState: true, preserveScroll: true });
@@ -1257,12 +1257,15 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
 
     // Klik kartu statistik → langsung filter ke data tersebut (preserve unit/jenis/date).
     const applyStatFilter = (overrides) => {
+        const nextViewScope = overrides.view_scope || '';
         if ('status_filter' in overrides) setStatusFilter(overrides.status_filter);
+        if ('jadwal_filter' in overrides) setJadwalFilter(overrides.jadwal_filter);
+        setViewScope(nextViewScope);
         if ('lembur_filter' in overrides) setLemburFilter(overrides.lembur_filter);
         if ('lokasi_filter' in overrides) setLokasiFilter(overrides.lokasi_filter);
         if ('suspicious_filter' in overrides) setSuspiciousFilter(overrides.suspicious_filter);
         // Preserve current unit/jenis/search explicitly to avoid stale closure
-        applyFilters({ unit_id: unitId, jenis_filter: jenisFilter, search, ...overrides });
+        applyFilters({ unit_id: unitId, jenis_filter: jenisFilter, search, view_scope: nextViewScope || undefined, ...overrides });
     };
 
     // Search otomatis dengan debounce
@@ -1311,6 +1314,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
         setLokasiFilter('');
         setSuspiciousFilter('');
         setStatusFilter('');
+        setViewScope('');
         setJadwalFilter('');
         setJenisFilter('');
         setSearch('');
@@ -1379,10 +1383,10 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
         }
     };
 
-    const s = stats || { total: 0, hadir: 0, telat: 0, sakit: 0, izin: 0, cuti: 0, alpa: 0, belum_presensi: 0, lembur_pending: 0, perlu_review: 0 };
+    const s = stats || { total: 0, total_pegawai: 0, hadir: 0, telat: 0, sakit: 0, izin: 0, cuti: 0, alpa: 0, belum_presensi: 0, lembur_pending: 0, perlu_review: 0 };
 
     const adminStatsCards = [
-        { key: 'total', label: 'Total Pegawai', value: s.total, Icon: Users, iconBg: 'bg-primary/10', iconCls: 'text-primary', filter: { status_filter: '', lembur_filter: '', lokasi_filter: '', suspicious_filter: '' }, active: !statusFilter && !lemburFilter && !lokasiFilter && !suspiciousFilter },
+        { key: 'total', label: 'Total Pegawai', value: s.total_pegawai, sub: 'Aktif, termasuk yang tidak wajib presensi', Icon: Users, iconBg: 'bg-primary/10', iconCls: 'text-primary', filter: { status_filter: '', jadwal_filter: '', lembur_filter: '', lokasi_filter: '', suspicious_filter: '', view_scope: 'all' }, active: viewScope === 'all' },
         { key: 'hadir', label: 'Hadir', value: s.hadir, Icon: CheckCircle2, iconBg: 'bg-emerald-100', iconCls: 'text-emerald-600', filter: { status_filter: 'hadir', lembur_filter: '', lokasi_filter: '', suspicious_filter: '' }, active: statusFilter === 'hadir' },
         { key: 'telat', label: 'Terlambat', value: s.telat, Icon: AlarmClock, iconBg: 'bg-amber-100', iconCls: 'text-amber-600', filter: { status_filter: 'telat', lembur_filter: '', lokasi_filter: '', suspicious_filter: '' }, active: statusFilter === 'telat' },
         { key: 'sakit', label: 'Sakit', value: s.sakit, Icon: HeartPulse, iconBg: 'bg-purple-100', iconCls: 'text-purple-600', filter: { status_filter: 'sakit', lembur_filter: '', lokasi_filter: '', suspicious_filter: '' }, active: statusFilter === 'sakit' },
@@ -1404,11 +1408,11 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
         { key: 'alpa', label: 'Alpa', value: s.alpa, Icon: UserX, iconBg: 'bg-rose-100', iconCls: 'text-rose-600', filter: { status_filter: 'alpa', lembur_filter: '', lokasi_filter: '', suspicious_filter: '' }, active: statusFilter === 'alpa' },
     ];
 
-    const adminSummaryCards = adminStatsCards.filter((card) => ['hadir', 'telat', 'sakit', 'izin', 'alpa', 'belum_presensi'].includes(card.key));
+    const adminSummaryCards = adminStatsCards.filter((card) => ['total', 'hadir', 'telat', 'sakit', 'izin', 'alpa', 'belum_presensi'].includes(card.key));
     const statsCards = is_personal ? personalStatsCards : adminSummaryCards;
     const summaryGridClass = is_personal
         ? 'grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-7'
-        : 'grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 xl:grid-cols-6';
+        : 'grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 xl:grid-cols-7';
     const attentionCards = [
         { key: 'perlu_review', label: 'Perlu review', value: s.perlu_review, Icon: ShieldAlert, iconBg: 'bg-amber-50 text-amber-600', filter: { status_filter: '', lembur_filter: '', lokasi_filter: 'perlu_review', suspicious_filter: '' }, active: lokasiFilter === 'perlu_review' },
         { key: 'lembur_pending', label: 'Lembur pending', value: s.lembur_pending, Icon: AlarmClock, iconBg: 'bg-sky-50 text-sky-600', filter: { status_filter: '', lembur_filter: 'lembur_pending', lokasi_filter: '', suspicious_filter: '' }, active: lemburFilter === 'lembur_pending' },
@@ -1461,7 +1465,7 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
 
                     <div className="flex items-center justify-between">
                         <h2 className="text-base font-semibold text-text-primary">{is_personal ? 'Ringkasan saya' : 'Ringkasan kehadiran'}</h2>
-                        <span className="text-xs text-text-secondary">Angka mengikuti filter aktif</span>
+                        <span className="text-xs text-text-secondary">Total = pegawai aktif · status = catatan pada periode</span>
                     </div>
                     <div className={summaryGridClass}>
                         {statsCards.map(({ key, ...card }) => <StatCard key={key || card.label} compact {...card} onClick={() => applyStatFilter(card.filter)} />)}
@@ -1819,9 +1823,11 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                 <div>
                                     <h2 className="text-base font-semibold text-text-primary">Daftar Presensi</h2>
                                     <p className="mt-0.5 text-[11px] text-text-secondary">
-                                        {viewMode === 'ringkas'
-                                            ? `${rows.length} kelompok pegawai/tanggal di halaman ini`
-                                            : `${rows.length} baris presensi di halaman ini`}
+                                        {viewScope === 'all'
+                                            ? 'Semua pegawai aktif; pegawai tanpa catatan tetap ditampilkan.'
+                                            : viewMode === 'ringkas'
+                                                ? `${rows.length} kelompok pegawai/tanggal di halaman ini`
+                                                : `${rows.length} baris presensi di halaman ini`}
                                     </p>
                                 </div>
                                 <span className="rounded-full border border-border bg-surface px-2.5 py-1 text-[11px] font-bold text-text-secondary">
@@ -1946,7 +1952,9 @@ export default function Index({ auth, presensis, pegawai, filters = {}, units, s
                                                     </td>
                                                     <TugasLuarCell p={p} openTugasLuar={openTugasLuar} />
                                                     <td className="px-4 py-4 whitespace-nowrap">
-                                                        {auth.permissions?.includes('manage_master_data') ? (
+                                                        {p.is_sintetis ? (
+                                                            <StatusBadge status={p.status} />
+                                                        ) : auth.permissions?.includes('manage_master_data') ? (
                                                             <select
                                                                 className={`cursor-pointer rounded-full border px-3 py-1 pr-7 text-[11px] font-bold uppercase shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${STATUS_META[p.status]?.badge || 'bg-gray-50 text-gray-700 border-gray-200'}`}
                                                                 value={p.status}

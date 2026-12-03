@@ -46,6 +46,7 @@ class RolePermissionSeeder extends Seeder
             'view_laporan_kcd',
             'manage_master_data', // unit sekolah, komponen gaji, dll
             'manage_reminders', // kirim reminder/notifikasi push ke pegawai
+            'send_pegawai_messages',
             'manage_users',
             'manage_roles',
             'manage_payroll',
@@ -79,6 +80,7 @@ class RolePermissionSeeder extends Seeder
             'view_kpi',
             'evaluate_kpi',
             'manage_reminders',
+            'send_pegawai_messages',
             'view_laporan_kcd',
             // Payroll TIDAK lagi di role admin_unit — dialihkan ke jabatan
             // dgn flag `is_payroll_operator` (mis. Bendahara). Akses payroll

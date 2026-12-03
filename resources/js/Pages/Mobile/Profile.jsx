@@ -1,5 +1,5 @@
 import MobileLayout from '@/Layouts/MobileLayout';
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState, useEffect } from 'react';
 import { Card, Toggle } from '@/Components/MobileUI';
 import { format, parseISO } from 'date-fns';
@@ -305,6 +305,10 @@ export default function MobileProfile({ status }) {
 
                 <Section id="notifikasi" title="Notifikasi" icon={BellRing} open={notifOpen} onToggle={() => setNotifOpen((v) => !v)}>
                     <div className="space-y-3">
+                        {pegawai && <label className="flex items-start gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm">
+                            <input type="checkbox" className="mt-1" checked={Boolean(pegawai.whatsapp_consent_at)} onChange={(event) => router.patch(route('presensi.profile.whatsapp-consent'), { consent: event.target.checked }, { preserveScroll: true })} />
+                            <span>Saya setuju menerima pesan yayasan melalui WhatsApp di nomor profil saya. Saya bisa berhenti kapan saja dengan mematikan pilihan ini.</span>
+                        </label>}
                         {notificationSupported ? (
                             <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3">
                                 <div className="min-w-0">

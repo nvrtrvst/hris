@@ -21,6 +21,7 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PayrollReferenceTypeController;
 use App\Http\Controllers\PayrollReferenceValueController;
 use App\Http\Controllers\PegawaiController;
+use App\Http\Controllers\PegawaiMessageController;
 use App\Http\Controllers\PegawaiDokumenController;
 use App\Http\Controllers\PegawaiKomponenController;
 use App\Http\Controllers\PekanUjianController;
@@ -55,6 +56,17 @@ Route::get('/dashboard/perbandingan-unit', [DashboardController::class, 'perband
     ->name('dashboard.perbandingan-unit');
 
 Route::middleware('auth:web_admin')->group(function () {
+    Route::middleware('can:send_pegawai_messages')->group(function () {
+        Route::get('pegawai-messages', [PegawaiMessageController::class, 'index'])->name('pegawai-messages.index');
+        Route::get('pegawai-messages/pegawai/search', [PegawaiMessageController::class, 'searchPegawai'])->middleware('throttle:60,1')->name('pegawai-messages.pegawai.search');
+        Route::post('pegawai-messages/preview', [PegawaiMessageController::class, 'preview'])->middleware('throttle:30,1')->name('pegawai-messages.preview');
+        Route::post('pegawai-messages/signatures', [PegawaiMessageController::class, 'storeSignature'])->middleware('throttle:20,1')->name('pegawai-messages.signatures.store');
+        Route::delete('pegawai-messages/signatures/{signature}', [PegawaiMessageController::class, 'destroySignature'])->middleware('throttle:20,1')->name('pegawai-messages.signatures.destroy');
+        Route::post('pegawai-messages', [PegawaiMessageController::class, 'store'])->middleware('throttle:10,1')->name('pegawai-messages.store');
+        Route::post('pegawai-messages/deliveries/{delivery}/retry', [PegawaiMessageController::class, 'retry'])->middleware('throttle:10,1')->name('pegawai-messages.retry');
+        Route::post('pegawai-messages/pegawai/{pegawai}/consent', [PegawaiMessageController::class, 'recordConsent'])->middleware('throttle:30,1')->name('pegawai-messages.consent');
+        Route::get('pegawai-messages/{message}', [PegawaiMessageController::class, 'show'])->name('pegawai-messages.show');
+    });
     // Rute yang bisa diakses SEMUA user yang login (termasuk Staff)
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');

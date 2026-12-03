@@ -58,6 +58,7 @@ class PresensiController extends Controller
             'status_filter' => 'nullable|in:hadir,telat,sakit,izin,cuti,alpa,belum_presensi',
             'jadwal_filter' => 'nullable|in:sedang_berlangsung',
             'jenis_filter' => 'nullable|in:pendidik,kependidikan',
+            'view_scope' => 'nullable|in:all',
             'search' => 'nullable|string|max:100',
             'sort' => 'nullable|in:nama,tanggal,masuk,keluar,status',
             'dir' => 'nullable|in:asc,desc',
@@ -121,6 +122,9 @@ class PresensiController extends Controller
 
         // Ringkasan periode (scope + unit + search + tanggal) — bebas dari filter detail
         $stats = $this->presensiStats((clone $query), $isPersonal);
+        $stats['total_pegawai'] = $isPersonal
+            ? (int) ($pegawai !== null)
+            : $this->countActivePegawaiInScope($query, $request, false);
 
         // Filter lembur
         if ($request->lembur_filter === 'lembur_pending') {
@@ -154,6 +158,10 @@ class PresensiController extends Controller
         // Dipisah karena basis query-nya berbeda (pegawai LEFT JOIN presensi, bukan sebaliknya).
         if ($request->status_filter === 'belum_presensi') {
             return $this->handleBelumPresensi($request, $user, $stats, $isPersonal, $isPimpinan);
+        }
+
+        if ($request->input('view_scope') === 'all' && ! $isPersonal) {
+            return $this->handleSemuaPegawai($request, $user, $query, $stats, $isPimpinan);
         }
 
         $isRingkas = $request->input('display_mode') === 'ringkas';
@@ -315,7 +323,7 @@ class PresensiController extends Controller
         return inertia('Presensi/Index', [
             'presensis' => $presensis,
             'pegawai' => $isPersonal ? $pegawai : null,
-            'filters' => $request->only(['start_date', 'end_date', 'unit_id', 'lembur_filter', 'lokasi_filter', 'suspicious_filter', 'status_filter', 'jadwal_filter', 'jenis_filter', 'search', 'view_mode', 'per_page']),
+            'filters' => $request->only(['start_date', 'end_date', 'unit_id', 'lembur_filter', 'lokasi_filter', 'suspicious_filter', 'status_filter', 'jadwal_filter', 'jenis_filter', 'search', 'view_mode', 'view_scope', 'per_page']),
             'units' => $units,
             'piket_hari' => $piketHari,
             'pengawas_uas_hari' => $pengawasUasHari,
@@ -782,11 +790,13 @@ class PresensiController extends Controller
     /**
      * Hitung total pegawai aktif dalam scope presensi (unit/bawahan, search, jenis).
      */
-    private function countActivePegawaiInScope($presensiQuery, ?Request $request = null): int
+    private function countActivePegawaiInScope($presensiQuery, ?Request $request = null, bool $onlyRequired = true): int
     {
         $user = auth()->user();
-        $pegawais = Pegawai::where('status_aktif', 'aktif')
-            ->with(['units.presensiModeHistories', 'jabatans', 'mapels', 'jadwals:id,pegawai_id,unit_sekolah_id,hari,jenis_jadwal']);
+        $pegawais = Pegawai::where('status_aktif', 'aktif');
+        if ($onlyRequired) {
+            $pegawais->with(['units.presensiModeHistories', 'jabatans', 'mapels', 'jadwals:id,pegawai_id,unit_sekolah_id,hari,jenis_jadwal']);
+        }
         $request = $request ?? request();
 
         if ($this->isPimpinanReadOnly($user)) {
@@ -814,13 +824,22 @@ class PresensiController extends Controller
             $pegawais->whereDoesntHave('jabatans', fn ($q) => $q->where('is_guru', true));
         }
 
+        if (! $onlyRequired) {
+            return $pegawais->count();
+        }
+
         $startDate = $request->start_date ?? Carbon::today()->toDateString();
         $endDate = $request->end_date ?? $startDate;
         $start = Carbon::parse($startDate);
         $end = Carbon::parse($endDate);
 
-        return $pegawais->get()
-            ->filter(fn (Pegawai $pegawai) => $this->pegawaiWajibPresensi($pegawai, $start, $end))
+        $pegawaiList = $pegawais->get();
+        $unitIds = $pegawaiList->flatMap(fn (Pegawai $pegawai) => $pegawai->units->pluck('id'))
+            ->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $uasCalendar = app(UasDutyCalendar::class)->forEmployees($pegawaiList, $unitIds, $start, $end);
+
+        return $pegawaiList
+            ->filter(fn (Pegawai $pegawai) => $this->pegawaiWajibPresensi($pegawai, $start, $end, $uasCalendar))
             ->count();
     }
 
@@ -1027,7 +1046,7 @@ class PresensiController extends Controller
         });
     }
 
-    private function pegawaiWajibPresensi(Pegawai $pegawai, Carbon $start, Carbon $end): bool
+    private function pegawaiWajibPresensi(Pegawai $pegawai, Carbon $start, Carbon $end, ?array $uasCalendar = null): bool
     {
         if (! $pegawai->isPendidik()) {
             return true;
@@ -1042,7 +1061,7 @@ class PresensiController extends Controller
         $pegawai->loadMissing('jadwals');
 
         $units = $pegawai->relationLoaded('units') ? $pegawai->units : $pegawai->units()->get();
-        $uasCalendar = app(UasDutyCalendar::class)->forEmployees(
+        $uasCalendar ??= app(UasDutyCalendar::class)->forEmployees(
             collect([$pegawai]),
             $units->pluck('id')->map(fn ($id) => (int) $id)->all(),
             $start,
@@ -1162,8 +1181,11 @@ class PresensiController extends Controller
         $pegawaiList = $pegawais->orderBy('nama_lengkap')->get();
         $rangeStart = Carbon::parse($startDate);
         $rangeEnd = Carbon::parse($endDate);
+        $unitIds = $pegawaiList->flatMap(fn (Pegawai $pegawai) => $pegawai->units->pluck('id'))
+            ->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $uasCalendar = app(UasDutyCalendar::class)->forEmployees($pegawaiList, $unitIds, $rangeStart, $rangeEnd);
         $pegawaiList = $pegawaiList
-            ->filter(fn (Pegawai $pegawai) => $this->pegawaiWajibPresensi($pegawai, $rangeStart, $rangeEnd))
+            ->filter(fn (Pegawai $pegawai) => $this->pegawaiWajibPresensi($pegawai, $rangeStart, $rangeEnd, $uasCalendar))
             ->values();
 
         // Buat virtual presensi records supaya frontend bisa render.
@@ -1217,6 +1239,130 @@ class PresensiController extends Controller
             'userRole' => $user->roles->first()?->name ?? 'pegawai',
             'stats' => $stats,
             'is_personal' => $isPersonal,
+            'is_pimpinan' => $isPimpinan,
+        ]);
+    }
+
+    /**
+     * Daftar cakupan penuh: presensi yang ada + satu baris untuk pegawai tanpa
+     * catatan pada periode. Pegawai yang tidak wajib presensi tetap terlihat.
+     */
+    private function handleSemuaPegawai(Request $request, $user, Builder $presensiQuery, array $stats, bool $isPimpinan): Response
+    {
+        $pegawais = Pegawai::where('status_aktif', 'aktif')
+            ->with(['units.presensiModeHistories', 'jabatans', 'mapels', 'jadwals:id,pegawai_id,unit_sekolah_id,hari,jenis_jadwal']);
+
+        if ($isPimpinan) {
+            if ($this->isKepsek($user)) {
+                $unitId = $user->unit_sekolah_id ?? $user->pegawai?->units->first()?->id;
+                $unitId ? $pegawais->forUnit($unitId) : $pegawais->whereRaw('1 = 0');
+            } else {
+                $pegawais->where('atasan_langsung_id', $user->pegawai?->id ?? -1);
+            }
+        } elseif ($user->can('view_all_units')) {
+            if ($request->unit_id) {
+                $pegawais->forUnit($request->unit_id);
+            }
+        } elseif ($user->unit_sekolah_id) {
+            $pegawais->forUnit($user->unit_sekolah_id);
+        }
+
+        if ($request->search) {
+            $pegawais->where('nama_lengkap', 'like', '%'.$request->search.'%');
+        }
+        if ($request->jenis_filter === 'pendidik') {
+            $pegawais->whereHas('jabatans', fn ($q) => $q->where('is_guru', true));
+            $presensiQuery->whereHas('pegawai.jabatans', fn ($q) => $q->where('is_guru', true));
+        } elseif ($request->jenis_filter === 'kependidikan') {
+            $pegawais->whereDoesntHave('jabatans', fn ($q) => $q->where('is_guru', true));
+            $presensiQuery->whereHas('pegawai', fn ($q) => $q->whereDoesntHave('jabatans', fn ($q2) => $q2->where('is_guru', true)));
+        }
+
+        if ($request->jadwal_filter === 'sedang_berlangsung') {
+            $now = Carbon::now()->format('H:i:s');
+            $presensiQuery->where('tanggal', Carbon::today()->toDateString())
+                ->whereNotNull('jadwal_id')
+                ->whereNotNull('jam_masuk')
+                ->whereHas('jadwal', fn ($q) => $q->where('jam_mulai', '<=', $now)->where('jam_selesai', '>', $now));
+        }
+
+        $pegawaiList = $pegawais->orderBy('nama_lengkap')->get();
+        $presensiQuery->whereIn('pegawai_id', $pegawaiList->pluck('id'));
+        if ($request->status_filter && $request->status_filter !== 'belum_presensi') {
+            $presensiQuery->where('status', $request->status_filter);
+        }
+        $presensiRows = (clone $presensiQuery)->get();
+        $pegawaiSudahAda = $presensiRows->pluck('pegawai_id')->map(fn ($id) => (int) $id)->unique()->flip();
+        $startDate = $request->start_date ?? Carbon::today()->toDateString();
+        $endDate = $request->end_date ?? $startDate;
+        $rangeStart = Carbon::parse($startDate);
+        $rangeEnd = Carbon::parse($endDate);
+        $unitIds = $pegawaiList->flatMap(fn (Pegawai $pegawai) => $pegawai->units->pluck('id'))
+            ->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $uasCalendar = app(UasDutyCalendar::class)->forEmployees($pegawaiList, $unitIds, $rangeStart, $rangeEnd);
+
+        $tanpaCatatan = $pegawaiList
+            ->reject(fn (Pegawai $pegawai) => $pegawaiSudahAda->has((int) $pegawai->id))
+            ->map(function (Pegawai $pegawai) use ($rangeStart, $rangeEnd, $startDate, $uasCalendar) {
+                $unit = $pegawai->units->sortByDesc(fn ($item) => $item->pivot->is_primary ?? false)->first();
+                $wajibPresensi = $this->pegawaiWajibPresensi($pegawai, $rangeStart, $rangeEnd, $uasCalendar);
+
+                return (object) [
+                    'id' => 'all-'.$pegawai->id,
+                    'pegawai_id' => (int) $pegawai->id,
+                    'unit_sekolah_id' => $unit?->id,
+                    'tanggal' => $startDate,
+                    'jam_masuk' => null,
+                    'jam_keluar' => null,
+                    'status' => $wajibPresensi ? 'belum_presensi' : 'tidak_wajib_presensi',
+                    'is_lembur' => false,
+                    'lembur_status' => null,
+                    'lokasi_perlu_review' => false,
+                    'posisi_mencurigakan' => false,
+                    'foto' => null,
+                    'keterangan' => null,
+                    'is_sintetis' => true,
+                    'pegawai' => $pegawai,
+                    'jadwal' => null,
+                    'unit_sekolah' => $unit,
+                ];
+            });
+
+        $allRows = $presensiRows->concat($tanpaCatatan)
+            ->sortBy(fn ($row) => mb_strtolower($row->pegawai?->nama_lengkap ?? '').'|'.$this->tanggalString($row->tanggal))
+            ->values();
+
+        $page = max((int) $request->input('page', 1), 1);
+        $ringkas = $request->input('display_mode') !== 'detail';
+        $perPage = min(max((int) $request->input('per_page', $ringkas ? 25 : 100), 1), 100);
+
+        if ($ringkas) {
+            $groups = $allRows->groupBy(fn ($row) => $row->pegawai_id.'|'.$this->tanggalString($row->tanggal));
+            $total = $groups->count();
+            $pageRows = $groups->slice(($page - 1) * $perPage, $perPage)->flatten(1)->values();
+        } else {
+            $total = $allRows->count();
+            $pageRows = $allRows->forPage($page, $perPage)->values();
+        }
+
+        $paginator = new LengthAwarePaginator(
+            $pageRows, $total, $perPage, $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+        $units = $user->can('view_all_units') ? UnitSekolah::orderBy('nama')->get(['id', 'nama']) : [];
+        $piketHari = $request->input('display_mode') === 'detail' ? [] : $this->piketHariMap($paginator, $startDate, $endDate);
+        $pengawasUasHari = $request->input('display_mode') === 'detail' ? [] : $this->pengawasUasHariMap($paginator, $startDate, $endDate);
+
+        return inertia('Presensi/Index', [
+            'presensis' => $paginator,
+            'pegawai' => null,
+            'filters' => $request->only(['start_date', 'end_date', 'unit_id', 'lembur_filter', 'lokasi_filter', 'suspicious_filter', 'status_filter', 'jadwal_filter', 'jenis_filter', 'search', 'view_mode', 'view_scope', 'per_page']),
+            'units' => $units,
+            'piket_hari' => $piketHari,
+            'pengawas_uas_hari' => $pengawasUasHari,
+            'userRole' => $user->roles->first()?->name ?? 'pegawai',
+            'stats' => $stats,
+            'is_personal' => false,
             'is_pimpinan' => $isPimpinan,
         ]);
     }

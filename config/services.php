@@ -39,4 +39,10 @@ return [
         'api_key' => env('CARTO_API_KEY'),
     ],
 
+    'gowa' => [
+        'url' => env('GOWA_URL'),
+        'key' => env('GOWA_API_KEY'),
+        'device_id' => env('GOWA_DEVICE_ID'),
+    ],
+
 ];
