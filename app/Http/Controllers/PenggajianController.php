@@ -6,9 +6,9 @@ use App\Constants\BobotKehadiran;
 use App\Exports\TransferBankExport;
 use App\Helpers\DownloadFilename;
 use App\Http\Controllers\Concerns\ScopesPimpinan;
+use App\Models\EducationLevel;
 use App\Models\HariLibur;
 use App\Models\Jadwal;
-use App\Models\EducationLevel;
 use App\Models\KomponenGaji;
 use App\Models\LaporanPiket;
 use App\Models\Pegawai;
@@ -1038,6 +1038,7 @@ class PenggajianController extends Controller
 
             if (! $unit) {
                 $missingPrimaryCount++;
+
                 continue;
             }
 
@@ -1046,6 +1047,7 @@ class PenggajianController extends Controller
             if (! $level || $level->poin === null) {
                 $label = trim((string) $pegawai->pendidikan_terakhir) ?: '(kosong)';
                 $missingPointValues[$label] = ($missingPointValues[$label] ?? 0) + 1;
+
                 continue;
             }
 
@@ -1084,6 +1086,7 @@ class PenggajianController extends Controller
             $rate = $rates->get($input['unit_id']);
             if (! $rate) {
                 $missingRates[$input['unit_id']] = $input['unit_name'];
+
                 continue;
             }
 
