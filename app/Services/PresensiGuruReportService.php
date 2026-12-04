@@ -133,6 +133,8 @@ class PresensiGuruReportService
                 $tugas,
             );
             $ph = $attendanceWeight === null ? null : (int) round($attendanceWeight * 100);
+            $arrival = $this->earliest($dayRows, 'jam_masuk');
+            $firstLessonStart = $scheduled->pluck('jam_mulai')->filter()->sort()->first();
 
             $slots = [];
             foreach ($actual->unique('jadwal_id') as $presensi) {
@@ -146,7 +148,9 @@ class PresensiGuruReportService
                 'tanggal' => $cursor->format('d/m/Y'),
                 'tanggal_iso' => $date,
                 'hari' => $cursor->locale('id')->translatedFormat('l'),
-                'jam_datang' => $this->earliest($dayRows, 'jam_masuk'),
+                'jam_datang' => $arrival,
+                'terlambat_mulai_kerja' => $this->delayAfterTolerance($arrival, $unit->jam_masuk_kantor, (int) ($unit->toleransi_menit ?? 0)),
+                'terlambat_pelajaran_pertama' => $this->delayAfterTolerance($arrival, $firstLessonStart, $unit->toleransiMengajarMenit()),
                 'jam_pulang' => $this->latest($dayRows, 'jam_keluar'),
                 'slots' => $slots,
                 'jumlah_jp' => $actualJp,
@@ -167,8 +171,7 @@ class PresensiGuruReportService
         $weeks = $this->weeks($rows, $quotaWeeks);
         $actualTotal = array_sum(array_column($rows, 'jumlah_jp'));
         $scheduledTotal = array_sum(array_column($rows, 'scheduled_jp'));
-        $attendanceWeights = collect($rows)
-            ->map(fn (array $row) => (float) ($row['attendance_weight'] ?? 0));
+        $monthlyWeekWeights = collect($weeks)->pluck('m')->filter(fn ($value) => $value !== null);
         $kuotaTarget = array_sum(array_column($weeks, 'target'));
         $kuotaTerpenuhi = array_sum(array_column($weeks, 'terpenuhi'));
 
@@ -203,8 +206,8 @@ class PresensiGuruReportService
             'summary' => [
                 'actual_jp' => $actualTotal,
                 'scheduled_jp' => $scheduledTotal,
-                'b' => $attendanceWeights->isNotEmpty()
-                    ? (int) round($attendanceWeights->sum() * 100 / $attendanceWeights->count())
+                'b' => $monthlyWeekWeights->isNotEmpty()
+                    ? (int) round($monthlyWeekWeights->avg())
                     : null,
                 'kuota_target' => $kuotaTarget,
                 'kuota_terpenuhi' => $kuotaTerpenuhi,
@@ -233,15 +236,17 @@ class PresensiGuruReportService
         foreach ($groups as $from => $weekRows) {
             $actual = array_sum(array_column($weekRows->all(), 'jumlah_jp'));
             $scheduled = array_sum(array_column($weekRows->all(), 'scheduled_jp'));
-            $weights = $weekRows->map(fn (array $row) => (float) ($row['attendance_weight'] ?? 0));
+            // Hari kerja yang belum punya catatan tetap masuk sebagai 0%;
+            // ini menjaga pembagi mingguan tetap sesuai hari kerja yang tampil.
+            $weights = $weekRows->pluck('attendance_weight')->map(fn ($value) => (float) ($value ?? 0));
             $target = (int) ($quotaByWeek->get($from)['target'] ?? 0);
             $terpenuhi = $weekRows->filter(fn (array $row) => (float) ($row['attendance_weight'] ?? 0) > 0)->count();
 
             $weeks[] = [
                 'label' => 'Minggu '.$number++,
                 'rows' => $weekRows->values()->all(),
-                'm' => $weights->isNotEmpty()
-                    ? (int) round($weights->sum() * 100 / $weights->count())
+                'm' => $weekRows->isNotEmpty()
+                    ? (int) round($weights->sum() * 100 / $weekRows->count())
                     : null,
                 'actual_jp' => $actual,
                 'scheduled_jp' => $scheduled,
@@ -405,6 +410,28 @@ class PresensiGuruReportService
         $value = $rows->pluck($column)->filter()->sortDesc()->first();
 
         return $value ? substr((string) $value, 0, 5) : null;
+    }
+
+    private function delayAfterTolerance(?string $arrival, ?string $expectedStart, int $tolerance): ?array
+    {
+        if (! $arrival || ! $expectedStart) {
+            return null;
+        }
+
+        $toMinutes = static function (string $time): int {
+            [$hours, $minutes] = array_map('intval', explode(':', substr($time, 0, 5)));
+
+            return ($hours * 60) + $minutes;
+        };
+        $minutesAfterStart = max(0, $toMinutes($arrival) - $toMinutes($expectedStart));
+
+        return [
+            'arrival' => $arrival,
+            'expected_start' => substr($expectedStart, 0, 5),
+            'tolerance_minutes' => max(0, $tolerance),
+            'minutes_after_start' => $minutesAfterStart,
+            'late_minutes' => max(0, $minutesAfterStart - max(0, $tolerance)),
+        ];
     }
 
     private function officials(UnitSekolah $unit, Pegawai $pegawai): array

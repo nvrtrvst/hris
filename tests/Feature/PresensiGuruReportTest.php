@@ -86,6 +86,57 @@ class PresensiGuruReportTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_keterlambatan_uses_separate_tolerances_and_does_not_reduce_ph_or_jp(): void
+    {
+        Carbon::setTestNow('2026-11-03 12:00:00');
+        $this->unit->update(['toleransi_menit' => 5, 'toleransi_mengajar_menit' => 3]);
+        $date = Carbon::parse('2026-11-03');
+        $jadwal = $this->jadwal($date->locale('id')->translatedFormat('l'), '07:15:00', '08:00:00');
+        $presensi = Presensi::create([
+            'pegawai_id' => $this->guru->id,
+            'jadwal_id' => $jadwal->id,
+            'unit_sekolah_id' => $this->unit->id,
+            'tipe_presensi' => 'mengajar',
+            'tanggal' => $date->toDateString(),
+            'jam_masuk' => '07:20:00',
+            'jam_keluar' => '08:00:00',
+        ]);
+        $presensi->forceFill(['status' => 'telat'])->save();
+
+        $data = app(PresensiGuruReportService::class)->build($this->guru, $this->unit, '2026-11', '2025/2026', 1);
+        $row = collect($data['rows'])->firstWhere('tanggal_iso', '2026-11-03');
+
+        $this->assertSame(15, $row['terlambat_mulai_kerja']['late_minutes']);
+        $this->assertSame(2, $row['terlambat_pelajaran_pertama']['late_minutes']);
+        $this->assertSame(1, $row['jumlah_jp']);
+        $this->assertSame(100, $row['ph']);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_persentase_bulanan_is_average_of_weekly_m(): void
+    {
+        Carbon::setTestNow('2026-11-10 12:00:00');
+        foreach (['2026-11-02', '2026-11-09', '2026-11-10'] as $date) {
+            $presensi = Presensi::create([
+                'pegawai_id' => $this->guru->id,
+                'unit_sekolah_id' => $this->unit->id,
+                'tipe_presensi' => 'kantor',
+                'tanggal' => $date,
+                'jam_masuk' => '07:00:00',
+            ]);
+            $presensi->forceFill(['status' => 'hadir'])->save();
+        }
+
+        $data = app(PresensiGuruReportService::class)->build($this->guru, $this->unit, '2026-11', '2025/2026', 1);
+
+        $this->assertSame(20, $data['weeks'][0]['m']);
+        $this->assertSame(100, $data['weeks'][1]['m']);
+        $this->assertSame(60, $data['summary']['b']);
+
+        Carbon::setTestNow();
+    }
+
     public function test_ph_dan_b_memakai_bobot_kehadiran_unit(): void
     {
         Carbon::setTestNow('2026-11-05 12:00:00');

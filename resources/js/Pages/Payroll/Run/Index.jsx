@@ -1,8 +1,7 @@
 import React from 'react';
-import { Head, useForm, Link } from '@inertiajs/react';
+import { Head, useForm, Link, router } from '@inertiajs/react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, FormField, Input, PageHeader, Select } from '@/Components/AdminUI';
-import Modal from '@/Components/Modal';
 import { ArrowLeft, ArrowRight, CalendarDays, ClipboardList, FileText, Info, Loader2, Lock, Sparkles, TrendingUp, UserCheck } from 'lucide-react';
 
 const MONTHS = [
@@ -14,6 +13,7 @@ const MONTHS = [
 
 const STEPS = [
     { label: 'Pilih Periode', Icon: CalendarDays, active: true },
+    { label: 'Setujui Presensi', Icon: UserCheck },
     { label: 'Periksa Draf Gaji', Icon: ClipboardList },
     { label: 'Finalisasi', Icon: Lock },
 ];
@@ -32,14 +32,10 @@ export default function RunPayrollIndex({ auth, units = [], canPickAll = false, 
         year: now.getFullYear().toString(),
         unit_sekolah_id: units[0]?.id ?? '',
     });
-    const [showConfirmation, setShowConfirmation] = React.useState(false);
-
     const submit = (e) => {
         e.preventDefault();
-        setShowConfirmation(true);
+        router.get(route('penggajian.presensi-review'), { unit: data.unit_sekolah_id, bulan: `${data.year}-${data.month}` });
     };
-
-    const confirmGenerate = () => post(route('penggajian.run.init'), { onFinish: () => setShowConfirmation(false) });
 
     return (
         <AdminShell user={auth.user} header={<h2 className="page-title">Hitung Gaji</h2>}>
@@ -147,7 +143,7 @@ export default function RunPayrollIndex({ auth, units = [], canPickAll = false, 
                                     </>
                                 ) : (
                                     <>
-                                        Mulai Penggajian
+                                        Periksa & setujui presensi
                                         <ArrowRight className="h-5 w-5" />
                                     </>
                                 )}
@@ -171,24 +167,6 @@ export default function RunPayrollIndex({ auth, units = [], canPickAll = false, 
                         </div>
                     </Card>
                 </div>
-            <Modal show={showConfirmation} onClose={() => setShowConfirmation(false)} maxWidth="md">
-                <div className="space-y-4 p-6">
-                    <h2 className="text-lg font-bold text-text-primary">Hitung ulang draf payroll?</h2>
-                    <p className="text-sm text-text-secondary">
-                        Periode <strong>{MONTHS.find((m) => m.val === data.month)?.label} {data.year}</strong>
-                        {' · '}{data.unit_sekolah_id ? units.find((u) => String(u.id) === String(data.unit_sekolah_id))?.nama : 'Semua unit'}.
-                    </p>
-                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                        Draf yang belum difinalisasi pada cakupan ini akan dihitung ulang dan perubahan manualnya hilang. Data finalized dan paid tetap aman.
-                    </div>
-                    <div className="flex justify-end gap-2">
-                        <Button type="button" variant="secondary" disabled={processing} onClick={() => setShowConfirmation(false)}>Batal</Button>
-                        <Button type="button" disabled={processing} onClick={confirmGenerate}>
-                            {processing ? 'Menghitung…' : 'Ya, hitung ulang'}
-                        </Button>
-                    </div>
-                </div>
-            </Modal>
         </AdminShell>
     );
 }

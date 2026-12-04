@@ -27,6 +27,7 @@
     .date { width: 55px; }
     .day { width: 52px; }
     .time { width: 48px; }
+    .late { width: 62px; font-size: 6.5px; }
     .jp { width: 20px; }
     .total { width: 40px; }
     .status { width: 24px; }
@@ -83,6 +84,7 @@
                 <th class="date" rowspan="2">TANGGAL</th>
                 <th class="day" rowspan="2">HARI</th>
                 <th class="time" rowspan="2">JAM DATANG</th>
+                <th class="late" rowspan="2">TERLAMBAT<br>(MENIT)</th>
                 <th colspan="{{ $slot_count }}">MENGAJAR JAM KE (AKTUAL)</th>
                 <th class="total" rowspan="2">JUMLAH JAM PERHARI</th>
                 <th colspan="5">KETERANGAN</th>
@@ -115,6 +117,16 @@
                         <td>{{ $row['tanggal'] }}</td>
                         <td>{{ $row['hari'] }}</td>
                         <td>{{ $row['jam_datang'] ?? '-' }}</td>
+                        <td class="late">
+                            @if(($row['terlambat_mulai_kerja']['late_minutes'] ?? 0) > 0)
+                                Kerja {{ $row['terlambat_mulai_kerja']['late_minutes'] }}
+                            @endif
+                            @if(($row['terlambat_pelajaran_pertama']['late_minutes'] ?? 0) > 0)
+                                @if(($row['terlambat_mulai_kerja']['late_minutes'] ?? 0) > 0)<br>@endif
+                                Pelajaran {{ $row['terlambat_pelajaran_pertama']['late_minutes'] }}
+                            @endif
+                            @if(($row['terlambat_mulai_kerja']['late_minutes'] ?? 0) === 0 && ($row['terlambat_pelajaran_pertama']['late_minutes'] ?? 0) === 0)-@endif
+                        </td>
                         @for($jp = 1; $jp <= $slot_count; $jp++)
                             <td class="mark">@if(isset($row['slots'][$jp]))&#10003;@endif</td>
                         @endfor
@@ -138,7 +150,7 @@
                 @endforeach
 
                 <tr class="summary-row">
-                    <td colspan="4">KEHADIRAN / MINGGU</td>
+                    <td colspan="5">KEHADIRAN / MINGGU</td>
                     <td colspan="{{ $slot_count }}">
                         {{ $week['actual_jp'] }} / {{ $week['scheduled_jp'] }} JP
                         @if(($week['target'] ?? 0) > 0)
@@ -154,7 +166,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="{{ $slot_count + 14 }}" class="muted">Tidak ada hari kerja pada periode ini.</td>
+                    <td colspan="{{ $slot_count + 15 }}" class="muted">Tidak ada hari kerja pada periode ini.</td>
                 </tr>
             @endforelse
         </tbody>
@@ -162,7 +174,7 @@
 
     <div class="note">
         PH = persentase kehadiran harian berbobot unit. M = persentase kehadiran mingguan.
-        B = persentase kehadiran bulanan. JP tetap dihitung dari presensi per jadwal. TK = tidak ada keterangan.
+        B = persentase kehadiran bulanan. Angka terlambat menunjukkan menit lewat setelah toleransi terpisah untuk mulai kerja dan pelajaran pertama; tidak mengurangi PH atau JP. JP tetap dihitung dari presensi per jadwal. TK = tidak ada keterangan.
         TUGAS = amanat/tugas dari piket; tanda ! berarti belum tersampaikan; tanda * berarti override operator. TL = penugasan resmi.
     </div>
 

@@ -25,6 +25,23 @@ const tugasLabel = (row) => {
     return `TUGAS${row.tugas_tersampaikan ? '' : '!'}`;
 };
 
+const latenessText = (row) => {
+    const details = [];
+    if (row.terlambat_mulai_kerja?.late_minutes > 0) details.push(`Mulai kerja ${row.terlambat_mulai_kerja.late_minutes} mnt`);
+    if (row.terlambat_pelajaran_pertama?.late_minutes > 0) details.push(`Pelajaran pertama ${row.terlambat_pelajaran_pertama.late_minutes} mnt`);
+    return details;
+};
+
+const latenessTitle = (row) => ['terlambat_mulai_kerja', 'terlambat_pelajaran_pertama']
+    .map((key) => {
+        const value = row[key];
+        if (!value || value.late_minutes <= 0) return null;
+        const label = key === 'terlambat_mulai_kerja' ? 'Mulai kerja' : 'Pelajaran pertama';
+        return `${label}: datang ${value.arrival}, mulai ${value.expected_start}, toleransi ${value.tolerance_minutes} menit, lewat ${value.late_minutes} menit.`;
+    })
+    .filter(Boolean)
+    .join(' ');
+
 export default function PresensiGuru({ auth, units = [], gurus = [], years = [], defaults = {} }) {
     const [unitId, setUnitId] = useState(String(defaults.unit_sekolah_id || ''));
     const [pegawaiId, setPegawaiId] = useState(String(defaults.pegawai_id || ''));
@@ -223,6 +240,7 @@ export default function PresensiGuru({ auth, units = [], gurus = [], years = [],
                                                     <th className="px-2 py-2 text-left font-bold text-text-muted">Tanggal</th>
                                                     <th className="px-2 py-2 text-left font-bold text-text-muted">Hari</th>
                                                     <th className="px-2 py-2 text-center font-bold text-text-muted">Datang</th>
+                                                    <th className="px-2 py-2 text-center font-bold text-text-muted">Terlambat</th>
                                                     {Array.from({ length: preview.slot_count }, (_, index) => (
                                                         <th key={index} className="px-1.5 py-2 text-center font-bold text-text-muted">{index + 1}</th>
                                                     ))}
@@ -243,6 +261,7 @@ export default function PresensiGuru({ auth, units = [], gurus = [], years = [],
                                                         <Cell className="text-left font-medium">{row.tanggal}</Cell>
                                                         <Cell className="text-left">{row.hari}</Cell>
                                                         <Cell>{row.jam_datang || '-'}</Cell>
+                                                        <Cell title={latenessTitle(row)} className={latenessText(row).length ? 'font-semibold text-amber-800' : ''}>{latenessText(row).join(' · ') || '—'}</Cell>
                                                         {Array.from({ length: preview.slot_count }, (_, slot) => (
                                                             <Cell key={slot} className="font-bold text-emerald-700">{row.slots[slot + 1] ? '✓' : ''}</Cell>
                                                         ))}
@@ -278,7 +297,7 @@ export default function PresensiGuru({ auth, units = [], gurus = [], years = [],
                             ))}
 
                             <p className="text-xs text-text-muted">
-                                PH = persentase kehadiran harian berbobot unit. M = persentase kehadiran mingguan. B = persentase kehadiran bulanan. JP tetap dihitung dari presensi per jadwal.
+                                PH = persentase kehadiran harian berbobot unit. M = persentase kehadiran mingguan. B = persentase kehadiran bulanan. Terlambat ditampilkan dalam menit setelah toleransi, terpisah untuk mulai kerja dan pelajaran pertama; tidak mengurangi PH atau JP.
                                 TUGAS = amanat dari Piket Kelas Kosong; TUGAS! = belum tersampaikan. Sumber TUGAS terlihat saat kursor diarahkan ke sel. TL = penugasan resmi.
                             </p>
                         </div>

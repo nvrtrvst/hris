@@ -15,6 +15,7 @@ use App\Models\Pegawai;
 use App\Models\PengajuanIzin;
 use App\Models\Penggajian;
 use App\Models\PenggajianDetail;
+use App\Models\PresensiPayrollReview;
 use App\Models\SkalaMasaBakti;
 use App\Models\StatusKepegawaian;
 use App\Models\UnitEducationRate;
@@ -98,7 +99,7 @@ class PenggajianController extends Controller
             } else {
                 $query->where('id', -1);
             }
-        } elseif ($user && ! $user->can('view_all_units')) {
+        } elseif ($user && ! $this->canViewAllUnits($user)) {
             $this->scopePayrollQuery($query, $user);
         }
 
@@ -139,7 +140,7 @@ class PenggajianController extends Controller
     {
         $user = auth()->user();
         abort_unless($this->isPayrollAdmin($user), 403, 'Akses ditolak.');
-        $canPickAll = $user && $user->can('view_all_units');
+        $canPickAll = $user && $this->canViewAllUnits($user);
 
         // Dropdown unit: superadmin lihat semua unit (+ opsi "Semua Unit"),
         // admin unit/operator terbatas unit yang dikelola.
@@ -179,7 +180,7 @@ class PenggajianController extends Controller
 
         // Validasi unit terpilih termasuk dalam cakupan user, lalu filter per-unit.
         $unitTerpilih = $request->filled('unit_sekolah_id') ? (int) $request->unit_sekolah_id : null;
-        if ($user && ! $user->can('view_all_units')) {
+        if ($user && ! $this->canViewAllUnits($user)) {
             $unitIds = $this->payrollUnitScope($user);
             if (empty($unitIds) || ($unitTerpilih !== null && ! in_array($unitTerpilih, $unitIds, true))) {
                 abort(403, 'Akses ditolak.');
@@ -195,6 +196,42 @@ class PenggajianController extends Controller
         }
 
         $pegawais = $query->get();
+
+        // Payroll baru hanya boleh dibuat setelah petugas menyetujui presensi
+        // setiap pegawai untuk unit dan bulan yang sama.
+        $primaryUnitByEmployee = DB::table('pegawai_unit')
+            ->whereIn('pegawai_id', $pegawais->pluck('id'))
+            ->orderByDesc('is_primary')
+            ->get(['pegawai_id', 'unit_sekolah_id', 'is_primary'])
+            ->groupBy('pegawai_id')
+            ->map(fn ($rows) => (int) $rows->first()->unit_sekolah_id);
+        $reviewUnitByEmployee = $pegawais->mapWithKeys(fn ($employee) => [
+            $employee->id => $unitTerpilih ?: $primaryUnitByEmployee->get($employee->id),
+        ]);
+        $approvedReviews = PresensiPayrollReview::query()
+            ->whereIn('pegawai_id', $pegawais->pluck('id'))
+            ->whereIn('unit_sekolah_id', $reviewUnitByEmployee->values()->filter()->unique())
+            ->where('periode_bulan', $year.'-'.$month)
+            ->where('status', 'disetujui')
+            ->get(['pegawai_id', 'unit_sekolah_id'])
+            ->mapWithKeys(fn ($review) => [$review->unit_sekolah_id.':'.$review->pegawai_id => true]);
+        $unapprovedEmployees = $pegawais->filter(function ($employee) use ($reviewUnitByEmployee, $approvedReviews) {
+            $unitId = $reviewUnitByEmployee->get($employee->id);
+
+            return ! $unitId || ! $approvedReviews->has($unitId.':'.$employee->id);
+        })->map(fn ($employee) => ['id' => $employee->id, 'nama' => $employee->nama_lengkap])->values();
+        $pegawais = $pegawais->reject(fn ($employee) => $unapprovedEmployees->contains('id', $employee->id))->values();
+        if ($pegawais->isEmpty()) {
+            $names = $unapprovedEmployees->pluck('nama')->take(5)->implode(', ');
+            $remaining = $unapprovedEmployees->count() - min(5, $unapprovedEmployees->count());
+            $message = $unapprovedEmployees->isEmpty()
+                ? 'Tidak ada pegawai aktif yang dapat dihitung untuk unit dan periode ini.'
+                : 'Worksheet belum dibuat. Setujui presensi pegawai berikut terlebih dahulu: '.$names.($remaining > 0 ? ' dan '.$remaining.' pegawai lainnya.' : '.');
+
+            return back()->withErrors(['attendance_review' => $message])
+                ->with('payroll_attendance_issues', $unapprovedEmployees)
+                ->withInput();
+        }
 
         // [FIX] N+1: Fetch data referensi di luar loop
         $globalKomponens = KomponenGaji::where('is_active', true)
@@ -220,7 +257,7 @@ class PenggajianController extends Controller
         $isCurrentMonth = ((int) $today->year === (int) $year && (int) $today->month === (int) $month);
         $attendanceCutoff = $isCurrentMonth ? $today : $periodeEnd;
 
-        $unitScope = ($user && $user->unit_sekolah_id && ! $user->can('view_all_units') && ! $user->isPayrollOperator())
+        $unitScope = ($user && $user->unit_sekolah_id && ! $this->canViewAllUnits($user) && ! $user->isPayrollOperator())
             ? $user->unit_sekolah_id
             : null;
 
@@ -268,6 +305,14 @@ class PenggajianController extends Controller
 
         DB::beginTransaction();
         try {
+            if ($unapprovedEmployees->isNotEmpty()) {
+                $skippedDrafts = Penggajian::whereIn('pegawai_id', $unapprovedEmployees->pluck('id'))
+                    ->where('periode_bulan', $periode)->where('status', 'draft')->lockForUpdate()->get();
+                foreach ($skippedDrafts as $skippedDraft) {
+                    $skippedDraft->details()->delete();
+                    $skippedDraft->delete();
+                }
+            }
             $existingByPegawai = Penggajian::whereIn('pegawai_id', $pegawais->pluck('id'))
                 ->where('periode_bulan', $periode)
                 ->lockForUpdate()
@@ -388,7 +433,11 @@ class PenggajianController extends Controller
                 $worksheetParams['unit'] = $unitTerpilih;
             }
 
-            return redirect()->route('penggajian.run.worksheet', $worksheetParams);
+            $redirect = redirect()->route('penggajian.run.worksheet', $worksheetParams);
+
+            return $unapprovedEmployees->isNotEmpty()
+                ? $redirect->with('payroll_attendance_skipped', $unapprovedEmployees->values())
+                : $redirect;
         } catch (\Exception $e) {
             DB::rollBack();
 
@@ -405,14 +454,15 @@ class PenggajianController extends Controller
 
         // Cek apakah ada draft untuk periode ini (scope unit bila dipilih).
         $query = Penggajian::where('periode_bulan', $periode)->where('status', 'draft');
+        $query->whereIn('pegawai_id', $this->approvedPayrollEmployeeIds($periode, $unit !== null ? (int) $unit : null));
         if ($unit) {
             $unitId = (int) $unit;
-            if (! $user->can('view_all_units') && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
+            if (! $this->canViewAllUnits($user) && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
                 abort(403, 'Unit di luar cakupan akses.');
             }
             $query->whereHas('pegawai.units', fn ($units) => $units->where('unit_sekolah.id', $unitId));
         }
-        if (! $user->can('view_all_units')) {
+        if (! $this->canViewAllUnits($user)) {
             $this->scopePayrollQuery($query, $user);
         }
         $drafts = $query->count();
@@ -425,6 +475,7 @@ class PenggajianController extends Controller
             'year' => $year,
             'periode' => $periode,
             'unit' => $unit !== null ? (int) $unit : null,
+            'attendanceSkipped' => $request->session()->get('payroll_attendance_skipped', []),
         ]);
     }
 
@@ -440,16 +491,17 @@ class PenggajianController extends Controller
 
         // Per-unit run: hanya draft pegawai unit terpilih.
         $unit = $request->query('unit');
+        $query->whereIn('pegawai_id', $this->approvedPayrollEmployeeIds($periode, $unit ? (int) $unit : null));
         if ($unit) {
             $unitId = (int) $unit;
-            if (! $user->can('view_all_units') && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
+            if (! $this->canViewAllUnits($user) && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
                 abort(403, 'Unit di luar cakupan akses.');
             }
             $query->whereHas('pegawai.units', fn ($units) => $units->where('unit_sekolah.id', $unitId));
         }
 
         $user = auth()->user();
-        if ($user && ! $user->can('view_all_units')) {
+        if ($user && ! $this->canViewAllUnits($user)) {
             $this->scopePayrollQuery($query, $user);
         }
 
@@ -501,7 +553,7 @@ class PenggajianController extends Controller
 
             $komponenIds = collect($validated['details'])->pluck('komponen_gaji_id')->filter()->unique()->values();
             $komponenQuery = KomponenGaji::whereIn('id', $komponenIds);
-            if (! $user->can('view_all_units')) {
+            if (! $this->canViewAllUnits($user)) {
                 $unitIds = $this->payrollUnitScope($user);
                 $komponenQuery->where(fn ($q) => $q->whereNull('unit_sekolah_id')->orWhereIn('unit_sekolah_id', $unitIds));
             }
@@ -603,12 +655,12 @@ class PenggajianController extends Controller
                 ->lockForUpdate();
 
             $user = auth()->user();
-            if ($user && ! $user->can('view_all_units')) {
+            if ($user && ! $this->canViewAllUnits($user)) {
                 $this->scopePayrollQuery($query, $user);
             }
             if (! empty($validated['unit'])) {
                 $unitId = (int) $validated['unit'];
-                if (! $user->can('view_all_units') && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
+                if (! $this->canViewAllUnits($user) && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
                     abort(403, 'Unit di luar cakupan akses.');
                 }
                 $query->whereHas('pegawai.units', fn ($units) => $units->where('unit_sekolah.id', $unitId));
@@ -638,7 +690,7 @@ class PenggajianController extends Controller
             abort(403, 'Akses ditolak.');
         }
 
-        if ($user->can('view_all_units')) {
+        if ($this->canViewAllUnits($user)) {
             abort(403, 'Hanya Admin Unit yang berhak.');
         }
 
@@ -673,7 +725,7 @@ class PenggajianController extends Controller
         $user = $request->user();
         abort_unless($this->isPayrollAdmin($user), 403, 'Akses ditolak.');
 
-        if (! $user->can('view_all_units')) {
+        if (! $this->canViewAllUnits($user)) {
             $this->authorizePayrollModification();
         }
 
@@ -681,7 +733,7 @@ class PenggajianController extends Controller
 
         $query = Penggajian::where('periode_bulan', $request->periode_bulan)->where('status', 'draft');
 
-        if (! $user->can('view_all_units')) {
+        if (! $this->canViewAllUnits($user)) {
             $this->scopePayrollQuery($query, $user);
         }
 
@@ -697,7 +749,7 @@ class PenggajianController extends Controller
         // Superadmin (view_all_units) melewati authorizePayrollModification,
         // tetapi tetap wajib punya akses pegawai.
         // Admin Unit dan Pegawai lain tetap terlentang penuh.
-        if (! $user->can('view_all_units')) {
+        if (! $this->canViewAllUnits($user)) {
             $this->authorizePayrollModification();
         }
 
@@ -718,7 +770,7 @@ class PenggajianController extends Controller
     public function show($id)
     {
         $user = auth()->user();
-        $isSuperadmin = $user && $user->can('view_all_units');
+        $isSuperadmin = $user && $this->canViewAllUnits($user);
         $isPayrollAdmin = $user && $this->isPayrollAdmin($user);
         $penggajian = Penggajian::with(['pegawai.jabatans', 'pegawai.units', 'pegawai.statusRef', 'details'])->findOrFail($id);
 
@@ -748,7 +800,7 @@ class PenggajianController extends Controller
         if (! $user) {
             abort(403);
         }
-        if (! $user->can('view_all_units')) {
+        if (! $this->canViewAllUnits($user)) {
             if ($user->isPayrollOperator()) {
                 if (! $this->userCanAccessPegawai($penggajian->pegawai_id)) {
                     abort(403);
@@ -786,7 +838,7 @@ class PenggajianController extends Controller
             'periode_bulan' => ['required', 'regex:/^(0[1-9]|1[0-2])-\d{4}$/'],
         ]);
 
-        $unitIds = $user->can('view_all_units') ? null : $this->payrollUnitScope($user);
+        $unitIds = $this->canViewAllUnits($user) ? null : $this->payrollUnitScope($user);
 
         return Excel::download(
             new TransferBankExport($request->periode_bulan, $unitIds),
@@ -1776,7 +1828,7 @@ class PenggajianController extends Controller
             abort(403, 'Akses ditolak.');
         }
 
-        if ($user->can('view_all_units')) {
+        if ($this->canViewAllUnits($user)) {
             abort(403, 'Hanya Admin Unit yang berhak.');
         }
     }
@@ -1787,7 +1839,31 @@ class PenggajianController extends Controller
      */
     private function isPayrollAdmin(?User $user): bool
     {
-        return $user && ($user->can('view_payroll') || $user->isPayrollOperator());
+        return $user && ($user->can('view_payroll') || $user->hasRole('superadmin') || $user->isPayrollOperator());
+    }
+
+    private function canViewAllUnits(?User $user): bool
+    {
+        return $user && ($user->can('view_all_units') || $user->hasRole('superadmin'));
+    }
+
+    /** @return list<int> */
+    private function approvedPayrollEmployeeIds(string $period, ?int $unitId): array
+    {
+        $reviewPeriod = Carbon::createFromFormat('m-Y', $period)->format('Y-m');
+        $query = PresensiPayrollReview::query()->where('periode_bulan', $reviewPeriod)->where('status', 'disetujui');
+        if ($unitId !== null) {
+            $query->where('unit_sekolah_id', $unitId);
+        } else {
+            $query->whereExists(function ($subquery) {
+                $subquery->selectRaw('1')->from('pegawai_unit')
+                    ->whereColumn('pegawai_unit.pegawai_id', 'presensi_payroll_reviews.pegawai_id')
+                    ->whereColumn('pegawai_unit.unit_sekolah_id', 'presensi_payroll_reviews.unit_sekolah_id')
+                    ->where('pegawai_unit.is_primary', true);
+            });
+        }
+
+        return $query->pluck('pegawai_id')->map(fn ($id) => (int) $id)->all();
     }
 
     /**
@@ -1798,7 +1874,7 @@ class PenggajianController extends Controller
      */
     private function payrollUnitScope(User $user): array
     {
-        if ($user->can('view_all_units')) {
+        if ($this->canViewAllUnits($user)) {
             return [];
         }
 
@@ -1840,7 +1916,7 @@ class PenggajianController extends Controller
             return false;
         }
 
-        if ($user->can('view_all_units')) {
+        if ($this->canViewAllUnits($user)) {
             return true;
         }
 
