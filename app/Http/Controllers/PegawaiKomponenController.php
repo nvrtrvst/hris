@@ -31,6 +31,7 @@ class PegawaiKomponenController extends Controller
                     'nama_lengkap' => $pegawai->nama_lengkap,
                     'unit' => $pegawai->units->first()->nama ?? '-',
                     'nominal' => $pivot?->pivot?->nominal,
+                    'is_applicable' => $pivot ? (bool) $pivot->pivot->is_applicable : true,
                 ];
             });
 
@@ -44,6 +45,7 @@ class PegawaiKomponenController extends Controller
             'pegawai_data' => ['required', 'array', 'min:1', 'max:1000'],
             'pegawai_data.*.id' => ['required', 'integer', 'distinct', 'exists:pegawai,id'],
             'pegawai_data.*.nominal' => ['nullable', 'numeric', 'min:0', 'max:9999999999999'],
+            'pegawai_data.*.is_applicable' => ['sometimes', 'boolean'],
         ]);
 
         $employees = $this->employeesQuery()->whereIn('id', collect($validated['pegawai_data'])->pluck('id'))->get()->keyBy('id');
@@ -54,11 +56,13 @@ class PegawaiKomponenController extends Controller
             $upserts = [];
             $defaultIds = [];
             foreach ($validated['pegawai_data'] as $data) {
-                if ($data['nominal'] !== null && $data['nominal'] !== '') {
+                $isApplicable = $data['is_applicable'] ?? true;
+                if (! $isApplicable || ($data['nominal'] !== null && $data['nominal'] !== '')) {
                     $upserts[] = [
                         'pegawai_id' => $data['id'],
                         'komponen_gaji_id' => $komponen->id,
-                        'nominal' => $data['nominal'],
+                        'nominal' => $data['nominal'] === '' ? null : $data['nominal'],
+                        'is_applicable' => $isApplicable,
                         'created_at' => $timestamp,
                         'updated_at' => $timestamp,
                     ];
@@ -71,16 +75,16 @@ class PegawaiKomponenController extends Controller
                     DB::table('pegawai_komponen_gaji')->upsert(
                         $chunk,
                         ['pegawai_id', 'komponen_gaji_id'],
-                        ['nominal', 'updated_at'],
+                        ['nominal', 'is_applicable', 'updated_at'],
                     );
                 }
             }
             if ($defaultIds) {
-                DB::table('pegawai_komponen_gaji')->where('komponen_gaji_id', $komponen->id)->whereIn('pegawai_id', $defaultIds)->delete();
+                DB::table('pegawai_komponen_gaji')->where('komponen_gaji_id', $komponen->id)->whereIn('pegawai_id', $defaultIds)->where('is_applicable', true)->delete();
             }
         });
 
-        return back()->with('message', 'Perubahan nominal berhasil disimpan.');
+        return back()->with('message', 'Penerapan dan nominal pegawai berhasil disimpan.');
     }
 
     public function downloadTemplate($komponenId)
@@ -180,6 +184,7 @@ class PegawaiKomponenController extends Controller
             DB::table('pegawai_komponen_gaji')
                 ->whereIn('pegawai_id', $pegawaiIds)
                 ->whereIn('komponen_gaji_id', $allowedComponentIds)
+                ->where('is_applicable', true)
                 ->delete();
 
             $timestamp = now();

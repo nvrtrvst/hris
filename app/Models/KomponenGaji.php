@@ -32,7 +32,7 @@ class KomponenGaji extends Model
     public function pegawais()
     {
         return $this->belongsToMany(Pegawai::class, 'pegawai_komponen_gaji')
-            ->withPivot('nominal')
+            ->withPivot('nominal', 'is_applicable')
             ->withTimestamps();
     }
 

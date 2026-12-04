@@ -198,6 +198,40 @@ class PayrollOperatorAccessTest extends TestCase
         ]);
     }
 
+    public function test_komponen_bisa_dimatikan_dan_dihidupkan_untuk_satu_pegawai(): void
+    {
+        $this->adminUnit->givePermissionTo('manage_payroll');
+        $component = KomponenGaji::create([
+            'nama' => 'Transport Uji', 'tipe' => 'pendapatan', 'jenis' => 'fixed',
+            'nilai_default' => 100000, 'unit_sekolah_id' => null,
+            'is_taxable' => false, 'is_active' => true, 'tampil_di_matrix' => true,
+        ]);
+        $month = now()->addMonth()->format('m');
+        $year = now()->addMonth()->format('Y');
+
+        $this->actingAs($this->adminUnit, 'web_admin')
+            ->post(route('komponen-gaji.pegawai.batch', $component->id), [
+                'pegawai_data' => [['id' => $this->pegawaiA->id, 'nominal' => null, 'is_applicable' => false]],
+            ])->assertSessionHasNoErrors();
+        $this->actingAs($this->operator, 'web_admin')
+            ->post(route('penggajian.run.init'), ['month' => $month, 'year' => $year])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('penggajian', ['pegawai_id' => $this->pegawaiA->id, 'periode_bulan' => $month.'-'.$year]);
+        $this->assertDatabaseMissing('penggajian_detail', ['komponen_gaji_id' => $component->id]);
+
+        $this->actingAs($this->adminUnit, 'web_admin')
+            ->post(route('komponen-gaji.pegawai.batch', $component->id), [
+                'pegawai_data' => [['id' => $this->pegawaiA->id, 'nominal' => 50000, 'is_applicable' => true]],
+            ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai_komponen_gaji', [
+            'pegawai_id' => $this->pegawaiA->id, 'komponen_gaji_id' => $component->id,
+            'nominal' => 50000, 'is_applicable' => true,
+        ]);
+        $this->assertTrue((bool) $this->pegawaiA->fresh()->komponenGaji()->findOrFail($component->id)->pivot->is_applicable);
+        $this->actingAs($this->operator, 'web_admin')
+            ->post(route('penggajian.run.init'), ['month' => $month, 'year' => $year])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('penggajian_detail', ['komponen_gaji_id' => $component->id, 'nominal' => 50000]);
+    }
+
     public function test_admin_unit_tidak_bisa_generate_payroll(): void
     {
         $this->actingAs($this->adminUnit, 'web_admin')

@@ -1223,6 +1223,11 @@ class PenggajianController extends Controller
         $this->componentCalculation = null;
         $nominal = 0;
 
+        if ($pegawaiKomponens->has($komponen->id)
+            && ! (bool) ($pegawaiKomponens[$komponen->id]->pivot->is_applicable ?? true)) {
+            return 0;
+        }
+
         // Filter by grup status kepegawaian (group-key, bukan kode individual):
         // 'tetap'/'honorer' = grup tetap/non-tetap; 'guru'/'non_guru' = grup guru.
         // Nilai legacy di DB tetap valid — match via flag tabel referensi.
