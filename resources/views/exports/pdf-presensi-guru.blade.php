@@ -86,7 +86,7 @@
                 <th class="time" rowspan="2">JAM DATANG</th>
                 <th class="late" rowspan="2">TERLAMBAT<br>(MENIT)</th>
                 <th colspan="{{ $slot_count }}">MENGAJAR JAM KE (AKTUAL)</th>
-                <th class="total" rowspan="2">JUMLAH JAM PERHARI</th>
+                <th class="total" rowspan="2">JUMLAH JP PER HARI</th>
                 <th colspan="5">KETERANGAN</th>
                 <th class="time" rowspan="2">JAM PULANG</th>
                 <th colspan="3">PERSENTASE</th>
@@ -173,8 +173,9 @@
     </table>
 
     <div class="note">
+        Nomor JP dimulai lagi dari 1 setiap hari. Ceklis mengisi semua JP dalam jadwal yang tercatat; satu jadwal dapat mencakup beberapa JP.
         PH = persentase kehadiran harian berbobot unit. M = persentase kehadiran mingguan.
-        B = persentase kehadiran bulanan. Angka terlambat menunjukkan menit lewat setelah toleransi terpisah untuk mulai kerja dan pelajaran pertama; tidak mengurangi PH atau JP. JP tetap dihitung dari presensi per jadwal. TK = tidak ada keterangan.
+        B = persentase kehadiran bulanan. Angka terlambat menunjukkan menit lewat setelah toleransi terpisah untuk mulai kerja dan pelajaran pertama; tidak mengurangi PH atau JP. TK = tidak ada keterangan.
         TUGAS = amanat/tugas dari piket; tanda ! berarti belum tersampaikan; tanda * berarti override operator. TL = penugasan resmi.
     </div>
 
