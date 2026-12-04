@@ -303,6 +303,8 @@ Route::middleware('auth:web_admin')->group(function () {
     // Penggajian — Run Payroll Wizard
     Route::get('penggajian/pemeriksaan-presensi', [PresensiPayrollReviewController::class, 'index'])
         ->name('penggajian.presensi-review');
+    Route::get('penggajian/pemeriksaan-presensi/{pegawai}/data', [PresensiPayrollReviewController::class, 'data'])
+        ->middleware('throttle:60,1')->name('penggajian.presensi-review.data');
     Route::post('penggajian/pemeriksaan-presensi', [PresensiPayrollReviewController::class, 'store'])
         ->middleware('throttle:60,1')->name('penggajian.presensi-review.store');
     Route::get('penggajian/run', [PenggajianController::class, 'indexRun'])->name('penggajian.run');
