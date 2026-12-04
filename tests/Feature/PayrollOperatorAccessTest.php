@@ -7,7 +7,6 @@ use App\Models\Jabatan;
 use App\Models\KomponenGaji;
 use App\Models\Pegawai;
 use App\Models\Penggajian;
-use App\Models\PresensiPayrollReview;
 use App\Models\UnitSekolah;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
@@ -174,15 +173,6 @@ class PayrollOperatorAccessTest extends TestCase
     public function test_worksheet_data_is_scoped_and_does_not_invent_old_calculations(): void
     {
         [$month, $year] = explode('-', $this->periode);
-        PresensiPayrollReview::create([
-            'pegawai_id' => $this->pegawaiA->id,
-            'unit_sekolah_id' => $this->unitA->id,
-            'periode_bulan' => $year.'-'.$month,
-            'persentase_harian' => [],
-            'persentase_mingguan' => [1 => 100],
-            'persentase_bulanan' => 100,
-            'status' => 'disetujui',
-        ]);
         $this->draftA->details()->create(['nama_komponen' => 'Honor lama', 'tipe' => 'pendapatan', 'nominal' => 350000]);
         $this->actingAs($this->operator, 'web_admin')->getJson(route('penggajian.run.worksheet_data', ['month' => $month, 'year' => $year]))
             ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $this->draftA->id)
