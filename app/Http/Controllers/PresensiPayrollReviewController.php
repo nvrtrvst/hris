@@ -2,18 +2,121 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\PayrollAttendanceReviewExport;
 use App\Models\Pegawai;
 use App\Models\Penggajian;
 use App\Models\PresensiPayrollReview;
 use App\Models\UnitSekolah;
+use App\Services\LaporanPdfService;
 use App\Services\PresensiPayrollReviewDataService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Maatwebsite\Excel\Facades\Excel;
 
 class PresensiPayrollReviewController extends Controller
 {
+    public function bulkData(Request $request, PresensiPayrollReviewDataService $service)
+    {
+        $data = $request->validate([
+            'unit_sekolah_id' => ['required', 'integer', 'exists:unit_sekolah,id'],
+            'periode_bulan' => ['required', 'date_format:Y-m'],
+        ]);
+        $unit = $this->authorizedUnit($request, (int) $data['unit_sekolah_id']);
+
+        return response()->json([
+            'unit' => $unit->nama,
+            'periode' => $data['periode_bulan'],
+            'employees' => $service->forUnit($unit, $data['periode_bulan']),
+        ]);
+    }
+
+    public function download(Request $request, PresensiPayrollReviewDataService $service)
+    {
+        $data = $request->validate([
+            'unit_sekolah_id' => ['required', 'integer', 'exists:unit_sekolah,id'],
+            'periode_bulan' => ['required', 'date_format:Y-m'],
+        ]);
+        $unit = $this->authorizedUnit($request, (int) $data['unit_sekolah_id']);
+        $employees = $service->forUnit($unit, $data['periode_bulan']);
+        $filename = 'Rekap_Presensi_Payroll_'.Str::slug($unit->singkatan ?: $unit->nama).'_'.$data['periode_bulan'].'.xlsx';
+
+        $kop = app(LaporanPdfService::class)->kopData($unit->id)['kop'];
+        $meta = 'Unit: '.$unit->nama.' | Periode: '.Carbon::createFromFormat('Y-m', $data['periode_bulan'])->locale('id')->translatedFormat('F Y');
+
+        return Excel::download(new PayrollAttendanceReviewExport($employees, $kop, $meta), $filename);
+    }
+
+    public function approveBatch(Request $request, PresensiPayrollReviewDataService $service)
+    {
+        $data = $request->validate([
+            'unit_sekolah_id' => ['required', 'integer', 'exists:unit_sekolah,id'],
+            'periode_bulan' => ['required', 'date_format:Y-m'],
+            'pegawai_ids' => ['required', 'array', 'min:1', 'max:500'],
+            'pegawai_ids.*' => ['required', 'integer', 'distinct', 'exists:pegawai,id'],
+            'alasan_perubahan' => ['nullable', 'string', 'max:500'],
+        ]);
+        $unit = $this->authorizedUnit($request, (int) $data['unit_sekolah_id']);
+        $employees = Pegawai::query()->where('status_aktif', 'aktif')->whereIn('id', $data['pegawai_ids'])
+            ->whereHas('units', fn ($query) => $query->where('unit_sekolah.id', $unit->id))
+            ->with(['jabatans', 'units'])->get()->keyBy('id');
+        if ($employees->count() !== count($data['pegawai_ids'])) {
+            throw ValidationException::withMessages(['pegawai_ids' => 'Sebagian pegawai sudah tidak aktif atau bukan anggota unit ini. Muat ulang rekap.']);
+        }
+
+        $calculated = [];
+        foreach ($employees as $employee) {
+            $row = $service->forEmployee($employee, $unit, $data['periode_bulan']);
+            if ($row['monthly'] === null) {
+                throw ValidationException::withMessages(['pegawai_ids' => "Data presensi {$employee->nama_lengkap} belum cukup untuk disetujui. Periksa catatan presensi pegawai tersebut terlebih dahulu."]);
+            }
+            $calculated[$employee->id] = [
+                'daily' => collect($row['daily'])->map(fn ($value) => round((float) $value, 2))->all(),
+                'weekly' => collect($row['weekly'])->map(fn ($value) => round((float) $value, 2))->all(),
+                'monthly' => round((float) $row['monthly'], 2),
+                'source' => $row['source'],
+            ];
+        }
+
+        $user = $request->user();
+        $reason = trim((string) ($data['alasan_perubahan'] ?? ''));
+        DB::transaction(function () use ($data, $calculated, $employees, $unit, $user, $reason) {
+            foreach ($calculated as $pegawaiId => $values) {
+                $review = PresensiPayrollReview::query()->where('unit_sekolah_id', $unit->id)
+                    ->where('pegawai_id', $pegawaiId)->where('periode_bulan', $data['periode_bulan'])
+                    ->lockForUpdate()->first();
+                $changed = $review && $review->status === 'disetujui' && (
+                    $this->normalize($review->persentase_harian ?? []) !== $this->normalize($values['daily'])
+                    || $this->normalize($review->persentase_mingguan ?? []) !== $this->normalize($values['weekly'])
+                    || (float) $review->persentase_bulanan !== $values['monthly']
+                );
+                if ($changed && $reason === '') {
+                    throw ValidationException::withMessages(['alasan_perubahan' => 'Data presensi yang sudah disetujui berubah. Isi satu alasan untuk perubahan pada pegawai terpilih.']);
+                }
+                if ($changed && Penggajian::query()->where('pegawai_id', $pegawaiId)->where('periode_bulan', Carbon::createFromFormat('Y-m', $data['periode_bulan'])->format('m-Y'))->exists()) {
+                    $name = $employees->get($pegawaiId)->nama_lengkap;
+                    throw ValidationException::withMessages(['alasan_perubahan' => "Presensi {$name} tidak bisa diubah karena worksheet gajinya sudah dibuat. Hapus draf gaji pegawai tersebut terlebih dahulu."]);
+                }
+                $history = $review?->riwayat_perubahan ?? [];
+                if ($changed) {
+                    $history[] = ['oleh' => $user->id, 'pada' => now()->toIso8601String(), 'alasan' => $reason,
+                        'sebelum' => ['harian' => $review->persentase_harian, 'mingguan' => $review->persentase_mingguan, 'bulanan' => $review->persentase_bulanan],
+                        'sesudah' => ['harian' => $values['daily'], 'mingguan' => $values['weekly'], 'bulanan' => $values['monthly'], 'status' => 'disetujui']];
+                }
+                PresensiPayrollReview::query()->updateOrCreate(
+                    ['unit_sekolah_id' => $unit->id, 'pegawai_id' => $pegawaiId, 'periode_bulan' => $data['periode_bulan']],
+                    ['persentase_harian' => $values['daily'], 'persentase_mingguan' => $values['weekly'], 'persentase_bulanan' => $values['monthly'],
+                        'catatan_sumber' => $values['source'], 'status' => 'disetujui', 'disetujui_oleh' => $user->id,
+                        'disetujui_pada' => now(), 'riwayat_perubahan' => $history]
+                );
+            }
+        });
+
+        return back()->with('message', count($calculated).' pegawai disetujui. Angka dihitung ulang dari data presensi terbaru.');
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -32,37 +135,11 @@ class PresensiPayrollReviewController extends Controller
             abort(403, 'Unit tersebut tidak termasuk dalam akses Anda.');
         }
         $period = $request->input('bulan', now()->format('Y-m'));
-        $scopeUnitIds = $unitId ? [$unitId] : $units->pluck('id')->all();
-        $employees = $scopeUnitIds ? Pegawai::query()->where('status_aktif', 'aktif')
-            ->whereHas('units', fn ($query) => $query->whereIn('unit_sekolah.id', $scopeUnitIds))
-            ->with(['jabatans:id,nama,is_guru', 'units:id'])
-            ->orderBy('nama_lengkap')->get(['id', 'nama_lengkap', 'status_kepegawaian']) : collect();
-
-        $reviews = $scopeUnitIds ? PresensiPayrollReview::query()->with('penyetuju:id,name')->whereIn('unit_sekolah_id', $scopeUnitIds)->where('periode_bulan', $period)->get()->keyBy(fn ($review) => $review->unit_sekolah_id.':'.$review->pegawai_id) : collect();
 
         return inertia('Payroll/AttendanceReview', [
             'units' => $units,
             'unitId' => $unitId,
-            'canPickAll' => $this->canViewAllUnits($user),
             'period' => $period,
-            'employees' => $employees->map(function ($employee) use ($reviews, $unitId) {
-                $reviewUnit = $unitId ? $employee->units->firstWhere('id', $unitId) : ($employee->units->first(fn ($unit) => (bool) $unit->pivot->is_primary) ?? $employee->units->first());
-                $reviewUnitId = $reviewUnit?->id;
-                $review = $reviewUnitId ? $reviews->get($reviewUnitId.':'.$employee->id) : null;
-
-                return [
-                    'id' => $employee->id,
-                    'reviewUnitId' => $reviewUnitId,
-                    'name' => $employee->nama_lengkap,
-                    'group' => $employee->jabatans->contains('is_guru', true) ? 'Guru' : 'TU',
-                    'daily' => $review?->persentase_harian ?? [],
-                    'weekly' => $review?->persentase_mingguan ?? [],
-                    'monthly' => $review?->persentase_bulanan,
-                    'status' => $review?->status ?? 'belum_diperiksa',
-                    'approvedAt' => $review?->disetujui_pada?->toIso8601String(),
-                    'approver' => $review?->penyetuju?->name,
-                ];
-            })->values(),
         ]);
     }
 
@@ -146,5 +223,24 @@ class PresensiPayrollReviewController extends Controller
     private function canViewAllUnits($user): bool
     {
         return $user && ($user->can('view_all_units') || $user->hasRole('superadmin'));
+    }
+
+    private function authorizedUnit(Request $request, int $unitId): UnitSekolah
+    {
+        $user = $request->user();
+        abort_unless($this->canManagePayroll($user), 403, 'Anda tidak memiliki akses untuk memeriksa presensi payroll.');
+        $allowedUnitIds = $this->canViewAllUnits($user)
+            ? UnitSekolah::query()->pluck('id')->all()
+            : ($user->isPayrollOperator() ? $user->payrollUnitIds() : [$user->unit_sekolah_id]);
+        abort_unless(in_array($unitId, array_map('intval', $allowedUnitIds), true), 403, 'Unit tersebut tidak termasuk dalam akses Anda.');
+
+        return UnitSekolah::query()->findOrFail($unitId);
+    }
+
+    private function normalize(array $values): array
+    {
+        ksort($values);
+
+        return array_map(fn ($value) => $value === null ? null : round((float) $value, 2), $values);
     }
 }
