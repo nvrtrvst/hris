@@ -11,6 +11,7 @@ use App\Services\MataPelajaranScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class KomponenGajiController extends Controller
 {
@@ -41,6 +42,23 @@ class KomponenGajiController extends Controller
             ->select('pegawai_unit.unit_sekolah_id', DB::raw('count(distinct pegawai.id) as total'))
             ->groupBy('pegawai_unit.unit_sekolah_id')
             ->pluck('total', 'pegawai_unit.unit_sekolah_id');
+        $pegawaiQuery = Pegawai::query()->where('status_aktif', 'aktif');
+        $user = request()->user();
+        if (! $user->can('view_all_units')) {
+            $unitIds = $user->isPayrollOperator() ? $user->payrollUnitIds() : array_filter([$user->unit_sekolah_id]);
+            $pegawaiQuery->whereHas('units', fn ($query) => $query->whereIn('unit_sekolah.id', $unitIds));
+        }
+        $pegawaiOptions = $pegawaiQuery->with('units:id,nama')->orderBy('nama_lengkap')->get(['id', 'nama_lengkap', 'status_kepegawaian'])
+            ->map(fn ($pegawai) => [
+                'id' => $pegawai->id,
+                'nama' => $pegawai->nama_lengkap,
+                'status' => $pegawai->status_kepegawaian,
+                'unit_ids' => $pegawai->units->pluck('id'),
+                'unit' => $pegawai->units->first()?->nama,
+            ]);
+        $pegawaiSettings = DB::table('pegawai_komponen_gaji')->whereIn('pegawai_id', $pegawaiOptions->pluck('id'))
+            ->get(['komponen_gaji_id', 'pegawai_id', 'nominal', 'is_applicable'])
+            ->groupBy('komponen_gaji_id');
 
         return inertia('Payroll/Komponen', [
             'komponens' => $komponens,
@@ -49,6 +67,8 @@ class KomponenGajiController extends Controller
             'jabatanMappings' => $jabatanMappings,
             'cakupanStatus' => $cakupanStatus,
             'jumlahPegawaiPerUnit' => $jumlahPegawaiPerUnit,
+            'pegawaiOptions' => $pegawaiOptions,
+            'pegawaiSettings' => $pegawaiSettings,
         ]);
     }
 
@@ -70,6 +90,11 @@ class KomponenGajiController extends Controller
                 Rule::requiredIf(fn () => $request->input('jenis') === 'dinamis_ekskul'),
             ],
             'applies_to_status_kepegawaian' => 'nullable|in:tetap,honorer,guru,non_guru',
+            'application_mode' => 'sometimes|in:all,specific',
+            'pegawai_data' => 'sometimes|array|max:1000',
+            'pegawai_data.*.id' => 'required|integer|distinct|exists:pegawai,id',
+            'pegawai_data.*.is_applicable' => 'required|boolean',
+            'pegawai_data.*.nominal' => 'nullable|numeric|min:0|max:9999999999999',
             'syarat_bayar_jam_mengajar' => 'nullable|in:semua_jadwal,hanya_hadir,hadir_harian,hadir_harian_pagi',
             'persentase_base' => 'nullable|in:taxable,gaji_pokok,total_pendapatan',
             'nilai_default' => 'nullable|numeric|min:0|max:9999999999999',
@@ -115,10 +140,21 @@ class KomponenGajiController extends Controller
 
         $touchedMapping = $request->exists('jabatan_nominals');
         $jabatanNominals = $validated['jabatan_nominals'] ?? [];
-        unset($validated['jabatan_nominals']);
+        $pegawaiData = $validated['pegawai_data'] ?? null;
+        unset($validated['jabatan_nominals'], $validated['pegawai_data']);
+        $validated['application_mode'] ??= 'all';
 
-        $komponen = KomponenGaji::create($validated);
-        $this->syncJabatanNominals($komponen->id, $validated['jenis'] ?? null, $jabatanNominals, $touchedMapping);
+        if ($validated['application_mode'] === 'specific' && $pegawaiData === null) {
+            throw ValidationException::withMessages(['pegawai_data' => 'Pilih minimal satu pegawai penerima.']);
+        }
+
+        DB::transaction(function () use ($validated, $jabatanNominals, $touchedMapping, $pegawaiData) {
+            $komponen = KomponenGaji::create($validated);
+            $this->syncJabatanNominals($komponen->id, $validated['jenis'], $jabatanNominals, $touchedMapping);
+            if ($pegawaiData !== null) {
+                $this->syncPegawai($komponen, $pegawaiData);
+            }
+        });
 
         return redirect()->route('komponen-gaji.index')->with('message', 'Komponen Gaji berhasil ditambah.');
     }
@@ -142,6 +178,11 @@ class KomponenGajiController extends Controller
                 Rule::requiredIf(fn () => $request->input('jenis') === 'dinamis_ekskul'),
             ],
             'applies_to_status_kepegawaian' => 'nullable|in:tetap,honorer,guru,non_guru',
+            'application_mode' => 'sometimes|in:all,specific',
+            'pegawai_data' => 'sometimes|array|max:1000',
+            'pegawai_data.*.id' => 'required|integer|distinct|exists:pegawai,id',
+            'pegawai_data.*.is_applicable' => 'required|boolean',
+            'pegawai_data.*.nominal' => 'nullable|numeric|min:0|max:9999999999999',
             'syarat_bayar_jam_mengajar' => 'nullable|in:semua_jadwal,hanya_hadir,hadir_harian,hadir_harian_pagi',
             'persentase_base' => 'nullable|in:taxable,gaji_pokok,total_pendapatan',
             'nilai_default' => 'nullable|numeric|min:0|max:9999999999999',
@@ -187,10 +228,19 @@ class KomponenGajiController extends Controller
 
         $touchedMapping = $request->exists('jabatan_nominals');
         $jabatanNominals = $validated['jabatan_nominals'] ?? [];
-        unset($validated['jabatan_nominals']);
+        $pegawaiData = $validated['pegawai_data'] ?? null;
+        unset($validated['jabatan_nominals'], $validated['pegawai_data']);
+        if (($validated['application_mode'] ?? $komponen->application_mode) === 'specific' && $pegawaiData === null) {
+            throw ValidationException::withMessages(['pegawai_data' => 'Pilih minimal satu pegawai penerima.']);
+        }
 
-        $komponen->update($validated);
-        $this->syncJabatanNominals($komponen->id, $validated['jenis'] ?? null, $jabatanNominals, $touchedMapping);
+        DB::transaction(function () use ($komponen, $validated, $jabatanNominals, $touchedMapping, $pegawaiData) {
+            $komponen->update($validated);
+            $this->syncJabatanNominals($komponen->id, $validated['jenis'], $jabatanNominals, $touchedMapping);
+            if ($pegawaiData !== null) {
+                $this->syncPegawai($komponen, $pegawaiData);
+            }
+        });
 
         return redirect()->route('komponen-gaji.index')->with('message', 'Komponen Gaji berhasil diupdate.');
     }
@@ -200,6 +250,53 @@ class KomponenGajiController extends Controller
         KomponenGaji::destroy($id);
 
         return redirect()->route('komponen-gaji.index')->with('message', 'Komponen Gaji dihapus.');
+    }
+
+    private function syncPegawai(KomponenGaji $komponen, array $rows): void
+    {
+        $user = request()->user();
+        if ($komponen->application_mode === 'specific' && ! $user->can('view_all_units') && ! $komponen->unit_sekolah_id) {
+            abort(403, 'Komponen semua unit hanya dapat dibatasi per pegawai oleh admin yayasan.');
+        }
+
+        $query = Pegawai::query()->where('status_aktif', 'aktif');
+        if (! $user->can('view_all_units')) {
+            $unitIds = $user->isPayrollOperator() ? $user->payrollUnitIds() : array_filter([$user->unit_sekolah_id]);
+            $query->whereHas('units', fn ($unitQuery) => $unitQuery->whereIn('unit_sekolah.id', $unitIds));
+        }
+        $managedIds = $query->pluck('id');
+        if ($komponen->unit_sekolah_id) {
+            $query->whereHas('units', fn ($unitQuery) => $unitQuery->where('unit_sekolah.id', $komponen->unit_sekolah_id));
+        }
+        $eligibleIds = $query->pluck('id')->map(fn ($id) => (int) $id);
+        $submitted = collect($rows)->keyBy('id');
+        if ($submitted->keys()->diff($eligibleIds)->isNotEmpty()) {
+            throw ValidationException::withMessages(['pegawai_data' => 'Ada pegawai di luar unit komponen. Muat ulang halaman dan pilih kembali.']);
+        }
+        if ($komponen->application_mode === 'specific' && ! $submitted->contains(fn ($row) => $row['is_applicable'])) {
+            throw ValidationException::withMessages(['pegawai_data' => 'Pilih minimal satu pegawai penerima.']);
+        }
+
+        DB::table('pegawai_komponen_gaji')->where('komponen_gaji_id', $komponen->id)
+            ->whereIn('pegawai_id', $managedIds)->delete();
+        $now = now();
+        $inserts = [];
+        foreach ($eligibleIds as $pegawaiId) {
+            $row = $submitted->get($pegawaiId);
+            $applicable = $row['is_applicable'] ?? ($komponen->application_mode === 'all');
+            $nominal = $row['nominal'] ?? null;
+            if ($applicable && $nominal === null && $komponen->application_mode === 'all') {
+                continue;
+            }
+            if (! $applicable && $komponen->application_mode === 'specific') {
+                continue;
+            }
+            $inserts[] = ['pegawai_id' => $pegawaiId, 'komponen_gaji_id' => $komponen->id,
+                'is_applicable' => (bool) $applicable, 'nominal' => $nominal, 'created_at' => $now, 'updated_at' => $now];
+        }
+        foreach (array_chunk($inserts, 200) as $chunk) {
+            DB::table('pegawai_komponen_gaji')->insert($chunk);
+        }
     }
 
     /**

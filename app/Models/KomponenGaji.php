@@ -19,6 +19,7 @@ class KomponenGaji extends Model
         'payroll_reference_type_id',
         'mata_pelajaran_id',
         'applies_to_status_kepegawaian',
+        'application_mode',
         'syarat_bayar_jam_mengajar',
         'persentase_base',
         'nilai_default',

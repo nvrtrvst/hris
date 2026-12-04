@@ -181,6 +181,37 @@ class PayrollMathTest extends TestCase
         $this->assertSame(100000.0, $nominal);
     }
 
+    public function test_specific_component_requires_selected_employee(): void
+    {
+        $komponen = $this->makeKomponen(['id' => 5, 'nilai_default' => 10000, 'application_mode' => 'specific']);
+        $pegawai = $this->makePegawai();
+        $periode = Carbon::create(2026, 8, 31);
+
+        $excluded = $this->controller()->pubComputeComponentNominal($komponen, $pegawai, collect(), collect([$komponen]), [], collect(), $periode, $periode, $periode);
+        $selected = $this->makeKomponen(['id' => 5]);
+        $selected->pivot = (object) ['is_applicable' => true, 'nominal' => 5000];
+        $included = $this->controller()->pubComputeComponentNominal($komponen, $pegawai, collect([5 => $selected]), collect([$komponen]), [], collect(), $periode, $periode, $periode);
+
+        $this->assertSame(0.0, $excluded);
+        $this->assertSame(5000.0, $included);
+    }
+
+    public function test_percentage_component_uses_employee_override_as_percent(): void
+    {
+        $gajiPokok = $this->makeKomponen(['id' => 1, 'kode' => 'gaji_pokok', 'nama' => 'Gaji Pokok', 'nilai_default' => 1000000]);
+        $persentase = $this->makeKomponen(['id' => 2, 'jenis' => 'persentase', 'nilai_default' => 10]);
+        $override = $this->makeKomponen(['id' => 2]);
+        $override->pivot = (object) ['is_applicable' => true, 'nominal' => 5];
+        $periode = Carbon::create(2026, 8, 31);
+
+        $nominal = $this->controller()->pubComputeComponentNominal(
+            $persentase, $this->makePegawai(), collect([2 => $override]), collect([$gajiPokok, $persentase]),
+            [], collect(), $periode, $periode, $periode
+        );
+
+        $this->assertSame(50000.0, $nominal);
+    }
+
     public function test_tunjangan_kehadiran_dedup_per_hari_kalender(): void
     {
         // 3 record hadir + 1 record telat, tapi hanya 2 hari kalender berbeda.

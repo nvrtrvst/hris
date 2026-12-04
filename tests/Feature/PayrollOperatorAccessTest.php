@@ -232,6 +232,50 @@ class PayrollOperatorAccessTest extends TestCase
         $this->assertDatabaseHas('penggajian_detail', ['komponen_gaji_id' => $component->id, 'nominal' => 50000]);
     }
 
+    public function test_panel_komponen_menyimpan_penerima_terpilih_dan_tarif_khusus(): void
+    {
+        $component = KomponenGaji::create([
+            'nama' => 'Transport Uji', 'tipe' => 'pendapatan', 'jenis' => 'fixed',
+            'nilai_default' => 10000, 'is_taxable' => false, 'is_active' => true,
+        ]);
+
+        $this->actingAs($this->superadmin, 'web_admin')
+            ->put(route('komponen-gaji.update', $component->id), [
+                'nama' => 'Transport Uji', 'tipe' => 'pendapatan', 'jenis' => 'fixed',
+                'nilai_default' => 10000, 'application_mode' => 'specific',
+                'pegawai_data' => [
+                    ['id' => $this->pegawaiA->id, 'is_applicable' => true, 'nominal' => 5000],
+                    ['id' => $this->pegawaiB->id, 'is_applicable' => false, 'nominal' => null],
+                ],
+            ])->assertSessionHasNoErrors();
+
+        $this->assertSame('specific', $component->fresh()->application_mode);
+        $this->assertDatabaseHas('pegawai_komponen_gaji', [
+            'komponen_gaji_id' => $component->id, 'pegawai_id' => $this->pegawaiA->id,
+            'nominal' => 5000, 'is_applicable' => true,
+        ]);
+        $this->assertDatabaseMissing('pegawai_komponen_gaji', [
+            'komponen_gaji_id' => $component->id, 'pegawai_id' => $this->pegawaiB->id,
+        ]);
+    }
+
+    public function test_panel_komponen_menolak_mode_terpilih_tanpa_penerima(): void
+    {
+        $component = KomponenGaji::create([
+            'nama' => 'Transport Uji', 'tipe' => 'pendapatan', 'jenis' => 'fixed',
+            'nilai_default' => 10000, 'is_taxable' => false, 'is_active' => true,
+        ]);
+
+        $this->actingAs($this->superadmin, 'web_admin')
+            ->put(route('komponen-gaji.update', $component->id), [
+                'nama' => 'Transport Uji', 'tipe' => 'pendapatan', 'jenis' => 'fixed',
+                'application_mode' => 'specific',
+                'pegawai_data' => [['id' => $this->pegawaiA->id, 'is_applicable' => false]],
+            ])->assertSessionHasErrors('pegawai_data');
+
+        $this->assertSame('all', $component->fresh()->application_mode);
+    }
+
     public function test_admin_unit_tidak_bisa_generate_payroll(): void
     {
         $this->actingAs($this->adminUnit, 'web_admin')
