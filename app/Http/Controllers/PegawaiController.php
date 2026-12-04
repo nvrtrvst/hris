@@ -187,8 +187,6 @@ class PegawaiController extends Controller
                 $pegawais,
                 $columns,
                 $withNik,
-                app(LaporanPdfService::class)->kopData()['kop'],
-                'Cakupan: '.(($request->input('scope') ?? 'filtered') === 'all' ? 'Semua pegawai dalam akses pengguna' : 'Sesuai filter aktif'),
             ),
             'data_pegawai_'.now()->format('Ymd_His').'.xlsx'
         );
