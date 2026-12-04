@@ -33,6 +33,7 @@ use App\Http\Controllers\PenggajianController;
 use App\Http\Controllers\PiketMonitorController;
 use App\Http\Controllers\PiketSettingController;
 use App\Http\Controllers\PresensiController;
+use App\Http\Controllers\PresensiPayrollReviewController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RekapTuController;
 use App\Http\Controllers\ReminderController;
@@ -300,6 +301,10 @@ Route::middleware('auth:web_admin')->group(function () {
         ->name('komponen-gaji.pegawai.import');
 
     // Penggajian — Run Payroll Wizard
+    Route::get('penggajian/pemeriksaan-presensi', [PresensiPayrollReviewController::class, 'index'])
+        ->name('penggajian.presensi-review');
+    Route::post('penggajian/pemeriksaan-presensi', [PresensiPayrollReviewController::class, 'store'])
+        ->middleware('throttle:60,1')->name('penggajian.presensi-review.store');
     Route::get('penggajian/run', [PenggajianController::class, 'indexRun'])->name('penggajian.run');
     Route::post('penggajian/run/init', [PenggajianController::class, 'createDraft'])
         ->middleware('throttle:30,1')

@@ -37,7 +37,7 @@ const STEPS = [
 ];
 
 /** Identitas unik kolom = tipe + nama (ad-hoc dgn nama sama + tipe sama = 1 kolom). */
-export default function RunPayrollWorksheet({ auth, month, year, periode, unit = null }) {
+export default function RunPayrollWorksheet({ auth, month, year, periode, unit = null, attendanceSkipped = [] }) {
     const canEdit = !auth.permissions?.includes('view_all_units');
     const [rows, setRows] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -364,6 +364,12 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                         </Link>
                     }
                 />
+
+                {attendanceSkipped.length > 0 && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+                    <p className="font-bold">Worksheet dibuat untuk pegawai yang presensinya sudah disetujui.</p>
+                    <p className="mt-1">Pegawai yang dilewati: {attendanceSkipped.slice(0, 5).map((employee) => employee.nama).join(', ')}{attendanceSkipped.length > 5 ? ` dan ${attendanceSkipped.length - 5} pegawai lainnya` : ''}.</p>
+                    <Link className="mt-2 inline-flex min-h-11 items-center font-semibold underline underline-offset-2" href={route('penggajian.presensi-review', { unit: unit || '', bulan: `${year}-${month}` })}>Periksa presensi mereka</Link>
+                </div>}
 
                     {/* Wizard steps */}
                     <div className="flex items-center justify-center gap-2 sm:gap-3">
