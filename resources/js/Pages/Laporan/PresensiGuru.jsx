@@ -297,7 +297,7 @@ export default function PresensiGuru({ auth, units = [], gurus = [], years = [],
                             ))}
 
                             <p className="text-xs text-text-muted">
-                                PH = persentase kehadiran harian berbobot unit. M = persentase kehadiran mingguan. B = persentase kehadiran bulanan. Terlambat ditampilkan dalam menit setelah toleransi, terpisah untuk mulai kerja dan pelajaran pertama; tidak mengurangi PH atau JP.
+                                Nomor JP dimulai lagi dari 1 setiap hari. Ceklis mengisi semua JP dalam jadwal yang tercatat; terlambat ditampilkan terpisah dan tidak mengurangi JP. PH = persentase kehadiran harian berbobot unit; M = mingguan; B = bulanan.
                                 TUGAS = amanat dari Piket Kelas Kosong; TUGAS! = belum tersampaikan. Sumber TUGAS terlihat saat kursor diarahkan ke sel. TL = penugasan resmi.
                             </p>
                         </div>

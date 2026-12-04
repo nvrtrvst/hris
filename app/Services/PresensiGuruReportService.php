@@ -35,14 +35,27 @@ class PresensiGuruReportService
             ->where('semester', $semester)
             ->get();
 
-        $slotTimes = $jadwals->pluck('jam_mulai')
-            ->map(fn ($time) => substr((string) $time, 0, 5))
-            ->unique()
-            ->sort()
-            ->values();
+        $minutesPerJp = (int) $unit->durasi_jp;
+        if ($minutesPerJp <= 0) {
+            $minutesPerJp = 45;
+        }
+        $periodsByDay = $jadwals->groupBy('hari')->map(function (Collection $daySchedules) use ($minutesPerJp) {
+            $period = 1;
+            $schedulePeriods = [];
 
-        $slotCount = max(11, $slotTimes->count());
-        $slotIndex = $slotTimes->flip()->all();
+            foreach ($daySchedules->sortBy('jam_mulai') as $schedule) {
+                $minutes = max(0, Carbon::parse($schedule->jam_mulai)->diffInMinutes(Carbon::parse($schedule->jam_selesai)));
+                $periodCount = max(1, (int) round($minutes / $minutesPerJp));
+                $schedulePeriods[$schedule->id] = range($period, $period + $periodCount - 1);
+                $period += $periodCount;
+            }
+
+            return [
+                'schedule_periods' => $schedulePeriods,
+                'period_count' => $period - 1,
+            ];
+        });
+        $slotCount = max(11, (int) $periodsByDay->max('period_count'));
 
         $presensis = Presensi::with('jadwal')
             ->where('pegawai_id', $pegawai->id)
@@ -102,14 +115,16 @@ class PresensiGuruReportService
             }
 
             $dayRows = $presensis->get($date, collect());
-            $scheduledIds = $scheduled->pluck('id')->unique()->values();
+            $scheduledIds = $scheduled->pluck('id')->unique()->map(fn ($id) => (int) $id)->all();
+            $dayPeriods = $periodsByDay->get($dayName, ['schedule_periods' => [], 'period_count' => 0]);
             $actual = $dayRows->filter(fn (Presensi $row) => $row->jadwal_id
+                && in_array((int) $row->jadwal_id, $scheduledIds, true)
                 && in_array($row->status, ['hadir', 'telat'], true));
             $actualIds = $actual->pluck('jadwal_id')->unique()->values();
 
             $code = $this->keterangan($dayRows, $date, $today->toDateString(), $izinMap);
-            $actualJp = $actualIds->count();
-            $scheduledJp = $scheduledIds->count();
+            $actualJp = $actualIds->sum(fn ($id) => count($dayPeriods['schedule_periods'][(int) $id] ?? []));
+            $scheduledJp = $dayPeriods['period_count'];
 
             $piketTugas = $piketTugasMap[$date] ?? null;
             $override = $tugasOverrides->get($date);
@@ -137,10 +152,9 @@ class PresensiGuruReportService
             $firstLessonStart = $scheduled->pluck('jam_mulai')->filter()->sort()->first();
 
             $slots = [];
-            foreach ($actual->unique('jadwal_id') as $presensi) {
-                $time = substr((string) $presensi->jadwal?->jam_mulai, 0, 5);
-                if (isset($slotIndex[$time])) {
-                    $slots[$slotIndex[$time] + 1] = true;
+            foreach ($actualIds as $jadwalId) {
+                foreach ($dayPeriods['schedule_periods'][(int) $jadwalId] ?? [] as $period) {
+                    $slots[$period] = true;
                 }
             }
 
