@@ -1,5 +1,5 @@
 import React from 'react';
-import { Head, useForm, Link, router } from '@inertiajs/react';
+import { Head, useForm, Link } from '@inertiajs/react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, FormField, Input, PageHeader, Select } from '@/Components/AdminUI';
 import { ArrowLeft, ArrowRight, CalendarDays, ClipboardList, FileText, Info, Loader2, Lock, Sparkles, TrendingUp, UserCheck } from 'lucide-react';
@@ -13,7 +13,6 @@ const MONTHS = [
 
 const STEPS = [
     { label: 'Pilih Periode', Icon: CalendarDays, active: true },
-    { label: 'Setujui Presensi', Icon: UserCheck },
     { label: 'Periksa Draf Gaji', Icon: ClipboardList },
     { label: 'Finalisasi', Icon: Lock },
 ];
@@ -34,7 +33,7 @@ export default function RunPayrollIndex({ auth, units = [], canPickAll = false, 
     });
     const submit = (e) => {
         e.preventDefault();
-        router.get(route('penggajian.presensi-review'), { unit: data.unit_sekolah_id, bulan: `${data.year}-${data.month}` });
+        post(route('penggajian.run.init'));
     };
 
     return (
@@ -143,7 +142,7 @@ export default function RunPayrollIndex({ auth, units = [], canPickAll = false, 
                                     </>
                                 ) : (
                                     <>
-                                        Periksa & setujui presensi
+                                        Hitung gaji & buka worksheet
                                         <ArrowRight className="h-5 w-5" />
                                     </>
                                 )}

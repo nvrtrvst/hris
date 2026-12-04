@@ -33,7 +33,6 @@ use App\Models\PiketPos;
 use App\Models\PiketSesi;
 use App\Models\PiketSiswaTerlambat;
 use App\Models\Presensi;
-use App\Models\PresensiPayrollReview;
 use App\Models\Reminder;
 use App\Models\SkalaMasaBakti;
 use App\Models\TugasLuar;
@@ -161,7 +160,6 @@ class RouteSmokeTest extends TestCase
         'presensi.create' => 'Presensi/Create',
         'penggajian.index' => 'Payroll/Index',
         'penggajian.run' => 'Payroll/Run/Index',
-        'penggajian.presensi-review' => 'Payroll/AttendanceReview',
         'penggajian.run.worksheet' => 'Payroll/Run/Worksheet',
         'penggajian.show' => 'Payroll/Show',
         'notifications.index' => 'Notifications/Index',
@@ -898,15 +896,6 @@ class RouteSmokeTest extends TestCase
             'gaji_bersih' => 2000000,
             'total_taxable' => 2000000,
             'status' => 'draft',
-        ]);
-        PresensiPayrollReview::create([
-            'pegawai_id' => $this->pegawai->id,
-            'unit_sekolah_id' => $this->unit->id,
-            'periode_bulan' => now()->format('Y-m'),
-            'persentase_harian' => [],
-            'persentase_mingguan' => [1 => 100],
-            'persentase_bulanan' => 100,
-            'status' => 'disetujui',
         ]);
 
         $this->penggajianPaid = Penggajian::create([
@@ -1931,14 +1920,6 @@ class RouteSmokeTest extends TestCase
         ];
 
         return match ($name) {
-            'penggajian.presensi-review.bulk-data', 'penggajian.presensi-review.download' => [
-                'unit_sekolah_id' => $this->unit->id,
-                'periode_bulan' => now()->format('Y-m'),
-            ],
-            'penggajian.presensi-review.data' => [
-                'unit_sekolah_id' => $this->unit->id,
-                'periode_bulan' => now()->format('Y-m'),
-            ],
             'payroll-preparation.index' => ['unit' => $this->unit->id, 'pegawai' => $this->pegawai->id, 'period' => now()->format('Y-m')],
             'payroll-preparation.worksheet-export' => ['unit' => $this->unit->id, 'period' => now()->format('Y-m')],
             'laporan.preview', 'laporan.presensi', 'laporan.penggajian', 'laporan.lemburan', 'laporan.rekap-mengajar', 'laporan.rekap-kehadiran', 'laporan.rekap-kehadiran-harian', 'laporan.pdf' => array_merge(['type' => 'presensi'], $range),

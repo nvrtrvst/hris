@@ -15,7 +15,6 @@ use App\Models\Pegawai;
 use App\Models\PengajuanIzin;
 use App\Models\Penggajian;
 use App\Models\PenggajianDetail;
-use App\Models\PresensiPayrollReview;
 use App\Models\SkalaMasaBakti;
 use App\Models\StatusKepegawaian;
 use App\Models\UnitEducationRate;
@@ -198,42 +197,6 @@ class PenggajianController extends Controller
 
         $pegawais = $query->get();
 
-        // Payroll baru hanya boleh dibuat setelah petugas menyetujui presensi
-        // setiap pegawai untuk unit dan bulan yang sama.
-        $primaryUnitByEmployee = DB::table('pegawai_unit')
-            ->whereIn('pegawai_id', $pegawais->pluck('id'))
-            ->orderByDesc('is_primary')
-            ->get(['pegawai_id', 'unit_sekolah_id', 'is_primary'])
-            ->groupBy('pegawai_id')
-            ->map(fn ($rows) => (int) $rows->first()->unit_sekolah_id);
-        $reviewUnitByEmployee = $pegawais->mapWithKeys(fn ($employee) => [
-            $employee->id => $unitTerpilih ?: $primaryUnitByEmployee->get($employee->id),
-        ]);
-        $approvedReviews = PresensiPayrollReview::query()
-            ->whereIn('pegawai_id', $pegawais->pluck('id'))
-            ->whereIn('unit_sekolah_id', $reviewUnitByEmployee->values()->filter()->unique())
-            ->where('periode_bulan', $year.'-'.$month)
-            ->where('status', 'disetujui')
-            ->get(['pegawai_id', 'unit_sekolah_id'])
-            ->mapWithKeys(fn ($review) => [$review->unit_sekolah_id.':'.$review->pegawai_id => true]);
-        $unapprovedEmployees = $pegawais->filter(function ($employee) use ($reviewUnitByEmployee, $approvedReviews) {
-            $unitId = $reviewUnitByEmployee->get($employee->id);
-
-            return ! $unitId || ! $approvedReviews->has($unitId.':'.$employee->id);
-        })->map(fn ($employee) => ['id' => $employee->id, 'nama' => $employee->nama_lengkap])->values();
-        $pegawais = $pegawais->reject(fn ($employee) => $unapprovedEmployees->contains('id', $employee->id))->values();
-        if ($pegawais->isEmpty()) {
-            $names = $unapprovedEmployees->pluck('nama')->take(5)->implode(', ');
-            $remaining = $unapprovedEmployees->count() - min(5, $unapprovedEmployees->count());
-            $message = $unapprovedEmployees->isEmpty()
-                ? 'Tidak ada pegawai aktif yang dapat dihitung untuk unit dan periode ini.'
-                : 'Worksheet belum dibuat. Setujui presensi pegawai berikut terlebih dahulu: '.$names.($remaining > 0 ? ' dan '.$remaining.' pegawai lainnya.' : '.');
-
-            return back()->withErrors(['attendance_review' => $message])
-                ->with('payroll_attendance_issues', $unapprovedEmployees)
-                ->withInput();
-        }
-
         // [FIX] N+1: Fetch data referensi di luar loop
         $globalKomponens = KomponenGaji::where('is_active', true)
             ->with(['referenceValues'])
@@ -306,14 +269,6 @@ class PenggajianController extends Controller
 
         DB::beginTransaction();
         try {
-            if ($unapprovedEmployees->isNotEmpty()) {
-                $skippedDrafts = Penggajian::whereIn('pegawai_id', $unapprovedEmployees->pluck('id'))
-                    ->where('periode_bulan', $periode)->where('status', 'draft')->lockForUpdate()->get();
-                foreach ($skippedDrafts as $skippedDraft) {
-                    $skippedDraft->details()->delete();
-                    $skippedDraft->delete();
-                }
-            }
             $existingByPegawai = Penggajian::whereIn('pegawai_id', $pegawais->pluck('id'))
                 ->where('periode_bulan', $periode)
                 ->lockForUpdate()
@@ -434,11 +389,7 @@ class PenggajianController extends Controller
                 $worksheetParams['unit'] = $unitTerpilih;
             }
 
-            $redirect = redirect()->route('penggajian.run.worksheet', $worksheetParams);
-
-            return $unapprovedEmployees->isNotEmpty()
-                ? $redirect->with('payroll_attendance_skipped', $unapprovedEmployees->values())
-                : $redirect;
+            return redirect()->route('penggajian.run.worksheet', $worksheetParams);
         } catch (\Exception $e) {
             DB::rollBack();
 
@@ -455,7 +406,6 @@ class PenggajianController extends Controller
 
         // Cek apakah ada draft untuk periode ini (scope unit bila dipilih).
         $query = Penggajian::where('periode_bulan', $periode)->where('status', 'draft');
-        $query->whereIn('pegawai_id', $this->approvedPayrollEmployeeIds($periode, $unit !== null ? (int) $unit : null));
         if ($unit) {
             $unitId = (int) $unit;
             if (! $this->canViewAllUnits($user) && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
@@ -476,7 +426,6 @@ class PenggajianController extends Controller
             'year' => $year,
             'periode' => $periode,
             'unit' => $unit !== null ? (int) $unit : null,
-            'attendanceSkipped' => $request->session()->get('payroll_attendance_skipped', []),
         ]);
     }
 
@@ -492,7 +441,6 @@ class PenggajianController extends Controller
 
         // Per-unit run: hanya draft pegawai unit terpilih.
         $unit = $request->query('unit');
-        $query->whereIn('pegawai_id', $this->approvedPayrollEmployeeIds($periode, $unit ? (int) $unit : null));
         if ($unit) {
             $unitId = (int) $unit;
             if (! $this->canViewAllUnits($user) && ! in_array($unitId, $this->payrollUnitScope($user), true)) {
@@ -1851,25 +1799,6 @@ class PenggajianController extends Controller
     private function canViewAllUnits(?User $user): bool
     {
         return $user && ($user->can('view_all_units') || $user->hasRole('superadmin'));
-    }
-
-    /** @return list<int> */
-    private function approvedPayrollEmployeeIds(string $period, ?int $unitId): array
-    {
-        $reviewPeriod = Carbon::createFromFormat('m-Y', $period)->format('Y-m');
-        $query = PresensiPayrollReview::query()->where('periode_bulan', $reviewPeriod)->where('status', 'disetujui');
-        if ($unitId !== null) {
-            $query->where('unit_sekolah_id', $unitId);
-        } else {
-            $query->whereExists(function ($subquery) {
-                $subquery->selectRaw('1')->from('pegawai_unit')
-                    ->whereColumn('pegawai_unit.pegawai_id', 'presensi_payroll_reviews.pegawai_id')
-                    ->whereColumn('pegawai_unit.unit_sekolah_id', 'presensi_payroll_reviews.unit_sekolah_id')
-                    ->where('pegawai_unit.is_primary', true);
-            });
-        }
-
-        return $query->pluck('pegawai_id')->map(fn ($id) => (int) $id)->all();
     }
 
     /**
