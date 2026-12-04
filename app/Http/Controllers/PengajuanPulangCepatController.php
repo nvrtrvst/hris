@@ -10,6 +10,7 @@ use App\Models\Presensi;
 use App\Models\UnitSekolah;
 use App\Models\User;
 use App\Notifications\StatusPulangCepat;
+use App\Services\LaporanPdfService;
 use App\Services\PulangAwalDetector;
 use App\Services\PulangCepatRealisasi;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -198,7 +199,7 @@ class PengajuanPulangCepatController extends Controller
             }
         }
 
-        $kop = app(\App\Services\LaporanPdfService::class)->kopData($kopUnit?->id)['kop'];
+        $kop = app(LaporanPdfService::class)->kopData($kopUnit?->id)['kop'];
 
         $pdf = Pdf::loadView('exports.pdf-pulang-cepat', [
             'pengajuan' => $pengajuan,

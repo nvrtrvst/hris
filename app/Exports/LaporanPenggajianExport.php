@@ -4,6 +4,7 @@ namespace App\Exports;
 
 use App\Models\Penggajian;
 use App\Models\UnitSekolah;
+use App\Services\LaporanPdfService;
 use Carbon\Carbon;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -139,7 +140,7 @@ class LaporanPenggajianExport implements FromCollection, ShouldAutoSize, WithCus
 
                 // Kop Yayasan/Unit
                 $sheet->mergeCells('A1:I1');
-                $kop = app(\App\Services\LaporanPdfService::class)->kopData($this->unit_id)['kop'];
+                $kop = app(LaporanPdfService::class)->kopData($this->unit_id)['kop'];
                 $sheet->setCellValue('A1', $kop['organization']);
                 $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(16);
                 $sheet->getStyle('A1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);

@@ -15,6 +15,7 @@ use App\Models\UnitLokasi;
 use App\Models\UnitSekolah;
 use App\Models\User;
 use App\Services\JpCalculator;
+use App\Services\LaporanPdfService;
 use App\Services\MataPelajaranScope;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Client\ConnectionException;
@@ -1460,7 +1461,7 @@ class JadwalController extends Controller
 
         usort($daftarGuru, fn ($a, $b) => strcasecmp($a['nama'], $b['nama']));
 
-        $letterhead = app(\App\Services\LaporanPdfService::class)->kopData($unitObj?->id);
+        $letterhead = app(LaporanPdfService::class)->kopData($unitObj?->id);
         $logoPath = $letterhead['logoPath'];
         $logoWidth = $letterhead['logoWidth'];
         $kop = $letterhead['kop'];

@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Models\Penggajian;
+use App\Services\LaporanPdfService;
 use Illuminate\Contracts\View\View;
 use Maatwebsite\Excel\Concerns\FromView;
 
@@ -42,7 +43,7 @@ class TransferBankExport implements FromView
         return view('exports.transfer-bank', [
             'periode' => $this->periodeBulan,
             'data' => $data,
-            'kop' => app(\App\Services\LaporanPdfService::class)->kopData(
+            'kop' => app(LaporanPdfService::class)->kopData(
                 $this->unitIds !== null && count($this->unitIds) === 1 ? (int) $this->unitIds[0] : null,
             )['kop'],
         ]);

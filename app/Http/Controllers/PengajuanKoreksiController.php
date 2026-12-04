@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Notifications\PresensiDikoreksi;
 use App\Notifications\StatusKoreksi;
 use App\Services\JpTerlewatService;
+use App\Services\LaporanPdfService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
@@ -413,7 +414,7 @@ class PengajuanKoreksiController extends Controller
             }
         }
 
-        $kop = app(\App\Services\LaporanPdfService::class)->kopData($kopUnit?->id)['kop'];
+        $kop = app(LaporanPdfService::class)->kopData($kopUnit?->id)['kop'];
 
         $pdf = Pdf::loadView('exports.pdf-koreksi-presensi', [
             'koreksi' => $koreksi,

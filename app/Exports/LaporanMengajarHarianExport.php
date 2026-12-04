@@ -7,6 +7,7 @@ use App\Models\Pegawai;
 use App\Models\PengajuanIzin;
 use App\Models\Presensi;
 use App\Models\UnitSekolah;
+use App\Services\LaporanPdfService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
@@ -462,7 +463,7 @@ class LaporanMengajarHarianExport implements FromCollection, ShouldAutoSize, Wit
                 $periodeStr = Carbon::parse($this->start_date)->format('d/m/Y').' s/d '.Carbon::parse($this->end_date)->format('d/m/Y');
 
                 $sheet->mergeCells("A1:{$lastCol}1");
-                $kop = app(\App\Services\LaporanPdfService::class)->kopData($this->unit_id)['kop'];
+                $kop = app(LaporanPdfService::class)->kopData($this->unit_id)['kop'];
                 $sheet->setCellValue('A1', $kop['organization']);
                 $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(16);
                 $sheet->getStyle('A1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
