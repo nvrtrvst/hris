@@ -303,12 +303,12 @@ Route::middleware('auth:web_admin')->group(function () {
     // Penggajian — Run Payroll Wizard
     Route::get('penggajian/pemeriksaan-presensi', [PresensiPayrollReviewController::class, 'index'])
         ->name('penggajian.presensi-review');
-      Route::get('penggajian/pemeriksaan-presensi/rekap', [PresensiPayrollReviewController::class, 'bulkData'])
-          ->middleware('throttle:30,1')->name('penggajian.presensi-review.bulk-data');
-      Route::get('penggajian/pemeriksaan-presensi/unduh', [PresensiPayrollReviewController::class, 'download'])
-          ->middleware('throttle:30,1')->name('penggajian.presensi-review.download');
-      Route::post('penggajian/pemeriksaan-presensi/setujui-batch', [PresensiPayrollReviewController::class, 'approveBatch'])
-          ->middleware('throttle:10,1')->name('penggajian.presensi-review.approve-batch');
+    Route::get('penggajian/pemeriksaan-presensi/rekap', [PresensiPayrollReviewController::class, 'bulkData'])
+        ->middleware('throttle:30,1')->name('penggajian.presensi-review.bulk-data');
+    Route::get('penggajian/pemeriksaan-presensi/unduh', [PresensiPayrollReviewController::class, 'download'])
+        ->middleware('throttle:30,1')->name('penggajian.presensi-review.download');
+    Route::post('penggajian/pemeriksaan-presensi/setujui-batch', [PresensiPayrollReviewController::class, 'approveBatch'])
+        ->middleware('throttle:10,1')->name('penggajian.presensi-review.approve-batch');
     Route::get('penggajian/pemeriksaan-presensi/{pegawai}/data', [PresensiPayrollReviewController::class, 'data'])
         ->middleware('throttle:60,1')->name('penggajian.presensi-review.data');
     Route::post('penggajian/pemeriksaan-presensi', [PresensiPayrollReviewController::class, 'store'])
