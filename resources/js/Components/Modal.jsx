@@ -16,6 +16,7 @@ export default function Modal({
     scrollable = false,
     sheet,
     closeable = true,
+    ariaLabel,
     onClose = () => {},
 }) {
     const close = () => {
@@ -64,6 +65,7 @@ export default function Modal({
                 className={`fixed inset-0 z-[100] flex transform justify-center overflow-hidden overscroll-contain p-0 transition-all sm:items-center sm:px-4 sm:py-6 ${
                     sheetOnMobile ? 'items-end' : 'items-center px-4 py-6'
                 }`}
+                aria-label={ariaLabel}
                 onClose={close}
             >
                 <TransitionChild

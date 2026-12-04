@@ -3,36 +3,69 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, Input, PageHeader, Select } from '@/Components/AdminUI';
 import Modal from '@/Components/Modal';
-import { ArrowLeft, Check, ChevronDown, ClipboardCheck, Search } from 'lucide-react';
+import { ArrowLeft, Check, ClipboardCheck, Search } from 'lucide-react';
 
-const pct = (value) => value === '' || value === null || value === undefined ? '' : String(value);
-const average = (values) => {
-    const numbers = values.map(Number).filter(Number.isFinite);
-    return numbers.length ? (numbers.reduce((sum, value) => sum + value, 0) / numbers.length).toFixed(2).replace(/\.00$/, '') : '—';
-};
+const formatPercent = (value) => value === null || value === undefined ? 'Belum ada data' : `${Number(value).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`;
+const normalizedValues = (values) => JSON.stringify(Object.entries(values || {}).sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => [key, value === null ? null : Number(value)]));
+const formatDelay = (row) => [
+    row.lateWork?.late_minutes > 0 ? `Mulai kerja ${row.lateWork.late_minutes} menit` : null,
+    row.lateLesson?.late_minutes > 0 ? `Pelajaran pertama ${row.lateLesson.late_minutes} menit` : null,
+].filter(Boolean).join(' · ') || '—';
 
-function EmployeeReview({ employee, weeks, unitId, period }) {
+function EmployeeReview({ employee, unitId, period }) {
     const { props } = usePage();
-    const [daily, setDaily] = React.useState(employee.daily || {});
-    const [weekly, setWeekly] = React.useState(employee.weekly || {});
-    const [sourceNote, setSourceNote] = React.useState(employee.sourceNote || '');
+    const [open, setOpen] = React.useState(false);
+    const [details, setDetails] = React.useState(null);
+    const [loading, setLoading] = React.useState(false);
+    const [loadError, setLoadError] = React.useState('');
     const [reason, setReason] = React.useState('');
     const [busy, setBusy] = React.useState(false);
     const approved = employee.status === 'disetujui';
-    const monthAverage = average(Object.values(weekly).filter((value) => pct(value) !== ''));
-    const save = (setujui) => {
+
+    React.useEffect(() => {
+        if (!open || details) return undefined;
+        const controller = new AbortController();
+        setLoading(true);
+        setLoadError('');
+        const endpoint = new URL(route('penggajian.presensi-review.data', { pegawai: employee.id }), window.location.origin);
+        endpoint.searchParams.set('unit_sekolah_id', employee.reviewUnitId || unitId);
+        endpoint.searchParams.set('periode_bulan', period);
+
+        fetch(endpoint, { headers: { Accept: 'application/json' }, credentials: 'same-origin', signal: controller.signal })
+            .then(async (response) => {
+                const payload = await response.json();
+                if (!response.ok) {
+                    const messages = payload.errors ? Object.values(payload.errors).flat().join(' ') : payload.message;
+                    throw new Error(messages || 'Data presensi gagal dimuat. Coba lagi.');
+                }
+                setDetails(payload);
+            })
+            .catch((error) => {
+                if (error.name !== 'AbortError') setLoadError(error.message || 'Data presensi gagal dimuat. Coba lagi.');
+            })
+            .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+
+        return () => controller.abort();
+    }, [open, details, employee.id, employee.reviewUnitId, period, unitId]);
+
+    const approve = () => {
+        if (!details || details.monthly === null) return;
         setBusy(true);
         router.post(route('penggajian.presensi-review.store'), {
             unit_sekolah_id: employee.reviewUnitId || unitId,
             periode_bulan: period,
             pegawai_id: employee.id,
-            harian: daily,
-            mingguan: weekly,
-            catatan_sumber: sourceNote,
             alasan_perubahan: reason,
-            setujui,
-        }, { preserveScroll: true, onFinish: () => setBusy(false) });
+            setujui: true,
+        }, { preserveScroll: true, onFinish: () => setBusy(false), onSuccess: () => { setOpen(false); setDetails(null); } });
     };
+
+    const average = details?.monthly;
+    const dataChanged = approved && details && (
+        normalizedValues(details.daily) !== normalizedValues(employee.daily)
+        || normalizedValues(details.weekly) !== normalizedValues(employee.weekly)
+        || Number(details.monthly) !== Number(employee.monthly)
+    );
 
     return <article className="rounded-xl border border-border bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -42,45 +75,57 @@ function EmployeeReview({ employee, weeks, unitId, period }) {
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-text-secondary">{employee.group}</span>
                     {approved ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">Disetujui{employee.approver ? ` · ${employee.approver}` : ''}</span> : <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Belum disetujui</span>}
                 </div>
-                <p className="mt-1 text-sm text-text-secondary">Persentase bulanan: <strong className="text-text-primary">{monthAverage}{monthAverage !== '—' ? '%' : ''}</strong> · rata-rata minggu yang terisi</p>
+                <p className="mt-1 text-sm text-text-secondary">Persentase tersimpan: <strong className="text-text-primary">{formatPercent(employee.monthly)}</strong></p>
             </div>
-            <details className="group">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                    Periksa rincian <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
-                </summary>
-                <div className="fixed inset-0 z-20 overflow-y-auto bg-black/30 p-3 sm:p-8" onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.closest('details').open = false; }}>
-                    <section className="mx-auto max-w-5xl rounded-2xl bg-white p-4 shadow-xl sm:p-6" aria-label={`Rincian presensi ${employee.name}`}>
-                        <div className="mb-4 flex items-center justify-between gap-3"><h4 className="text-lg font-bold">Rincian presensi · {employee.name}</h4><button type="button" className="min-h-11 px-3 font-semibold text-primary" onClick={(event) => { event.currentTarget.closest('details').open = false; }}>Tutup</button></div>
-                        <p className="mb-4 text-sm text-text-secondary">PH adalah persentase harian pada lembar. M adalah persentase tiap minggu pada lembar. Salin nilainya di sini; sistem tidak menebak rumus M. Persentase bulanan adalah rata-rata nilai M yang diisi.</p>
-                        {approved && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Jika worksheet gaji pegawai ini sudah dibuat, hapus draf pegawai itu dulu sebelum mengubah presensinya.</p>}
-                        {Object.keys(props.errors || {}).length > 0 && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{Object.values(props.errors).join(' ')}</p>}
-                        <div className="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
-                            {weeks.map((week) => <fieldset key={week.number} className="rounded-xl border border-border p-3">
-                                <legend className="px-1 font-semibold">Minggu {week.number}</legend>
-                                <div className="grid gap-3 sm:grid-cols-2">
-                                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                                        {week.days.map((day) => <label key={day.date} className="text-xs text-text-secondary">{day.label} · PH %<Input className="mt-1" type="number" min="0" max="100" step="0.01" value={pct(daily[day.date])} onChange={(event) => setDaily((current) => ({ ...current, [day.date]: event.target.value }))} placeholder="—" /></label>)}
-                                    </div>
-                                    <label className="text-sm font-semibold text-text-primary">Minggu {week.number} · M %<Input className="mt-1" type="number" min="0" max="100" step="0.01" value={pct(weekly[week.number])} onChange={(event) => setWeekly((current) => ({ ...current, [week.number]: event.target.value }))} placeholder="Salin dari lembar" /></label>
-                                </div>
-                            </fieldset>)}
-                        </div>
-                        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                            <label className="text-sm font-semibold">Rujukan lembar presensi (opsional)<Input className="mt-1" value={sourceNote} onChange={(event) => setSourceNote(event.target.value)} maxLength={500} placeholder="Contoh: lembar presensi November, ditandatangani 30 Nov" /></label>
-                            {approved && <label className="text-sm font-semibold">Alasan perubahan (wajib jika mengubah data disetujui)<Input className="mt-1" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} placeholder="Tuliskan alasan koreksi" /></label>}
-                        </div>
-                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                            <p className="text-sm text-text-secondary">Bulan ini: <strong className="text-text-primary">{monthAverage}{monthAverage !== '—' ? '%' : ''}</strong></p>
-                            <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={() => save(false)}>Simpan draf</Button><Button type="button" disabled={busy || Object.values(weekly).every((value) => pct(value) === '')} onClick={() => save(true)}><Check className="h-4 w-4" /> {approved ? 'Simpan & setujui' : 'Setujui presensi'}</Button></div>
-                        </div>
-                    </section>
-                </div>
-            </details>
+            <Button type="button" variant="secondary" onClick={() => setOpen(true)}><Search className="h-4 w-4" /> Periksa data</Button>
         </div>
+        <Modal show={open} onClose={() => setOpen(false)} maxWidth="4xl" scrollable ariaLabel={`Data presensi ${employee.name}`}>
+            <div className="flex h-full min-h-0 flex-col p-4 sm:p-6">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                    <div><h4 className="text-lg font-bold">Presensi {employee.name}</h4><p className="text-sm text-text-secondary">{period}</p></div>
+                    <button type="button" className="min-h-11 px-3 font-semibold text-primary" onClick={() => setOpen(false)}>Tutup</button>
+                </div>
+                <p className="mb-4 rounded-lg border border-border bg-slate-50 p-3 text-sm text-text-secondary">Angka dimuat otomatis dari catatan presensi dan laporan unit. Jika ada koreksi, ubah dulu di modul Presensi, lalu muat ulang data di sini.</p>
+                {loading && <p role="status" className="py-8 text-center text-sm text-text-secondary">Mengambil data presensi…</p>}
+                {loadError && <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{loadError}<button type="button" className="ml-2 font-semibold underline" onClick={() => setDetails(null)}>Coba lagi</button></div>}
+                {Object.values(props.errors || {}).flat().length > 0 && <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{Object.values(props.errors).flat().join(' ')}</p>}
+                {!loading && details && <>
+                    {dataChanged && <p role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Data berubah sejak disetujui. Periksa perubahan, tulis alasan, lalu setujui ulang.</p>}
+                    <div className="mb-4 flex flex-wrap items-end justify-between gap-3 rounded-lg bg-primary/5 p-4">
+                        <div><p className="text-sm text-text-secondary">Sumber data</p><p className="font-semibold text-text-primary">{details.source}</p></div>
+                        <div className="text-right"><p className="text-sm text-text-secondary">Persentase bulan ini</p><p className="text-2xl font-bold text-primary">{formatPercent(average)}</p></div>
+                    </div>
+                    {details.group === 'Guru' && <>
+                        <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                            {(details.weeks || []).map((week) => <div key={week.number} className="rounded-lg border border-border p-3">
+                                <p className="font-semibold">Minggu {week.number}</p>
+                                <p className="mt-1 text-sm text-text-secondary">Mingguan: <strong className="text-text-primary">{formatPercent(week.m)}</strong></p>
+                                <p className="text-sm text-text-secondary">Mengajar: {week.attendedJp} dari {week.scheduledJp} JP</p>
+                            </div>)}
+                        </div>
+                        <div className="max-h-[38vh] overflow-auto rounded-lg border border-border">
+                            <table className="w-full min-w-[720px] text-left text-sm">
+                                <thead className="sticky top-0 bg-slate-100 text-text-secondary"><tr><th className="p-2">Tanggal</th><th className="p-2">Status</th><th className="p-2">PH</th><th className="p-2">Keterlambatan</th><th className="p-2">JP mengajar</th></tr></thead>
+                                <tbody>{details.details.map((row) => <tr key={row.date} className="border-t border-border"><td className="p-2">{row.label}</td><td className="p-2">{row.status}</td><td className="p-2">{formatPercent(row.ph)}</td><td className="p-2">{formatDelay(row)}</td><td className="p-2">{row.jpAttended} / {row.jpScheduled}</td></tr>)}</tbody>
+                            </table>
+                        </div>
+                    </>}
+                    {details.group === 'TU' && <div className="max-h-[45vh] overflow-auto rounded-lg border border-border">
+                        <table className="w-full text-left text-sm"><thead className="sticky top-0 bg-slate-100 text-text-secondary"><tr><th className="p-2">Tanggal</th><th className="p-2">Catatan kehadiran</th></tr></thead><tbody>{details.details.map((row) => <tr key={row.date} className="border-t border-border"><td className="p-2">{row.label}</td><td className="p-2">{row.status}</td></tr>)}</tbody></table>
+                    </div>}
+                    {average === null && <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Belum ada angka kehadiran untuk disetujui. Pastikan presensi dan aturan unit sudah tercatat.</p>}
+                    {dataChanged && <label className="mt-4 block text-sm font-semibold">Alasan perubahan<Input className="mt-1" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} placeholder="Contoh: presensi dikoreksi setelah pemeriksaan" /></label>}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                        <p className="text-sm text-text-secondary">Sistem membaca ulang data saat tombol persetujuan ditekan.</p>
+                        <Button type="button" disabled={busy || average === null || (dataChanged && !reason.trim())} onClick={approve}><Check className="h-4 w-4" /> {busy ? 'Menyetujui…' : approved ? 'Setujui ulang' : 'Setujui presensi'}</Button>
+                    </div>
+                </>}
+            </div>
+        </Modal>
     </article>;
 }
 
-export default function AttendanceReview({ auth, units = [], unitId = '', canPickAll = false, period, weeks = [], employees = [] }) {
+export default function AttendanceReview({ auth, units = [], unitId = '', canPickAll = false, period, employees = [] }) {
     const { props } = usePage();
     const [unit, setUnit] = React.useState(String(unitId || ''));
     const [month, setMonth] = React.useState(period || '');
@@ -102,7 +147,7 @@ export default function AttendanceReview({ auth, units = [], unitId = '', canPic
     return <AdminShell user={auth.user} header={<h2 className="page-title">Periksa presensi payroll</h2>}>
         <Head title="Periksa presensi payroll" />
         <div className="mx-auto w-full max-w-6xl space-y-5">
-            <PageHeader eyebrow="Penggajian" title="Periksa & setujui presensi" description="Cocokkan catatan presensi dengan lembar yang sudah ditandatangani sebelum membuat worksheet gaji." actions={<Link href={route('penggajian.run')} className="btn-secondary inline-flex min-h-11 items-center gap-2 px-3"><ArrowLeft className="h-4 w-4" /> Kembali</Link>} />
+            <PageHeader eyebrow="Penggajian" title="Periksa & setujui presensi" description="Data diambil otomatis dari catatan presensi. Periksa rincian sebelum membuat worksheet gaji." actions={<Link href={route('penggajian.run')} className="btn-secondary inline-flex min-h-11 items-center gap-2 px-3"><ArrowLeft className="h-4 w-4" /> Kembali</Link>} />
             <Card className="p-4 sm:p-5">
                 <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
                     <label className="text-sm font-semibold">Unit sekolah<Select className="mt-1" value={unit} onChange={(event) => setUnit(event.target.value)}>{canPickAll && <option value="">Semua unit</option>}{units.map((item) => <option key={item.id} value={item.id}>{item.singkatan ? `${item.singkatan} · ${item.nama}` : item.nama}</option>)}</Select></label>
@@ -111,12 +156,12 @@ export default function AttendanceReview({ auth, units = [], unitId = '', canPic
                 </div>
             </Card>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-white p-4">
-                <p className="text-sm"><strong>{completed} dari {employees.length}</strong> pegawai sudah disetujui. Yang belum disetujui akan dilewati. Persentase bulanan dihitung dari rata-rata nilai M yang terisi.</p>
+                <p className="text-sm"><strong>{completed} dari {employees.length}</strong> pegawai sudah disetujui. Yang belum disetujui akan dilewati.</p>
                 <Button type="button" onClick={() => setConfirmCreate(true)} disabled={creating || completed === 0 || employees.length === 0}>{creating ? 'Membuat worksheet…' : `Buat worksheet untuk ${completed} pegawai`} <ClipboardCheck className="h-4 w-4" /></Button>
             </div>
-            {props.errors?.attendance_review && <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><p className="font-bold">Worksheet belum dibuat</p><p className="mt-1">{props.errors.attendance_review}</p><p className="mt-1">Setujui presensi pegawai yang masih tertunda, lalu coba buat worksheet lagi.</p></div>}
+            {props.errors?.attendance_review && <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><p className="font-bold">Worksheet belum dibuat</p><p className="mt-1">{props.errors.attendance_review}</p><p className="mt-1">Periksa dan setujui presensi pegawai yang masih tertunda, lalu coba buat worksheet lagi.</p></div>}
             <div className="relative max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary" /><Input className="pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama pegawai" aria-label="Cari nama pegawai" /></div>
-            <div className="space-y-2">{filtered.map((employee) => <EmployeeReview key={`${unit}:${employee.id}`} employee={employee} weeks={weeks} unitId={unit} period={month} />)}{filtered.length === 0 && <p className="rounded-xl border border-border bg-white p-6 text-center text-sm text-text-secondary">{employees.length ? 'Nama pegawai tidak ditemukan.' : 'Tidak ada pegawai aktif di unit ini.'}</p>}</div>
+            <div className="space-y-2">{filtered.map((employee) => <EmployeeReview key={`${unit}:${month}:${employee.id}`} employee={employee} unitId={unit} period={month} />)}{filtered.length === 0 && <p className="rounded-xl border border-border bg-white p-6 text-center text-sm text-text-secondary">{employees.length ? 'Nama pegawai tidak ditemukan.' : 'Tidak ada pegawai aktif di unit ini.'}</p>}</div>
         </div>
         <Modal show={confirmCreate} onClose={() => setConfirmCreate(false)} maxWidth="md">
             <div className="space-y-4 p-6">

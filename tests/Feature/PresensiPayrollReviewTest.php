@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Jabatan;
 use App\Models\Pegawai;
+use App\Models\Presensi;
 use App\Models\PresensiPayrollReview;
 use App\Models\UnitSekolah;
 use App\Models\User;
+use App\Services\PresensiPayrollReviewDataService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -15,29 +17,56 @@ class PresensiPayrollReviewTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_saves_weekly_values_and_approves_monthly_average(): void
+    public function test_approval_uses_attendance_report_instead_of_manual_percentages(): void
     {
         $this->seed(RolePermissionSeeder::class);
         [$admin, $unit, $pegawai] = $this->scenario();
-        $this->actingAs($admin, 'web_admin')->post(route('penggajian.presensi-review.store'), [
-            'unit_sekolah_id' => $unit->id,
-            'periode_bulan' => '2026-11',
+        $presence = Presensi::create([
             'pegawai_id' => $pegawai->id,
-            'harian' => ['2026-11-02' => 100, '2026-11-03' => 100, '2026-11-04' => 0],
-            'mingguan' => ['1' => 88, '2' => 100, '3' => 100, '4' => 100],
-            'catatan_sumber' => 'Lembar presensi November',
-            'setujui' => true,
-        ])->assertRedirect();
-
-        $this->assertDatabaseHas('presensi_payroll_reviews', [
             'unit_sekolah_id' => $unit->id,
-            'pegawai_id' => $pegawai->id,
-            'periode_bulan' => '2026-11',
-            'persentase_bulanan' => 97,
-            'status' => 'disetujui',
-            'disetujui_oleh' => $admin->id,
+            'tipe_presensi' => 'kantor',
+            'tanggal' => '2026-11-02',
+            'jam_masuk' => '08:00:00',
         ]);
-        $this->assertSame(4, count(PresensiPayrollReview::first()->persentase_mingguan));
+        $presence->status = 'hadir';
+        $presence->save();
+        $calculated = app(PresensiPayrollReviewDataService::class)->forEmployee($pegawai, $unit, '2026-11');
+        $this->assertNotNull($calculated['monthly'], json_encode($calculated));
+        $dataUrl = route('penggajian.presensi-review').'/'.$pegawai->id.'/data?unit_sekolah_id='.$unit->id.'&periode_bulan=2026-11';
+        $this->actingAs($admin, 'web_admin')->getJson($dataUrl)
+            ->assertOk()->assertJsonPath('source', $calculated['source'])->assertJsonPath('monthly', (int) $calculated['monthly']);
+
+        $this->actingAs($admin, 'web_admin')->from(route('penggajian.presensi-review', ['unit' => $unit->id, 'bulan' => '2026-11']))->post(route('penggajian.presensi-review.store'), [
+            'unit_sekolah_id' => $unit->id,
+            'periode_bulan' => '2026-11',
+            'pegawai_id' => $pegawai->id,
+            'setujui' => true,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $review = PresensiPayrollReview::first();
+        $this->assertSame('disetujui', $review->status);
+        $this->assertSame($admin->id, $review->disetujui_oleh);
+        $this->assertEquals($calculated['monthly'], $review->persentase_bulanan);
+        $this->assertEquals($calculated['daily'], $review->persentase_harian);
+        $this->assertEquals($calculated['weekly'], $review->persentase_mingguan);
+        $this->assertSame($calculated['source'], $review->catatan_sumber);
+    }
+
+    public function test_rejects_manual_percentages(): void
+    {
+        $this->seed(RolePermissionSeeder::class);
+        [$admin, $unit, $pegawai] = $this->scenario();
+
+        $this->actingAs($admin, 'web_admin')->postJson(route('penggajian.presensi-review.store'), [
+            'unit_sekolah_id' => $unit->id,
+            'periode_bulan' => '2026-11',
+            'pegawai_id' => $pegawai->id,
+            'harian' => ['2026-11-02' => 99],
+            'mingguan' => ['1' => 99],
+            'setujui' => true,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['harian', 'mingguan']);
+
+        $this->assertDatabaseCount('presensi_payroll_reviews', 0);
     }
 
     public function test_approved_record_cannot_be_changed_without_reason(): void
@@ -61,8 +90,6 @@ class PresensiPayrollReviewTest extends TestCase
                 'unit_sekolah_id' => $unit->id,
                 'periode_bulan' => '2026-11',
                 'pegawai_id' => $pegawai->id,
-                'harian' => [],
-                'mingguan' => ['1' => 90],
                 'setujui' => true,
             ])->assertSessionHasErrors('alasan_perubahan');
 
@@ -114,7 +141,7 @@ class PresensiPayrollReviewTest extends TestCase
         $admin = User::factory()->create();
         $admin->assignRole('superadmin');
         $unit = UnitSekolah::create(['nama' => 'SMK Uji', 'singkatan' => 'SMK', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_meter' => 100]);
-        $jabatan = Jabatan::create(['nama' => 'Guru']);
+        $jabatan = Jabatan::create(['nama' => 'Guru', 'is_guru' => false]);
         $pegawai = Pegawai::create(['nik' => '3273000000000001', 'nama_lengkap' => 'Guru Uji', 'jenis_kelamin' => 'L', 'status_kepegawaian' => 'guru_tetap_yayasan', 'status_aktif' => 'aktif']);
         $pegawai->units()->attach($unit->id, ['jabatan_id' => $jabatan->id, 'is_primary' => true]);
 
