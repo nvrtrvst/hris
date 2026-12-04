@@ -158,7 +158,7 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
                     <PageHeader
                         eyebrow="Penggajian"
                         title="Komponen Gaji"
-                        description="Kelola master komponen pendapatan dan potongan untuk perhitungan payroll."
+                        description="Atur komponen, lalu pilih Atur pegawai pada baris komponen untuk menentukan siapa yang menerimanya."
                         actions={
                             <div className="flex flex-wrap gap-2">
                                 <Link href={route('komponen-gaji.matrix')} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
@@ -228,7 +228,7 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
                                                 <th scope="col" className="px-4 py-3.5 text-left text-xs font-semibold text-text-secondary sm:px-6">Kategori</th>
                                                 <th scope="col" className="hidden px-4 py-3.5 text-left text-xs font-semibold text-text-secondary sm:px-6 md:table-cell">Nilai Default</th>
                                                 <th scope="col" className="hidden px-4 py-3.5 text-left text-xs font-semibold text-text-secondary sm:px-6 md:table-cell">Status</th>
-                                                <th scope="col" className="w-16 px-2 py-3.5 text-right text-xs font-semibold text-text-secondary md:w-48 md:px-6">Aksi</th>
+                                                <th scope="col" className="w-40 px-2 py-3.5 text-right text-xs font-semibold text-text-secondary md:w-48 md:px-6">Aksi</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-border bg-white">
@@ -295,12 +295,14 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
                                                             {k.tampil_di_matrix ? `Matrix · urutan ${k.urutan}` : 'Di luar Matrix'}
                                                         </p>
                                                     </td>
-                                                    <td className="w-16 px-2 py-3.5 text-right md:w-48 md:px-6">
-                                                        <div className="flex flex-col items-end gap-1.5 md:inline-flex md:flex-row md:items-center">
-                                                            {k.jenis !== 'dinamis_pendidikan' && <Link href={route('komponen-gaji.pegawai.index', k.id)} title="Atur nominal khusus per pegawai" className={aksiClass}>
-                                                                <UsersIcon className="h-4 w-4" aria-hidden="true" />
-                                                                <span className="sr-only">Pegawai: atur nominal khusus {k.nama}</span>
-                                                            </Link>}
+                                                    <td className="w-40 px-2 py-3.5 text-right md:w-48 md:px-6">
+                                                        <div className="flex flex-col items-end gap-1.5">
+                                                            {k.jenis !== 'dinamis_pendidikan'
+                                                                ? <Link href={route('komponen-gaji.pegawai.index', k.id)} className="btn-secondary inline-flex min-h-10 w-full items-center justify-center gap-2 px-2 text-xs font-semibold" aria-label={`Atur pegawai penerima ${k.nama}`}>
+                                                                    <UsersIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> Atur pegawai
+                                                                </Link>
+                                                                : <Link href={route('education-reference.index')} className="inline-flex min-h-10 items-center text-xs font-semibold text-primary underline underline-offset-2">Atur pendidikan</Link>}
+                                                            <div className="flex items-center gap-1.5">
                                                             <button type="button" onClick={() => handleEdit(k)} className={aksiClass} title="Edit komponen ini">
                                                                 <Pencil className="h-4 w-4" aria-hidden="true" />
                                                                 <span className="sr-only">Edit {k.nama}</span>
@@ -309,6 +311,7 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
                                                                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                                                                 <span className="sr-only">Hapus {k.nama}</span>
                                                             </button>
+                                                            </div>
                                                         </div>
                                                     </td>
                                                 </tr>
