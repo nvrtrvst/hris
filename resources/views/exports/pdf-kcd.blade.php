@@ -9,7 +9,8 @@
     body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 8px; color: #111; }
     .kop { text-align: center; }
     .kop img { height: 46px; margin-bottom: 2px; }
-    .kop .nama { font-size: 13px; font-weight: bold; margin: 1px 0; text-transform: uppercase; }
+    .kop .nama { font-size: 13px; font-weight: bold; margin: 1px 0; text-transform: uppercase; color: #0f3d3e; }
+    .kop .yayasan { font-size: 9px; font-weight: bold; text-transform: uppercase; }
     .kop .kontak { font-size: 8px; line-height: 1.35; }
     .garis { border-top: 2px solid #111; margin: 4px 0 6px; }
     .judul { text-align: center; font-weight: bold; font-size: 11px; }
@@ -37,11 +38,13 @@
             @if($unit['logo_path'])
                 <img src="{{ $unit['logo_path'] }}" />
             @endif
+            <div class="yayasan">{{ config('yayasan.name') }}</div>
             <div class="nama">{{ $unit['nama'] }}</div>
             <div class="kontak">
+                @if($unit['alamat'])<span>{{ $unit['alamat'] }}</span>@endif
+                @if($unit['telepon'])<span> &nbsp;|&nbsp; Telepon: {{ $unit['telepon'] }}</span>@endif
+                @if($unit['email'])<span> &nbsp;|&nbsp; Email: {{ $unit['email'] }}</span>@endif
                 @if($unit['web'])<div>Web: {{ $unit['web'] }}</div>@endif
-                @if($unit['telepon'])<div>Telepon: {{ $unit['telepon'] }}</div>@endif
-                @if($unit['alamat'])<div>{{ $unit['alamat'] }}</div>@endif
             </div>
         </div>
         <div class="garis"></div>

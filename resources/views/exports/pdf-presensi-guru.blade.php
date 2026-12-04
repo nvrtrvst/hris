@@ -47,26 +47,7 @@
 </style>
 </head>
 <body>
-    <div class="kop">
-        <table class="kop-table">
-            <tr>
-                @if(!empty($unit['logo_path']))
-                    <td class="kop-logo-cell">
-                        <img class="kop-logo" src="{{ $unit['logo_path'] }}" alt="Logo">
-                    </td>
-                @endif
-                <td class="kop-text-cell">
-                    <div class="kop-name">YAYASAN NUURUL MUTTAQIN</div>
-                    <div class="kop-unit">{{ strtoupper($unit['nama']) }}</div>
-                </td>
-            </tr>
-        </table>
-        <div class="kop-contact">
-            @if($unit['alamat']){{ $unit['alamat'] }}@endif
-            @if($unit['telepon']) &nbsp;|&nbsp; Telp: {{ $unit['telepon'] }}@endif
-            @if($unit['web']) &nbsp;|&nbsp; Web: {{ $unit['web'] }}@endif
-        </div>
-    </div>
+    @include('exports.partials.kop-surat')
 
     <div class="title">Presensi Pegawai</div>
     <div class="meta">

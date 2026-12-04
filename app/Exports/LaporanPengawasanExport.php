@@ -16,10 +16,17 @@ class LaporanPengawasanExport implements FromArray, WithColumnWidths, WithStyles
     {
         $period = $this->data['period'];
         $unit = $this->data['unit'];
+        $kop = $this->data['kop'] ?? [];
         $rows = [];
 
+        $rows[] = [$kop['organization'] ?? 'Yayasan Nuurul Muttaqin'];
+        if (! empty($kop['unit_name'])) {
+            $rows[] = [$kop['unit_name']];
+        }
         $rows[] = ['LAPORAN KEHADIRAN DAN PEMENUHAN TUGAS'];
-        $rows[] = ['Yayasan Nuurul Muttaqin'];
+        if (! empty($kop['contact_line'])) {
+            $rows[] = [$kop['contact_line']];
+        }
         $rows[] = ['Unit', $unit['nama'] ?? 'Semua Unit'];
         $rows[] = ['Periode', $period['label']];
         $rows[] = ['Tahun Pelajaran', $period['tahun_ajaran'].' · Semester '.$period['semester']];

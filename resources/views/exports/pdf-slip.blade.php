@@ -5,7 +5,7 @@
     <title>Slip Gaji - {{ $penggajian->pegawai->nama_lengkap }}</title>
     <style>
         body { font-family: 'DejaVu Sans', sans-serif; font-size: 11px; color: #1e293b; }
-        .header { text-align: center; margin-bottom: 20px; border-bottom: 2px solid #0f3d3e; padding-bottom: 10px; }
+        .header { text-align: center; margin-bottom: 20px; padding-bottom: 10px; }
         .header h1 { font-size: 18px; color: #0f3d3e; margin: 0; text-transform: uppercase; letter-spacing: 2px; }
         .header p { font-size: 10px; color: #64748b; margin: 4px 0 0; }
         .info { margin-bottom: 15px; }
@@ -23,6 +23,7 @@
     </style>
 </head>
 <body>
+    @include('exports.partials.kop-surat')
     <div class="header">
         <h1>Slip Gaji</h1>
         <p>Periode {{ $penggajian->periode_bulan }}</p>

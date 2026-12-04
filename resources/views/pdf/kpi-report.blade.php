@@ -15,6 +15,7 @@
     </style>
 </head>
 <body>
+    @include('exports.partials.kop-surat')
     <h1>Laporan KPI Pegawai</h1>
     <p class="meta">{{ ucfirst($periode) }}: {{ $start }} s/d {{ $end }} · Unit: {{ $unitNama }}</p>
     <table>

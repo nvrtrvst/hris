@@ -1,5 +1,10 @@
 <table>
     <thead>
+        <tr><th colspan="6">{{ $kop['organization'] }}</th></tr>
+        @if(!empty($kop['unit_name']))<tr><th colspan="6">{{ $kop['unit_name'] }}</th></tr>@endif
+        <tr><th colspan="6">DAFTAR TRANSFER GAJI — PERIODE {{ $periode }}</th></tr>
+        @if(!empty($kop['contact_line']))<tr><th colspan="6">{{ $kop['contact_line'] }}</th></tr>@endif
+        <tr><th colspan="6"></th></tr>
         <tr>
             <th>No</th>
             <th>Nama Pegawai</th>

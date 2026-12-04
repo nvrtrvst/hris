@@ -21,6 +21,7 @@ use App\Models\StatusKepegawaian;
 use App\Models\UnitEducationRate;
 use App\Models\UnitSekolah;
 use App\Models\User;
+use App\Services\LaporanPdfService;
 use App\Services\PresensiAggregator;
 use App\Services\UasDutyCalendar;
 use App\Support\HariKerja;
@@ -817,8 +818,13 @@ class PenggajianController extends Controller
             }
         }
 
+        $primaryUnit = $penggajian->pegawai?->units?->first(fn ($unit) => (bool) $unit->pivot?->is_primary)
+            ?? $penggajian->pegawai?->units?->first();
+        $letterhead = app(LaporanPdfService::class)->kopData($primaryUnit?->id);
+
         $pdf = Pdf::loadView('exports.pdf-slip', [
             'penggajian' => $penggajian,
+            ...$letterhead,
         ])->setPaper('A4', 'portrait');
 
         $filename = DownloadFilename::person('Slip_Gaji', $penggajian->pegawai, $penggajian->periode_bulan, 'pdf');

@@ -15,6 +15,7 @@ use App\Models\UnitLokasi;
 use App\Models\UnitSekolah;
 use App\Models\User;
 use App\Services\JpCalculator;
+use App\Services\LaporanPdfService;
 use App\Services\MataPelajaranScope;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Client\ConnectionException;
@@ -1460,14 +1461,10 @@ class JadwalController extends Controller
 
         usort($daftarGuru, fn ($a, $b) => strcasecmp($a['nama'], $b['nama']));
 
-        $logoPath = $this->resolveYayasanLogoPath();
-        $logoWidth = null;
-        if ($logoPath && file_exists($logoPath)) {
-            $sz = @getimagesize($logoPath);
-            if ($sz) {
-                $logoWidth = (int) round(64 * $sz[0] / $sz[1]);
-            }
-        }
+        $letterhead = app(LaporanPdfService::class)->kopData($unitObj?->id);
+        $logoPath = $letterhead['logoPath'];
+        $logoWidth = $letterhead['logoWidth'];
+        $kop = $letterhead['kop'];
 
         // Kepala sekolah unit (untuk blok tanda tangan): pegawai berjabatan
         // "Kepala Sekolah" yang terdaftar di unit jadwal.
@@ -1484,7 +1481,7 @@ class JadwalController extends Controller
 
         $pdf = Pdf::loadView('exports.pdf-jadwal', compact(
             'matrix', 'kelasList', 'kelasGroups', 'DAYS', 'rowsTimeline', 'piketPerHari', 'daftarGuru',
-            'logoPath', 'logoWidth', 'unitName', 'tahunAjaran', 'semester', 'kepalaSekolah'
+            'logoPath', 'logoWidth', 'kop', 'unitName', 'tahunAjaran', 'semester', 'kepalaSekolah'
         ))->setPaper('a4', 'landscape');
 
         $safeName = preg_replace('#[/\\\\]#', '-', "Jadwal_Pelajaran_{$unitName}_{$tahunAjaran}_S{$semester}");

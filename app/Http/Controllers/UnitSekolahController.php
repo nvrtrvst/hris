@@ -79,6 +79,7 @@ class UnitSekolahController extends Controller
             'jam_kerja_minggu_selesai' => 'nullable|date_format:H:i',
             'web' => 'nullable|string|max:255',
             'telepon' => 'nullable|string|max:255',
+            'email' => 'nullable|email|max:255',
             'alamat' => 'nullable|string|max:1000',
         ]);
 
@@ -163,6 +164,7 @@ class UnitSekolahController extends Controller
             'jam_kerja_minggu_selesai' => 'nullable|date_format:H:i',
             'web' => 'nullable|string|max:255',
             'telepon' => 'nullable|string|max:255',
+            'email' => 'nullable|email|max:255',
             'alamat' => 'nullable|string|max:1000',
             'tembusan_jabatan_ids' => 'nullable|array',
             'tembusan_jabatan_ids.*' => 'integer|exists:jabatan,id',

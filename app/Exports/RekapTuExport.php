@@ -4,6 +4,8 @@ namespace App\Exports;
 
 use Carbon\Carbon;
 use Maatwebsite\Excel\Concerns\FromArray;
+use Maatwebsite\Excel\Concerns\WithCustomStartCell;
+use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 use Maatwebsite\Excel\Concerns\WithTitle;
@@ -95,27 +97,33 @@ class RekapTuExport implements WithMultipleSheets
                 ['Kehadiran berbobot', 'Jumlah hari berbobot dibagi hari kerja, dikali 100; dibulatkan dan dibatasi 100%. Tanpa hari kerja: 0%.'],
                 ['Tidak presensi pulang', 'Hanya hari dengan presensi masuk kantor hadir/telat yang sah; tidak mengurangi persentase.'],
                 ['Piket hadir', 'Presensi tugas atau presensi kantor hadir/telat sesuai aturan laporan piket; bukan bukti laporan piket telah dikirim.'],
-            ]),
-            new RekapTuSheet('Ringkasan Pegawai', ['Pegawai', 'Kehadiran', 'Ketidakhadiran', 'Presensi Pulang', 'Mengajar', 'Pengawasan Ujian', 'Piket'], $summary),
-            new RekapTuSheet('Kehadiran Harian', ['Pegawai', 'Hari Kerja', 'Hadir Tepat Waktu (Hari)', 'Hadir Terlambat (Hari)', 'Sakit (Hari)', 'Izin (Hari)', 'Cuti (Hari)', 'Tanpa Kehadiran (Hari)', 'Nilai Kehadiran Sesuai Aturan Unit (%)', 'Tanpa Presensi Pulang (Hari)'], $attendance),
-            new RekapTuSheet('Mengajar per Pelajaran', ['Pegawai', 'Mata Pelajaran', 'Kelas', 'Jadwal (JP)', 'Hadir (JP)'], $teaching),
-            new RekapTuSheet('Tanggal Kehadiran', ['Pegawai', 'Keterangan', 'Hari dan Tanggal'], $attendanceDates),
-            new RekapTuSheet('Pengawasan Ujian', ['Pegawai', 'Tanggal', 'Hari', 'Ujian', 'Ruang', 'Mulai', 'Selesai', 'Absen', 'Keterangan'], $exams),
-            new RekapTuSheet('Kehadiran Piket', ['Pegawai', 'Tanggal', 'Hari', 'Piket', 'Mulai', 'Selesai', 'Kehadiran', 'Laporan'], $pickets),
-            new RekapTuSheet('Laporan Piket', ['Pegawai', 'Tanggal', 'Area', 'Laporan', 'Jam Kirim'], $reports),
-            new RekapTuSheet('Pengawasan dan Piket', ['Pegawai', 'Jadwal Pengawasan (Sesi)', 'Hadir Pengawasan (Sesi)', 'Jadwal Piket (Sesi)', 'Hadir Piket (Sesi)'], $duties),
-            new RekapTuSheet('Perhitungan Mengajar', ['Pegawai', 'Tanggal', 'Hari', 'Mata Pelajaran', 'Kelas', 'Mulai Jadwal', 'Selesai Jadwal', 'Absen Mengajar', 'Status Tercatat', 'Menit per JP', 'Hadir (JP)', 'Waktu Mengajar (Menit)', 'Waktu Mengajar Setelah Pengurangan (JP)', 'Perlu Dicek', 'Catatan Absen'], $sessions),
-            new RekapTuSheet('Rumus Kehadiran', ['Pegawai', 'Hari Berbobot', 'Hari Kerja', 'Persen Kehadiran', 'Bobot Sakit Lengkap', 'Bobot Sakit Belum Lengkap', 'Bobot Izin', 'Bobot Cuti'], $formulas),
-            new RekapTuSheet('Rincian Harian', ['Pegawai', 'Tanggal', 'Hari', 'Status', 'Masuk', 'Pulang', 'JP Terjadwal', 'JP Tercatat', 'Pengawasan Terjadwal', 'Pengawasan Hadir', 'Piket Terjadwal', 'Piket Hadir'], $detail),
+            ], $this->context),
+            new RekapTuSheet('Ringkasan Pegawai', ['Pegawai', 'Kehadiran', 'Ketidakhadiran', 'Presensi Pulang', 'Mengajar', 'Pengawasan Ujian', 'Piket'], $summary, $this->context),
+            new RekapTuSheet('Kehadiran Harian', ['Pegawai', 'Hari Kerja', 'Hadir Tepat Waktu (Hari)', 'Hadir Terlambat (Hari)', 'Sakit (Hari)', 'Izin (Hari)', 'Cuti (Hari)', 'Tanpa Kehadiran (Hari)', 'Nilai Kehadiran Sesuai Aturan Unit (%)', 'Tanpa Presensi Pulang (Hari)'], $attendance, $this->context),
+            new RekapTuSheet('Mengajar per Pelajaran', ['Pegawai', 'Mata Pelajaran', 'Kelas', 'Jadwal (JP)', 'Hadir (JP)'], $teaching, $this->context),
+            new RekapTuSheet('Tanggal Kehadiran', ['Pegawai', 'Keterangan', 'Hari dan Tanggal'], $attendanceDates, $this->context),
+            new RekapTuSheet('Pengawasan Ujian', ['Pegawai', 'Tanggal', 'Hari', 'Ujian', 'Ruang', 'Mulai', 'Selesai', 'Absen', 'Keterangan'], $exams, $this->context),
+            new RekapTuSheet('Kehadiran Piket', ['Pegawai', 'Tanggal', 'Hari', 'Piket', 'Mulai', 'Selesai', 'Kehadiran', 'Laporan'], $pickets, $this->context),
+            new RekapTuSheet('Laporan Piket', ['Pegawai', 'Tanggal', 'Area', 'Laporan', 'Jam Kirim'], $reports, $this->context),
+            new RekapTuSheet('Pengawasan dan Piket', ['Pegawai', 'Jadwal Pengawasan (Sesi)', 'Hadir Pengawasan (Sesi)', 'Jadwal Piket (Sesi)', 'Hadir Piket (Sesi)'], $duties, $this->context),
+            new RekapTuSheet('Perhitungan Mengajar', ['Pegawai', 'Tanggal', 'Hari', 'Mata Pelajaran', 'Kelas', 'Mulai Jadwal', 'Selesai Jadwal', 'Absen Mengajar', 'Status Tercatat', 'Menit per JP', 'Hadir (JP)', 'Waktu Mengajar (Menit)', 'Waktu Mengajar Setelah Pengurangan (JP)', 'Perlu Dicek', 'Catatan Absen'], $sessions, $this->context),
+            new RekapTuSheet('Rumus Kehadiran', ['Pegawai', 'Hari Berbobot', 'Hari Kerja', 'Persen Kehadiran', 'Bobot Sakit Lengkap', 'Bobot Sakit Belum Lengkap', 'Bobot Izin', 'Bobot Cuti'], $formulas, $this->context),
+            new RekapTuSheet('Rincian Harian', ['Pegawai', 'Tanggal', 'Hari', 'Status', 'Masuk', 'Pulang', 'JP Terjadwal', 'JP Tercatat', 'Pengawasan Terjadwal', 'Pengawasan Hadir', 'Piket Terjadwal', 'Piket Hadir'], $detail, $this->context),
         ];
     }
 }
 
-class RekapTuSheet implements FromArray, WithHeadings, WithTitle
+class RekapTuSheet implements FromArray, WithCustomStartCell, WithEvents, WithHeadings, WithTitle
 {
     use FormulaEscapable;
+    use HasLaporanLetterhead;
 
-    public function __construct(private readonly string $title, private readonly array $headings, private readonly array $rows) {}
+    public function __construct(private readonly string $title, private readonly array $headings, private readonly array $rows, array $context = [])
+    {
+        $kop = $context['kop'] ?? [];
+        $meta = 'Periode: '.($context['start_date'] ?? '-').' s/d '.($context['end_date'] ?? '-').' | Unit: '.($context['unit'] ?? '');
+        $this->setLaporanLetterhead($kop, 'REKAP KERJA PEGAWAI - '.$title, $meta);
+    }
 
     public function title(): string
     {

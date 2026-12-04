@@ -63,14 +63,7 @@
     @endif
 
     @if($loop->first)
-        <div class="kop">
-            @if($logoPath)
-                <img src="{{ $logoPath }}" />
-            @endif
-            <div class="nama">{{ config('yayasan.name') }}</div>
-            <div class="tagline">{{ config('yayasan.tagline') }}</div>
-            <div class="info">{{ config('yayasan.address') }} | Telp: {{ config('yayasan.phone') }} | Email: {{ config('yayasan.email') }}</div>
-        </div>
+        @include('exports.partials.kop-surat')
         <div class="garis"></div>
     @endif
 

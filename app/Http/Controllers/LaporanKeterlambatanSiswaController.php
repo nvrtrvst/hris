@@ -51,9 +51,11 @@ class LaporanKeterlambatanSiswaController extends Controller
 
         $report = $service->report($user, $validated);
         [$headings, $rows] = $service->exportRows($report);
+        $kop = app(LaporanPdfService::class)->kopData($report['filters']['unit_id'] ?? null)['kop'];
+        $meta = 'Periode: '.$report['filters']['start_date'].' s/d '.$report['filters']['end_date'].' | Unit: '.($kop['unit_name'] ?? 'Semua unit');
 
         return Excel::download(
-            new LaporanKeterlambatanSiswaExport($rows, $headings),
+            new LaporanKeterlambatanSiswaExport($rows, $headings, $kop, $meta),
             'Laporan_Keterlambatan_Siswa_'.$report['filters']['start_date'].'_to_'.$report['filters']['end_date'].'.xlsx',
         );
     }

@@ -4,15 +4,21 @@ namespace App\Exports;
 
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithCustomStartCell;
+use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
 
-class LaporanKetidakhadiranPiketExport implements FromCollection, ShouldAutoSize, WithHeadings, WithMapping
+class LaporanKetidakhadiranPiketExport implements FromCollection, ShouldAutoSize, WithCustomStartCell, WithEvents, WithHeadings, WithMapping
 {
     use FormulaEscapable;
+    use HasLaporanLetterhead;
 
     /** @param list<array<string, mixed>> $rows */
-    public function __construct(private array $rows) {}
+    public function __construct(private array $rows, array $kop = [], string $meta = '')
+    {
+        $this->setLaporanLetterhead($kop, 'LAPORAN KETIDAKHADIRAN PIKET', $meta);
+    }
 
     public function collection()
     {

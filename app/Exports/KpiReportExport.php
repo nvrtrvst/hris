@@ -4,14 +4,20 @@ namespace App\Exports;
 
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithCustomStartCell;
+use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
 
-class KpiReportExport implements FromCollection, WithHeadings, WithMapping
+class KpiReportExport implements FromCollection, WithCustomStartCell, WithEvents, WithHeadings, WithMapping
 {
     use FormulaEscapable;
+    use HasLaporanLetterhead;
 
-    public function __construct(private readonly Collection $rows) {}
+    public function __construct(private readonly Collection $rows, array $kop = [], string $meta = '')
+    {
+        $this->setLaporanLetterhead($kop, 'LAPORAN KPI PEGAWAI', $meta);
+    }
 
     public function collection(): Collection
     {

@@ -125,6 +125,7 @@ class KcdReportService
                 'logo_path' => $this->logoLocalPath($unit->logo),
                 'web' => $unit->web,
                 'telepon' => $unit->telepon,
+                'email' => $unit->email,
                 'alamat' => $unit->alamat,
             ],
             'periode' => $start->translatedFormat('F Y'),

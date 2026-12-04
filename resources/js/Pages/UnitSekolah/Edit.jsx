@@ -47,6 +47,7 @@ export default function Edit({
         jam_kerja_minggu_selesai: unit.jam_kerja_minggu_selesai?.slice(0, 5) || null,
         web: unit.web ?? '',
         telepon: unit.telepon ?? '',
+        email: unit.email ?? '',
         alamat: unit.alamat ?? '',
         tembusan_jabatan_ids: (tembusan || []).map(String),
         sakit_wajib_tugas: unit.sakit_wajib_tugas ? 1 : 0,

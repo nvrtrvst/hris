@@ -183,7 +183,11 @@ class PegawaiController extends Controller
         [$pegawais, $columns, $withNik] = $this->exportPayload($request);
 
         return Excel::download(
-            new PegawaiExport($pegawais, $columns, $withNik),
+            new PegawaiExport(
+                $pegawais,
+                $columns,
+                $withNik,
+            ),
             'data_pegawai_'.now()->format('Ymd_His').'.xlsx'
         );
     }

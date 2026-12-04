@@ -31,6 +31,7 @@ export default function Create({ auth }) {
         jam_kerja_minggu_selesai: null,
         web: '',
         telepon: '',
+        email: '',
         alamat: '',
         sakit_wajib_tugas: 0,
         bobot_sakit_surat: null,

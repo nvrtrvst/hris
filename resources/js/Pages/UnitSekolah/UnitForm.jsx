@@ -73,7 +73,7 @@ export default function UnitForm({
         'bobot_cuti',
         'bobot_alpa',
     ].some((key) => errors[key]);
-    const kopError = ['web', 'telepon', 'alamat'].some((key) => errors[key]);
+    const kopError = ['web', 'telepon', 'email', 'alamat'].some((key) => errors[key]);
 
     return (
         <form id={formId} onSubmit={onSubmit} className="space-y-4">
@@ -437,7 +437,7 @@ export default function UnitForm({
                 id="unit-kop"
                 Icon={School}
                 title="Kop Surat"
-                description="Dipakai di kop laporan KCD. Opsional."
+                description="Ditampilkan pada laporan unit. Isi kontak yang ingin dicantumkan."
                 hasError={kopError}
             >
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -448,6 +448,10 @@ export default function UnitForm({
                     <Field label="Telepon" error={errors.telepon}>
                         <input type="text" value={data.telepon ?? ''}
                             onChange={(e) => setData('telepon', e.target.value)} placeholder="cth. (021) 1234567" className={inputClass} />
+                    </Field>
+                    <Field label="Email" error={errors.email}>
+                        <input type="email" value={data.email ?? ''}
+                            onChange={(e) => setData('email', e.target.value)} placeholder="cth. info@sekolah.sch.id" className={inputClass} />
                     </Field>
                     <Field label="Alamat" error={errors.alamat} className="sm:col-span-2">
                         <textarea value={data.alamat ?? ''}

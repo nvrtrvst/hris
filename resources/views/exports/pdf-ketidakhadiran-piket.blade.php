@@ -31,15 +31,7 @@
 </head>
 <body>
 
-<div class="kop">
-    @if($logoPath)
-        <img src="{{ $logoPath }}" style="height:48px;width:{{ $logoWidth ?? 48 }}px" alt="Logo">
-    @endif
-    <div class="nama">{{ $kop['name'] }}</div>
-    <div class="tagline">{{ $kop['tagline'] }}</div>
-    <div class="info">{{ $kop['address'] }} | Telp: {{ $kop['phone'] }} | Email: {{ $kop['email'] }}</div>
-</div>
-<div class="garis"></div>
+@include('exports.partials.kop-surat')
 
 <div class="title">LAPORAN KETIDAKHADIRAN PIKET</div>
 <div class="meta">
