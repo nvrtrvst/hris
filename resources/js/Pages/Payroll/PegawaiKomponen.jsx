@@ -8,8 +8,8 @@ import { formatRupiah } from '@/Utils/format';
 import RupiahInput from '@/Components/RupiahInput';
 
 export default function PegawaiKomponen({ auth, komponen, pegawais }) {
-    const { data, setData, post, processing } = useForm({
-        pegawai_data: pegawais.map((p) => ({ id: p.id, nominal: p.nominal ?? '' }))
+    const { data, setData, post, processing, errors } = useForm({
+        pegawai_data: pegawais.map((p) => ({ id: p.id, nominal: p.nominal ?? '', is_applicable: Boolean(p.is_applicable) }))
     });
 
     const { data: importData, setData: setImportData, post: postImport, processing: importing, errors: importErrors } = useForm({
@@ -24,6 +24,11 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
     const handleNominalChange = (index, value) => {
         const newData = [...data.pegawai_data];
         newData[index].nominal = value;
+        setData('pegawai_data', newData);
+    };
+    const handleApplicabilityChange = (index, value) => {
+        const newData = [...data.pegawai_data];
+        newData[index] = { ...newData[index], is_applicable: value };
         setData('pegawai_data', newData);
     };
 
@@ -89,7 +94,7 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                 <PageHeader
                     eyebrow="Penggajian"
                     title={`Penyesuaian ${komponen.nama}`}
-                    description="Atur nominal khusus per pegawai. Nilai kosong memakai default komponen."
+                    description="Pilih siapa yang menerima komponen ini. Nilai kosong memakai tarif umum."
                     actions={
                         <Link href={route('komponen-gaji.index')} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
                             <ArrowLeft className="h-4 w-4" /> Kembali
@@ -226,6 +231,7 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                                             <th className="hidden px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-text-muted md:table-cell md:w-32">ID Pegawai</th>
                                             <th className="px-4 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6">Nama Pegawai</th>
                                             <th className="hidden px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-text-muted md:table-cell md:w-28">Unit</th>
+                                            <th className="w-32 px-4 py-3.5 text-center text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6">Penerapan</th>
                                             <th className="w-32 px-4 py-3.5 text-right text-xs font-bold uppercase tracking-wider text-text-muted sm:px-6 md:w-52">Nominal Spesifik (Rp)</th>
                                         </tr>
                                     </thead>
@@ -236,7 +242,9 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                                                 <td className="px-4 py-3 sm:px-6">
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <span className="text-sm font-semibold text-text-primary">{p.nama_lengkap}</span>
-                                                        {p.isSpesifik ? (
+                                                        {!data.pegawai_data[p.originalIndex].is_applicable ? (
+                                                            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">Tidak berlaku</span>
+                                                        ) : p.isSpesifik ? (
                                                             <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Spesifik</span>
                                                         ) : (
                                                             <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-500">Default</span>
@@ -245,6 +253,14 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                                                     <p className="mt-0.5 font-mono text-[11px] text-text-muted md:hidden">ID {p.id} · {p.unit}</p>
                                                 </td>
                                                 <td className="hidden whitespace-nowrap px-6 py-3 text-sm text-text-muted md:table-cell">{p.unit}</td>
+                                                <td className="px-4 py-3 text-center sm:px-6">
+                                                    <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-text-primary">
+                                                        <input type="checkbox" checked={data.pegawai_data[p.originalIndex].is_applicable}
+                                                            onChange={(event) => handleApplicabilityChange(p.originalIndex, event.target.checked)}
+                                                            className="h-5 w-5 rounded border-border text-primary focus:ring-primary" />
+                                                        Berlaku
+                                                    </label>
+                                                </td>
                                                 <td className="px-4 py-3 text-right sm:px-6">
                                             <RupiahInput
                                                         value={data.pegawai_data[p.originalIndex].nominal}
@@ -257,7 +273,7 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                                         ))}
                                         {rows.length === 0 && (
                                             <tr>
-                                                <td colSpan="4" className="px-6 py-12 text-center">
+                                                <td colSpan="5" className="px-6 py-12 text-center">
                                                     <Search className="mx-auto h-7 w-7 text-border" />
                                                     <p className="mt-2 text-sm font-semibold text-text-primary">Tidak ada pegawai yang cocok</p>
                                                     <p className="text-xs text-text-muted">Coba ubah kata kunci atau filter.</p>
@@ -269,6 +285,7 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
                             </div>
 
                             <div className="flex flex-col gap-3 border-t border-border bg-surface/50 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+                                {Object.keys(errors).length > 0 && <p role="alert" className="text-sm font-semibold text-red-700">Perubahan belum tersimpan. Periksa pilihan pegawai dan nominalnya.</p>}
                                 <p className="text-xs text-text-muted">
                                     {rows.length > 0
                                         ? <><strong className="text-text-primary">{rows.length}</strong> pegawai tampil · <strong className="text-emerald-600">{jmlSpesifik}</strong> punya nominal spesifik</>
@@ -283,8 +300,8 @@ export default function PegawaiKomponen({ auth, komponen, pegawais }) {
             </div>
             <Modal show={confirmBatch} onClose={() => !processing && setConfirmBatch(false)} maxWidth="md">
                 <div className="space-y-4 p-6">
-                    <h2 className="text-lg font-bold text-text-primary">Simpan nominal pegawai?</h2>
-                    <p className="text-sm text-text-secondary">Perubahan untuk {data.pegawai_data.length} pegawai aktif akan disimpan pada komponen {komponen.nama}.</p>
+                    <h2 className="text-lg font-bold text-text-primary">Simpan penerapan komponen?</h2>
+                    <p className="text-sm text-text-secondary">Pilihan berlaku dan tarif untuk {data.pegawai_data.length} pegawai akan disimpan pada {komponen.nama}.</p>
                     <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Nominal kosong menghapus nilai khusus dan memakai default. Nilai 0 adalah nominal nol.</p>
                     <div className="flex justify-end gap-2">
                         <Button type="button" variant="secondary" onClick={() => setConfirmBatch(false)}>Batal</Button>

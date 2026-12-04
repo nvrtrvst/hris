@@ -81,6 +81,7 @@ class PegawaiKomponenImport implements ToCollection, WithHeadingRow
             DB::table('pegawai_komponen_gaji')
                 ->where('komponen_gaji_id', $this->komponenId)
                 ->whereIn('pegawai_id', $defaultIds)
+                ->where('is_applicable', true)
                 ->delete();
         }
     }
