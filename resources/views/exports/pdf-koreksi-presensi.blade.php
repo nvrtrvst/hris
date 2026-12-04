@@ -35,17 +35,7 @@
 </style>
 </head>
 <body>
-    <div class="kop">
-        @if($logoPath)
-            <div class="kop-logo">
-                <img src="{{ $logoPath }}" alt="Logo" style="height:64px;width:{{ $logoWidth ?? 64 }}px">
-            </div>
-        @endif
-        <div class="kop-name">{{ $kop['name'] }}</div>
-        <div class="kop-tagline">{{ $kop['tagline'] }}</div>
-        <div class="kop-address">{{ $kop['address'] }}</div>
-        <div class="kop-contact">Telp: {{ $kop['phone'] }} &nbsp;|&nbsp; Email: {{ $kop['email'] }} &nbsp;|&nbsp; Web: {{ $kop['website'] }}</div>
-    </div>
+    @include('exports.partials.kop-surat')
 
     <div class="doc-title">Formulir Pengajuan Koreksi Presensi</div>
     <div class="doc-meta">No. {{ $koreksi->nomor }}</div>

@@ -1080,9 +1080,11 @@ class LaporanController extends Controller
 
     public function exportKetidakhadiranPiketExcel(Request $request)
     {
-        [$rows, $filename] = $this->ketidakhadiranPiketForExport($request);
+        [$rows, $filename, $meta] = $this->ketidakhadiranPiketForExport($request);
+        $letterhead = app(LaporanPdfService::class)->kopData($meta['unit_id'] ?? null);
+        $metaText = 'Periode: '.$meta['start_date'].' s/d '.$meta['end_date'].' | Unit: '.$meta['unit'];
 
-        return Excel::download(new LaporanKetidakhadiranPiketExport($rows), $filename.'.xlsx');
+        return Excel::download(new LaporanKetidakhadiranPiketExport($rows, $letterhead['kop'], $metaText), $filename.'.xlsx');
     }
 
     public function exportKetidakhadiranPiketPdf(Request $request)
@@ -1091,19 +1093,10 @@ class LaporanController extends Controller
 
         $pdfService = app(LaporanPdfService::class);
         $unit = $meta['unit_id'] ? UnitSekolah::find($meta['unit_id']) : UnitSekolah::where('nama', 'like', 'Yayasan%')->first();
-        $logoPath = $pdfService->resolveUnitLogoPath($unit) ?? $pdfService->resolveYayasanLogoPath();
-        $logoWidth = null;
-        if ($logoPath && file_exists($logoPath)) {
-            $sz = @getimagesize($logoPath);
-            $logoWidth = $sz ? (int) round(64 * $sz[0] / $sz[1]) : null;
-        }
-        $kop = [
-            'name' => $unit?->nama ? strtoupper($unit->nama) : config('yayasan.name'),
-            'tagline' => config('yayasan.tagline'),
-            'address' => $unit?->alamat ?: config('yayasan.address'),
-            'phone' => $unit?->telepon ?: config('yayasan.phone'),
-            'email' => config('yayasan.email'),
-        ];
+        $letterhead = $pdfService->kopData($unit?->id);
+        $logoPath = $letterhead['logoPath'];
+        $logoWidth = $letterhead['logoWidth'];
+        $kop = $letterhead['kop'];
         $kepalaSekolah = $meta['unit_id']
             ? Pegawai::whereHas('jabatans', fn ($q) => $q->where('jabatan.nama', 'Kepala Sekolah'))
                 ->whereHas('units', fn ($q) => $q->where('unit_sekolah.id', $meta['unit_id']))

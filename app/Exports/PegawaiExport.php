@@ -6,11 +6,15 @@ use App\Models\Pegawai;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithCustomStartCell;
+use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class PegawaiExport implements FromCollection, WithHeadings, WithStyles
+class PegawaiExport implements FromCollection, WithCustomStartCell, WithEvents, WithHeadings, WithStyles
 {
+    use HasLaporanLetterhead;
+
     private const COLUMNS = [
         'nik' => ['label' => 'NIK', 'group' => 'Identitas', 'sensitive' => false],
         'nuptk' => ['label' => 'NUPTK', 'group' => 'Identitas', 'sensitive' => false],
@@ -77,7 +81,11 @@ class PegawaiExport implements FromCollection, WithHeadings, WithStyles
         private Collection $pegawais,
         private array $columns = self::DEFAULT_COLUMNS,
         private bool $withNik = false,
-    ) {}
+        array $kop = [],
+        string $meta = '',
+    ) {
+        $this->setLaporanLetterhead($kop, 'DAFTAR DATA PEGAWAI', $meta);
+    }
 
     public static function availableColumns(bool $withSensitive): array
     {

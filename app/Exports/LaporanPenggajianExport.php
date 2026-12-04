@@ -13,6 +13,7 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
 use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Color;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 
 class LaporanPenggajianExport implements FromCollection, ShouldAutoSize, WithCustomStartCell, WithEvents, WithHeadings, WithMapping
@@ -138,7 +139,8 @@ class LaporanPenggajianExport implements FromCollection, ShouldAutoSize, WithCus
 
                 // Kop Yayasan/Unit
                 $sheet->mergeCells('A1:I1');
-                $sheet->setCellValue('A1', strtoupper($kopUnit?->nama ?? config('yayasan.name')));
+                $kop = app(\App\Services\LaporanPdfService::class)->kopData($this->unit_id)['kop'];
+                $sheet->setCellValue('A1', $kop['organization']);
                 $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(16);
                 $sheet->getStyle('A1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
@@ -151,6 +153,10 @@ class LaporanPenggajianExport implements FromCollection, ShouldAutoSize, WithCus
                 $sheet->setCellValue('A3', 'Periode: '.$periodeStr.' | Unit: '.$namaUnit);
                 $sheet->getStyle('A3')->getFont()->setItalic(true);
                 $sheet->getStyle('A3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->mergeCells('A4:I4');
+                $sheet->setCellValue('A4', $kop['contact_line']);
+                $sheet->getStyle('A4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle('A4')->getFont()->setSize(9)->setColor(new Color('FF6B7280'));
 
                 // Styling for Headings
                 $sheet->getStyle('A6:I6')->applyFromArray([

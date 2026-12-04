@@ -51,9 +51,11 @@ class LaporanAbsenSiswaController extends Controller
     {
         $report = $service->report($request->user(), $request->validated());
         [$headings, $rows] = $this->exportRows($report);
+        $kop = app(LaporanPdfService::class)->kopData($report['filters']['unit_id'] ?? null)['kop'];
+        $meta = 'Periode: '.$report['filters']['start_date'].' s/d '.$report['filters']['end_date'].' | Unit: '.($kop['unit_name'] ?? 'Semua unit');
 
         return Excel::download(
-            new LaporanAbsenSiswaExport($rows, $headings),
+            new LaporanAbsenSiswaExport($rows, $headings, $kop, $meta),
             'Laporan_Absen_Siswa_'.$report['filters']['start_date'].'_to_'.$report['filters']['end_date'].'.xlsx',
         );
     }

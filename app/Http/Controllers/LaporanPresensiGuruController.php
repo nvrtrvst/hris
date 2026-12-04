@@ -88,7 +88,9 @@ class LaporanPresensiGuruController extends Controller
             (int) $request->validated('semester'),
         );
 
-        $data['unit']['logo_path'] = app(LaporanPdfService::class)->resolveUnitLogoPath($unit);
+        $kopData = app(LaporanPdfService::class)->kopData($unit->id);
+        $data['kop'] = $kopData['kop'];
+        $data['logoPath'] = $kopData['logoPath'];
 
         return Pdf::loadView('exports.pdf-presensi-guru', $data)
             ->setPaper('A4', 'landscape')

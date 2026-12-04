@@ -59,7 +59,9 @@ class LaporanPengawasanController extends Controller
 
     public function excel(LaporanPengawasanRequest $request, LaporanPengawasanService $service)
     {
-        $data = $service->build($request->validated(), $request->user());
+        $validated = $request->validated();
+        $data = $service->build($validated, $request->user());
+        $data += app(LaporanPdfService::class)->kopData($validated['unit_sekolah_id'] ?? null);
         $filename = 'Laporan_Pengawasan_'.$this->slug($data).'_'.$data['period']['from'].'_to_'.$data['period']['to'].'.xlsx';
 
         return Excel::download(new LaporanPengawasanExport($data), $filename);

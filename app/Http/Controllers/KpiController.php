@@ -381,7 +381,11 @@ class KpiController extends Controller
 
         if (($filters['export'] ?? null) === 'excel') {
             return Excel::download(
-                new KpiReportExport($rows),
+                new KpiReportExport(
+                    $rows,
+                    app(\App\Services\LaporanPdfService::class)->kopData($unitId)['kop'],
+                    'Periode: '.$start->toDateString().' s/d '.$metricsEnd->toDateString().' | Unit: '.($unitId ? UnitSekolah::find($unitId)?->nama : 'Sesuai cakupan akses'),
+                ),
                 'Laporan_KPI_'.$start->format('Ymd').'_to_'.$metricsEnd->format('Ymd').'.xlsx'
             );
         }
@@ -396,6 +400,7 @@ class KpiController extends Controller
                 'start' => $start->toDateString(),
                 'end' => $metricsEnd->toDateString(),
                 'unitNama' => $unitId ? UnitSekolah::find($unitId)?->nama : 'Sesuai cakupan akses',
+                ...app(\App\Services\LaporanPdfService::class)->kopData($unitId),
             ])->setPaper('a4', 'landscape')->download('Laporan_KPI_'.$start->format('Ymd').'_to_'.$metricsEnd->format('Ymd').'.pdf');
         }
 

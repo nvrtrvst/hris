@@ -462,7 +462,8 @@ class LaporanMengajarHarianExport implements FromCollection, ShouldAutoSize, Wit
                 $periodeStr = Carbon::parse($this->start_date)->format('d/m/Y').' s/d '.Carbon::parse($this->end_date)->format('d/m/Y');
 
                 $sheet->mergeCells("A1:{$lastCol}1");
-                $sheet->setCellValue('A1', strtoupper($kopUnit?->nama ?? config('yayasan.name')));
+                $kop = app(\App\Services\LaporanPdfService::class)->kopData($this->unit_id)['kop'];
+                $sheet->setCellValue('A1', $kop['organization']);
                 $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(16);
                 $sheet->getStyle('A1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
@@ -475,6 +476,10 @@ class LaporanMengajarHarianExport implements FromCollection, ShouldAutoSize, Wit
                 $sheet->setCellValue('A3', 'Periode: '.$periodeStr.' | Unit: '.$namaUnit);
                 $sheet->getStyle('A3')->getFont()->setItalic(true);
                 $sheet->getStyle('A3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->mergeCells("A4:{$lastCol}4");
+                $sheet->setCellValue('A4', $kop['contact_line']);
+                $sheet->getStyle('A4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle('A4')->getFont()->setSize(9)->setColor(new Color('FF6B7280'));
 
                 $sheet->mergeCells("A5:{$lastCol}5");
                 $sheet->setCellValue('A5', 'Telat memotong jam: "Masuk" dihitung dari jam presensi aktual sampai akhir sesi. Sesi yang jamnya belum terlewati tampil "Belum Mulai".');

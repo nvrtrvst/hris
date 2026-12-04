@@ -817,8 +817,13 @@ class PenggajianController extends Controller
             }
         }
 
+        $primaryUnit = $penggajian->pegawai?->units?->first(fn ($unit) => (bool) $unit->pivot?->is_primary)
+            ?? $penggajian->pegawai?->units?->first();
+        $letterhead = app(\App\Services\LaporanPdfService::class)->kopData($primaryUnit?->id);
+
         $pdf = Pdf::loadView('exports.pdf-slip', [
             'penggajian' => $penggajian,
+            ...$letterhead,
         ])->setPaper('A4', 'portrait');
 
         $filename = DownloadFilename::person('Slip_Gaji', $penggajian->pegawai, $penggajian->periode_bulan, 'pdf');

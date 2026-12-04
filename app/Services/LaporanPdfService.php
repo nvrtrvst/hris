@@ -232,7 +232,7 @@ class LaporanPdfService
      * Kop surat: unit terpilih (atau auto-resolved dari scope user) -> data unit itu;
      * semua unit (superadmin) -> unit induk "Yayasan"; fallback terakhir -> config env.
      *
-     * @return array{kop: array<string, string>, logoPath: ?string, logoWidth: ?int}
+     * @return array{kop: array{name: string, organization: string, unit_name: ?string, tagline: ?string, address: ?string, phone: ?string, email: ?string, website: ?string, contact_line: string}, logoPath: ?string, logoWidth: ?int}
      */
     public function kopData(?int $unitId = null): array
     {
@@ -250,15 +250,27 @@ class LaporanPdfService
             }
         }
 
+        $yayasan = config('yayasan.name');
+        $isYayasan = $unit && str_starts_with(mb_strtolower($unit->nama), 'yayasan');
+        $kop = [
+            'name' => strtoupper($isYayasan ? $unit->nama : $yayasan),
+            'organization' => strtoupper($isYayasan ? $unit->nama : $yayasan),
+            'unit_name' => $unit && ! $isYayasan ? strtoupper($unit->nama) : null,
+            'tagline' => null,
+            'address' => $unit ? ($unit->alamat ?: ($isYayasan ? config('yayasan.address') : null)) : config('yayasan.address'),
+            'phone' => $unit ? ($unit->telepon ?: ($isYayasan ? config('yayasan.phone') : null)) : config('yayasan.phone'),
+            'email' => $unit ? ($unit->email ?: ($isYayasan ? config('yayasan.email') : null)) : config('yayasan.email'),
+            'website' => $unit ? ($unit->web ?: ($isYayasan ? config('yayasan.website') : null)) : config('yayasan.website'),
+        ];
+        $kop['contact_line'] = collect([
+            $kop['address'],
+            $kop['phone'] ? 'Telepon: '.$kop['phone'] : null,
+            $kop['email'],
+            $kop['website'],
+        ])->filter()->implode(' | ');
+
         return [
-            'kop' => [
-                'name' => $unit?->nama ? strtoupper($unit->nama) : config('yayasan.name'),
-                'tagline' => config('yayasan.tagline'),
-                'address' => $unit?->alamat ?: config('yayasan.address'),
-                'phone' => $unit?->telepon ?: config('yayasan.phone'),
-                'email' => config('yayasan.email'),
-                'website' => $unit?->web ?: config('yayasan.website'),
-            ],
+            'kop' => $kop,
             'logoPath' => $logoPath,
             'logoWidth' => $logoWidth,
         ];

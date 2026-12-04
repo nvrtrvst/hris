@@ -204,7 +204,8 @@ class LaporanLemburanExport implements FromCollection, ShouldAutoSize, WithCusto
 
                 // Kop Yayasan/Unit
                 $sheet->mergeCells("A1:{$lastCol}1");
-                $sheet->setCellValue('A1', strtoupper($kopUnit?->nama ?? config('yayasan.name')));
+                $kop = app(\App\Services\LaporanPdfService::class)->kopData($this->unit_id)['kop'];
+                $sheet->setCellValue('A1', $kop['organization']);
                 $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(16);
                 $sheet->getStyle('A1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
@@ -217,10 +218,14 @@ class LaporanLemburanExport implements FromCollection, ShouldAutoSize, WithCusto
                 $sheet->setCellValue('A3', 'Periode: '.$periodeStr.' | Unit: '.$namaUnit.' | '.$statusStr);
                 $sheet->getStyle('A3')->getFont()->setItalic(true);
                 $sheet->getStyle('A3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-
                 $sheet->mergeCells("A4:{$lastCol}4");
-                $sheet->setCellValue('A4', 'Foto bukti: klik sel kolom Foto untuk membuka gambar lengkap (burn-in nama/unit/waktu/koordinat). Baris Menunggu/Ditolak belum masuk hitungan payroll.');
-                $sheet->getStyle('A4')->getFont()->setItalic(true)->setSize(9)->setColor(new Color('FF6B7280'));
+                $sheet->setCellValue('A4', $kop['contact_line']);
+                $sheet->getStyle('A4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle('A4')->getFont()->setSize(9)->setColor(new Color('FF6B7280'));
+
+                $sheet->mergeCells("A5:{$lastCol}5");
+                $sheet->setCellValue('A5', 'Foto bukti: klik sel kolom Foto untuk membuka gambar lengkap (burn-in nama/unit/waktu/koordinat). Baris Menunggu/Ditolak belum masuk hitungan payroll.');
+                $sheet->getStyle('A5')->getFont()->setItalic(true)->setSize(9)->setColor(new Color('FF6B7280'));
 
                 // Styling for Headings
                 $sheet->getStyle("A7:{$lastCol}7")->applyFromArray([

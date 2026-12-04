@@ -413,14 +413,7 @@ class PengajuanKoreksiController extends Controller
             }
         }
 
-        $kop = [
-            'name' => $kopUnit?->nama ? strtoupper($kopUnit->nama) : config('yayasan.name'),
-            'tagline' => config('yayasan.tagline'),
-            'address' => $kopUnit?->alamat ?: config('yayasan.address'),
-            'phone' => $kopUnit?->telepon ?: config('yayasan.phone'),
-            'email' => config('yayasan.email'),
-            'website' => $kopUnit?->web ?: config('yayasan.website'),
-        ];
+        $kop = app(\App\Services\LaporanPdfService::class)->kopData($kopUnit?->id)['kop'];
 
         $pdf = Pdf::loadView('exports.pdf-koreksi-presensi', [
             'koreksi' => $koreksi,

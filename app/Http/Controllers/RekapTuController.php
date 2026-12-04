@@ -66,6 +66,7 @@ class RekapTuController extends Controller
         return Excel::download(new RekapTuExport($employees, [
             'unit' => UnitSekolah::findOrFail($data['unit_sekolah_id'])->nama,
             'start_date' => $data['start_date'], 'end_date' => $data['end_date'],
+            'kop' => app(\App\Services\LaporanPdfService::class)->kopData((int) $data['unit_sekolah_id'])['kop'],
         ]), 'Rekap_Kerja_Pegawai_'.$data['start_date'].'_'.$data['end_date'].'.xlsx');
     }
 
