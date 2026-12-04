@@ -1931,6 +1931,10 @@ class RouteSmokeTest extends TestCase
         ];
 
         return match ($name) {
+            'penggajian.presensi-review.bulk-data', 'penggajian.presensi-review.download' => [
+                'unit_sekolah_id' => $this->unit->id,
+                'periode_bulan' => now()->format('Y-m'),
+            ],
             'penggajian.presensi-review.data' => [
                 'unit_sekolah_id' => $this->unit->id,
                 'periode_bulan' => now()->format('Y-m'),

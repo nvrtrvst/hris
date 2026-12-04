@@ -69,6 +69,82 @@ class PresensiPayrollReviewTest extends TestCase
         $this->assertDatabaseCount('presensi_payroll_reviews', 0);
     }
 
+    public function test_bulk_preview_returns_report_rows_for_all_employees_in_a_unit(): void
+    {
+        $this->seed(RolePermissionSeeder::class);
+        [$admin, $unit, $pegawai] = $this->scenario();
+        $presence = Presensi::create([
+            'pegawai_id' => $pegawai->id,
+            'unit_sekolah_id' => $unit->id,
+            'tipe_presensi' => 'kantor',
+            'tanggal' => '2026-11-02',
+            'jam_masuk' => '08:00:00',
+        ]);
+        $presence->status = 'hadir';
+        $presence->save();
+
+        $this->actingAs($admin, 'web_admin')->getJson(route('penggajian.presensi-review.bulk-data', [
+            'unit_sekolah_id' => $unit->id,
+            'periode_bulan' => '2026-11',
+        ]))->assertOk()
+            ->assertJsonPath('employees.0.id', $pegawai->id)
+            ->assertJsonPath('employees.0.group', 'TU')
+            ->assertJsonFragment(['date' => '2026-11-02', 'status' => 'Hadir']);
+    }
+
+    public function test_bulk_approval_calculates_and_saves_selected_employees(): void
+    {
+        $this->seed(RolePermissionSeeder::class);
+        [$admin, $unit, $pegawai] = $this->scenario();
+        $presence = Presensi::create([
+            'pegawai_id' => $pegawai->id,
+            'unit_sekolah_id' => $unit->id,
+            'tipe_presensi' => 'kantor',
+            'tanggal' => '2026-11-02',
+            'jam_masuk' => '08:00:00',
+        ]);
+        $presence->status = 'hadir';
+        $presence->save();
+
+        $expected = app(PresensiPayrollReviewDataService::class)->forEmployee($pegawai, $unit, '2026-11');
+        $this->actingAs($admin, 'web_admin')->post(route('penggajian.presensi-review.approve-batch'), [
+            'unit_sekolah_id' => $unit->id,
+            'periode_bulan' => '2026-11',
+            'pegawai_ids' => [$pegawai->id],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $review = PresensiPayrollReview::query()->where('pegawai_id', $pegawai->id)->firstOrFail();
+        $this->assertSame('disetujui', $review->status);
+        $this->assertEquals($expected['monthly'], $review->persentase_bulanan);
+        $this->assertEquals($expected['daily'], $review->persentase_harian);
+    }
+
+    public function test_bulk_approval_requires_reason_when_existing_approval_changes(): void
+    {
+        $this->seed(RolePermissionSeeder::class);
+        [$admin, $unit, $pegawai] = $this->scenario();
+        PresensiPayrollReview::create([
+            'unit_sekolah_id' => $unit->id,
+            'pegawai_id' => $pegawai->id,
+            'periode_bulan' => '2026-11',
+            'persentase_harian' => [],
+            'persentase_mingguan' => [],
+            'persentase_bulanan' => 100,
+            'status' => 'disetujui',
+            'disetujui_oleh' => $admin->id,
+            'disetujui_pada' => now(),
+        ]);
+
+        $this->actingAs($admin, 'web_admin')->from(route('penggajian.presensi-review', ['unit' => $unit->id, 'bulan' => '2026-11']))
+            ->post(route('penggajian.presensi-review.approve-batch'), [
+                'unit_sekolah_id' => $unit->id,
+                'periode_bulan' => '2026-11',
+                'pegawai_ids' => [$pegawai->id],
+            ])->assertSessionHasErrors('alasan_perubahan');
+
+        $this->assertDatabaseHas('presensi_payroll_reviews', ['pegawai_id' => $pegawai->id, 'persentase_bulanan' => 100]);
+    }
+
     public function test_approved_record_cannot_be_changed_without_reason(): void
     {
         $this->seed(RolePermissionSeeder::class);
