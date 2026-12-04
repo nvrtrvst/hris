@@ -1224,7 +1224,7 @@ class PenggajianController extends Controller
         $nominal = 0;
 
         if ($pegawaiKomponens->has($komponen->id)
-            && ! $pegawaiKomponens[$komponen->id]->pivot->is_applicable) {
+            && ! (bool) ($pegawaiKomponens[$komponen->id]->pivot->is_applicable ?? true)) {
             return 0;
         }
 
