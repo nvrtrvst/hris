@@ -1931,6 +1931,10 @@ class RouteSmokeTest extends TestCase
         ];
 
         return match ($name) {
+            'penggajian.presensi-review.data' => [
+                'unit_sekolah_id' => $this->unit->id,
+                'periode_bulan' => now()->format('Y-m'),
+            ],
             'payroll-preparation.index' => ['unit' => $this->unit->id, 'pegawai' => $this->pegawai->id, 'period' => now()->format('Y-m')],
             'payroll-preparation.worksheet-export' => ['unit' => $this->unit->id, 'period' => now()->format('Y-m')],
             'laporan.preview', 'laporan.presensi', 'laporan.penggajian', 'laporan.lemburan', 'laporan.rekap-mengajar', 'laporan.rekap-kehadiran', 'laporan.rekap-kehadiran-harian', 'laporan.pdf' => array_merge(['type' => 'presensi'], $range),
