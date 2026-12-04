@@ -211,7 +211,13 @@ class PenggajianController extends Controller
         $educationContext = ['amounts' => [], 'details' => [], 'issues' => []];
         $educationComponent = $globalKomponens->first(fn ($component) => $component->kode === 'tunjangan_pendidikan' && $component->jenis === 'dinamis_pendidikan');
         if ($educationComponent) {
-            $educationContext = $this->educationPayrollContext($pegawais, $unitTerpilih, $periodeStart);
+            $educationRecipients = $pegawais->filter(function ($pegawai) use ($educationComponent) {
+                $assigned = $pegawai->komponenGaji->firstWhere('id', $educationComponent->id);
+
+                return ($educationComponent->application_mode !== 'specific' || $assigned)
+                    && (! $assigned || (bool) ($assigned->pivot->is_applicable ?? true));
+            });
+            $educationContext = $this->educationPayrollContext($educationRecipients, $unitTerpilih, $periodeStart);
             if ($educationContext['issues']) {
                 return back()->withErrors(['education_setup' => implode(' ', $educationContext['issues'])])
                     ->with('payroll_education_issues', $educationContext['employees'])->withInput();
@@ -1223,6 +1229,10 @@ class PenggajianController extends Controller
         $this->componentCalculation = null;
         $nominal = 0;
 
+        if ($komponen->application_mode === 'specific' && ! $pegawaiKomponens->has($komponen->id)) {
+            return 0;
+        }
+
         if ($pegawaiKomponens->has($komponen->id)
             && ! (bool) ($pegawaiKomponens[$komponen->id]->pivot->is_applicable ?? true)) {
             return 0;
@@ -1266,9 +1276,12 @@ class PenggajianController extends Controller
                 $gajiPokok = $this->findKomponenByKode($globalKomponens, 'gaji_pokok', ['Gaji Pokok', 'Basic Salary'], $pegawai);
                 $base = $gajiPokok ? $this->resolveFixedNominal($gajiPokok, $pegawaiKomponens) : 0;
             }
-            $nominal = ($komponen->nilai_default / 100) * $base;
+            $percent = $pegawaiKomponens->has($komponen->id) && $pegawaiKomponens[$komponen->id]->pivot->nominal !== null
+                ? (float) $pegawaiKomponens[$komponen->id]->pivot->nominal
+                : (float) $komponen->nilai_default;
+            $nominal = ($percent / 100) * $base;
             $this->componentCalculation = $this->calculationSnapshot($komponen->tipe === 'potongan' ? 'Potongan' : 'Tunjangan & pendapatan lain', 'Dasar × persentase',
-                'Rp '.number_format($base, 2, ',', '.').' × '.$komponen->nilai_default.'%',
+                'Rp '.number_format($base, 2, ',', '.').' × '.$percent.'%',
                 'Dasar persentase: '.($komponen->persentase_base ?: 'gaji_pokok').'. Nilai disimpan saat draft dibuat.', $nominal);
         } elseif ($komponen->jenis === 'dinamis_kehadiran') {
             // Transport harian: tarif × hari kantor-masuk (bukan semua hadir).

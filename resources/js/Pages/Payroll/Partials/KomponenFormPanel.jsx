@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogPanel, DialogTitle, Description } from '@headlessui/react';
 import { X } from 'lucide-react';
 import RupiahInput from '@/Components/RupiahInput';
+import ComponentRecipients from './ComponentRecipients';
 const inputClass = 'input-field';
 const selectClass = 'select-field';
 const CONTROL_TAGS = ['input', 'select', 'textarea'];
@@ -54,12 +55,11 @@ const JENIS_META = {
 };
 
 
-export default function KomponenFormPanel({ open, onClose, isEditing, data, setData, errors, processing, submit, units, jabatans, komponens, cakupanStatus, jumlahPegawaiPerUnit, editId }) {
+export default function KomponenFormPanel({ open, onClose, isEditing, data, setData, errors, processing, submit, units, jabatans, komponens, cakupanStatus, jumlahPegawaiPerUnit, pegawaiOptions = [], editId }) {
     const initial = useRef(JSON.stringify(data));
     const formRef = useRef(null);
     const [confirmDiscard, setConfirmDiscard] = useState(false);
     const [advanced, setAdvanced] = useState(false);
-    const employeeCount = Number(jumlahPegawaiPerUnit?.[data.unit_sekolah_id] || 0);
     const comparable = (komponens || []).filter((component) => component.is_active && Number(component.id) !== Number(editId)
         && component.tipe === data.tipe && component.jenis === data.jenis
         && (!component.unit_sekolah_id || !data.unit_sekolah_id || Number(component.unit_sekolah_id) === Number(data.unit_sekolah_id))
@@ -223,16 +223,12 @@ export default function KomponenFormPanel({ open, onClose, isEditing, data, setD
                                                 <option key={u.id} value={u.id}>{u.nama}</option>
                                             ))}
                                         </select>
-                                    </Field><label className="flex cursor-pointer items-center justify-between text-sm font-medium text-text-primary">
+                                    </Field><ComponentRecipients data={data} setData={setData} errors={errors} pegawaiOptions={pegawaiOptions} cakupanStatus={cakupanStatus} /><label className="flex cursor-pointer items-center justify-between text-sm font-medium text-text-primary">
                                             <span>Aktif untuk perhitungan payroll</span>
                                             <input type="checkbox" checked={data.is_active} onChange={(e) => setData('is_active', e.target.checked)}
                                                 className="h-4 w-4 rounded border-border text-primary focus:ring-primary" />
                                         </label></section>
-                            <div className="space-y-3 rounded-lg border border-border p-4" aria-live="polite">
-                                <p className="text-sm font-semibold text-text-primary">Cakupan saat ini</p>
-                                <p className="text-sm text-text-secondary">Sekitar {data.applies_to_status_kepegawaian ? `${(cakupanStatus[data.applies_to_status_kepegawaian] || []).length} kelompok status` : 'semua kelompok status'}{data.unit_sekolah_id ? ` di ${units.find((unit) => String(unit.id) === String(data.unit_sekolah_id))?.nama || 'unit terpilih'}` : ' di seluruh unit'}. Jumlah pegawai aktif {employeeCount || 'belum tersedia'}{!data.unit_sekolah_id ? ' (pilih unit untuk melihat jumlah per unit)' : ''}.</p>
-                                {data.is_active && comparable.length > 0 && <div role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Ada {comparable.length} komponen aktif dengan jenis, tipe, dan cakupan yang mirip: {comparable.map((component) => component.nama).join(', ')}. Pastikan tidak menghitung pembayaran yang sama dua kali.</div>}
-                            </div>
+                            {data.is_active && comparable.length > 0 && <p role="status" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Komponen serupa masih aktif: {comparable.map((component) => component.nama).join(', ')}. Periksa agar pembayaran tidak terhitung dua kali.</p>}
                             <details open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
                                 <summary className="cursor-pointer py-2 font-semibold text-text-primary">Pengaturan tambahan</summary>
                                 <div className="space-y-4 pt-3"><Field id="komponen-kode" label="Kode komponen" error={errors.kode}

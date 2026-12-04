@@ -2,13 +2,12 @@ import React, { useMemo, useState } from 'react';
 import AdminShell from '@/Layouts/AdminShell';
 import { PageHeader } from '@/Components/AdminUI';
 import { Head, useForm, router, Link } from '@inertiajs/react';
-import { AlertTriangle, Grid3X3, Loader2, Pencil, Plus, Search, Trash2, Users as UsersIcon } from 'lucide-react';
+import { AlertTriangle, Grid3X3, Loader2, Plus, Search, Trash2, Users as UsersIcon } from 'lucide-react';
 import Modal from '@/Components/Modal';
 import KomponenFormPanel from './Partials/KomponenFormPanel';
 import PayrollSettingsTabs from './Partials/PayrollSettingsTabs';
 import { formatRupiah } from '@/Utils/format';
 
-const aksiClass = 'btn-secondary btn-sm inline-flex h-11 w-11 items-center justify-center';
 const aksiHapusClass = 'btn-danger btn-sm inline-flex h-11 w-11 items-center justify-center';
 const CAKUPAN_PEGAWAI = {
     '': 'Semua pegawai',
@@ -30,7 +29,7 @@ const JENIS_META = {
     dinamis_pengawasan: { label: 'Honor Pengawas UAS', desc: 'Rate x sesi pengawas yang dihadiri' },
 };
 
-export default function Komponen({ auth, komponens, units, jabatans = [], jabatanMappings = {}, cakupanStatus = {}, jumlahPegawaiPerUnit = {} }) {
+export default function Komponen({ auth, komponens, units, jabatans = [], jabatanMappings = {}, cakupanStatus = {}, jumlahPegawaiPerUnit = {}, pegawaiOptions = [], pegawaiSettings = {} }) {
     const [formOpen, setFormOpen] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
     const [editId, setEditId] = useState(null);
@@ -39,7 +38,7 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
     const [konfirmasiHapus, setKonfirmasiHapus] = useState(null);
     const [menghapus, setMenghapus] = useState(false);
 
-    const { data, setData, post, put, reset, processing, errors, clearErrors } = useForm({
+    const { data, setData, post, put, reset, transform, processing, errors, clearErrors } = useForm({
         nama: '',
         kode: '',
         tipe: 'pendapatan',
@@ -48,6 +47,8 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
         payroll_reference_type_id: null,
         mata_pelajaran_id: null,
         applies_to_status_kepegawaian: '',
+        application_mode: 'all',
+        pegawai_data: pegawaiOptions.map((pegawai) => ({ id: pegawai.id, is_applicable: true, nominal: '' })),
         syarat_bayar_jam_mengajar: '',
         nilai_default: '',
         unit_sekolah_id: '',
@@ -59,6 +60,7 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
     });
 
     const handleEdit = (k) => {
+        const settings = new Map((pegawaiSettings[k.id] || []).map((row) => [Number(row.pegawai_id), row]));
         setFormOpen(true);
         setIsEditing(true);
         setEditId(k.id);
@@ -71,6 +73,11 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
             payroll_reference_type_id: k.payroll_reference_type_id ?? null,
             mata_pelajaran_id: k.mata_pelajaran_id ?? null,
             applies_to_status_kepegawaian: k.applies_to_status_kepegawaian || '',
+            application_mode: k.application_mode || 'all',
+            pegawai_data: pegawaiOptions.map((pegawai) => {
+                const row = settings.get(Number(pegawai.id));
+                return { id: pegawai.id, is_applicable: row ? Boolean(row.is_applicable) : (k.application_mode || 'all') === 'all', nominal: row?.nominal ?? '' };
+            }),
             syarat_bayar_jam_mengajar: k.syarat_bayar_jam_mengajar || '',
             nilai_default: k.nilai_default ?? '',
             unit_sekolah_id: k.unit_sekolah_id || '',
@@ -93,6 +100,12 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
 
     const submit = (e) => {
         e.preventDefault();
+        const statusKodes = data.applies_to_status_kepegawaian ? (cakupanStatus[data.applies_to_status_kepegawaian] || []) : null;
+        const eligibleIds = new Set(pegawaiOptions.filter((pegawai) =>
+            (!data.unit_sekolah_id || pegawai.unit_ids.some((id) => String(id) === String(data.unit_sekolah_id)))
+            && (!statusKodes || statusKodes.includes(pegawai.status))
+        ).map((pegawai) => Number(pegawai.id)));
+        transform((payload) => ({ ...payload, pegawai_data: payload.pegawai_data.filter((row) => eligibleIds.has(Number(row.id))) }));
         if (isEditing) {
             put(route('komponen-gaji.update', editId), {
                 preserveScroll: true,
@@ -158,7 +171,7 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
                     <PageHeader
                         eyebrow="Penggajian"
                         title="Komponen Gaji"
-                        description="Atur komponen, lalu pilih Atur pegawai pada baris komponen untuk menentukan siapa yang menerimanya."
+                        description="Atur cara hitung, cakupan, dan pegawai penerima dalam satu panel."
                         actions={
                             <div className="flex flex-wrap gap-2">
                                 <Link href={route('komponen-gaji.matrix')} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
@@ -296,22 +309,14 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
                                                         </p>
                                                     </td>
                                                     <td className="w-40 px-2 py-3.5 text-right md:w-48 md:px-6">
-                                                        <div className="flex flex-col items-end gap-1.5">
-                                                            {k.jenis !== 'dinamis_pendidikan'
-                                                                ? <Link href={route('komponen-gaji.pegawai.index', k.id)} className="btn-secondary inline-flex min-h-10 w-full items-center justify-center gap-2 px-2 text-xs font-semibold" aria-label={`Atur pegawai penerima ${k.nama}`}>
-                                                                    <UsersIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> Atur pegawai
-                                                                </Link>
-                                                                : <Link href={route('education-reference.index')} className="inline-flex min-h-10 items-center text-xs font-semibold text-primary underline underline-offset-2">Atur pendidikan</Link>}
-                                                            <div className="flex items-center gap-1.5">
-                                                            <button type="button" onClick={() => handleEdit(k)} className={aksiClass} title="Edit komponen ini">
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                                <span className="sr-only">Edit {k.nama}</span>
+                                                        <div className="flex items-center justify-end gap-1.5">
+                                                            <button type="button" onClick={() => handleEdit(k)} className="btn-secondary inline-flex min-h-11 items-center justify-center gap-2 px-3 text-xs font-semibold" aria-label={`Edit ${k.nama} dan pilih pegawai`}>
+                                                                <UsersIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> Edit & pilih pegawai
                                                             </button>
                                                             <button type="button" onClick={() => setKonfirmasiHapus(k)} className={aksiHapusClass} title="Hapus komponen ini">
                                                                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                                                                 <span className="sr-only">Hapus {k.nama}</span>
                                                             </button>
-                                                            </div>
                                                         </div>
                                                     </td>
                                                 </tr>
@@ -341,7 +346,7 @@ export default function Komponen({ auth, komponens, units, jabatans = [], jabata
             <KomponenFormPanel open={formOpen} onClose={handleCancel} isEditing={isEditing}
                 data={data} setData={setData} errors={errors} processing={processing} submit={submit}
                 units={units} jabatans={jabatans} komponens={komponens} cakupanStatus={cakupanStatus}
-                jumlahPegawaiPerUnit={jumlahPegawaiPerUnit} editId={editId} />
+                jumlahPegawaiPerUnit={jumlahPegawaiPerUnit} pegawaiOptions={pegawaiOptions} editId={editId} />
             <Modal show={!!konfirmasiHapus} maxWidth="sm" onClose={() => { if (!menghapus) setKonfirmasiHapus(null); }}>
                 <div className="p-6">
                     <div className="flex items-start gap-3">
