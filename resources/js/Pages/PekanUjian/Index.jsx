@@ -81,7 +81,7 @@ export default function Index({ auth, periods, units }) {
 
             <div className="mx-auto w-full max-w-7xl space-y-5">
                 <PageHeader
-                    eyebrow="Master Data"
+                    eyebrow="Penjadwalan"
                     title="Pekan Ujian"
                     description="Selama pekan UAS, jadwal mengajar tidak aktif dan penugasan pengawas menjadi jadwal utama."
                     actions={

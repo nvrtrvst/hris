@@ -43,6 +43,39 @@ class PekanUjianTest extends TestCase
         $this->guru = $this->makePegawai('Guru UAS');
     }
 
+    public function test_akses_pekan_ujian_mengikuti_manage_jadwal_bukan_master_data(): void
+    {
+        $adminUnit = User::factory()->create(['unit_sekolah_id' => $this->unit->id]);
+        $adminUnit->assignRole('admin_unit');
+        $this->assertFalse($adminUnit->can('manage_master_data'));
+
+        $this->actingAs($adminUnit, 'web_admin')
+            ->get(route('pekan-ujian.index'))
+            ->assertOk();
+
+        $this->actingAs($adminUnit, 'web_admin')
+            ->post(route('pekan-ujian.store'), [
+                'unit_sekolah_id' => $this->unit->id,
+                'nama' => 'UAS Ganjil',
+                'tanggal_mulai' => '2027-01-04',
+                'tanggal_selesai' => '2027-01-08',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('pekan_ujian', [
+            'unit_sekolah_id' => $this->unit->id,
+            'nama' => 'UAS Ganjil',
+        ]);
+
+        $pimpinan = User::factory()->create(['unit_sekolah_id' => $this->unit->id]);
+        $pimpinan->assignRole('pimpinan');
+        $this->assertTrue($pimpinan->can('view_jadwal'));
+
+        $this->actingAs($pimpinan, 'web_admin')
+            ->get(route('pekan-ujian.index'))
+            ->assertForbidden();
+    }
+
     public function test_jadwal_efektif_menyembunyikan_mengajar_dan_menampilkan_pengawas(): void
     {
         $pekan = PekanUjian::create([
