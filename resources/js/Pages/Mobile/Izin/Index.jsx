@@ -61,6 +61,12 @@ export default function Index({ auth, pengajuan, filters = {}, stats = {}, pegaw
             <MobilePageHeader title="Izin & cuti" description="Ajukan izin, sakit, atau cuti dan pantau persetujuannya."
                 action={pegawai?.sisa_cuti != null ? <span className="rounded-xl bg-emerald-50 px-3 py-2 text-center text-xs font-bold leading-tight text-emerald-800"><span className="block font-mono text-base tabular-nums">{pegawai.sisa_cuti}</span>sisa cuti</span> : null} />
 
+            <Link href={route('presensi.pulang-cepat.index')} className="mb-4 flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <Clock className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Izin pulang cepat</span><span className="block text-xs text-slate-600">Ajukan pulang lebih awal dan lihat status pengajuan.</span></span>
+                <ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />
+            </Link>
+
             <div className="mb-3 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter status pengajuan">
                 {chips.map((c) => {
                     const active = filters.status === c.value;
