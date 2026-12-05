@@ -1,6 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 export default function ComponentRecipients({ data, setData, errors, pegawaiOptions, cakupanStatus }) {
+    const [expanded, setExpanded] = useState(data.application_mode === 'specific');
+    useEffect(() => { if (data.application_mode === 'specific' || Object.keys(errors).some((key) => key.startsWith('pegawai_data'))) setExpanded(true); }, [data.application_mode, errors]);
+    const rateLabel = data.jenis === 'persentase' ? 'Persen (%)' : data.jenis === 'fixed' ? 'Nominal per bulan (Rp)' : data.jenis === 'dinamis_kehadiran' ? 'Tarif per hari (Rp)' : 'Tarif khusus (Rp)';
+    const defaultValue = data.nilai_default === '' || data.nilai_default == null ? 'Belum diatur' : new Intl.NumberFormat('id-ID').format(Number(data.nilai_default));
     const [search, setSearch] = useState('');
     const [limit, setLimit] = useState(40);
     const statuses = data.applies_to_status_kepegawaian ? (cakupanStatus[data.applies_to_status_kepegawaian] || []) : null;
@@ -17,10 +21,7 @@ export default function ComponentRecipients({ data, setData, errors, pegawaiOpti
         setData('pegawai_data', data.pegawai_data.map((row) => target.has(Number(row.id)) ? { ...row, is_applicable: applicable } : row));
     };
     const changeMode = (mode) => {
-        const target = new Set(eligible.map((pegawai) => Number(pegawai.id)));
-        setData({ ...data, application_mode: mode, pegawai_data: data.pegawai_data.map((row) =>
-            target.has(Number(row.id)) ? { ...row, is_applicable: mode === 'all', nominal: mode === 'all' && !row.is_applicable ? '' : row.nominal } : row
-        ) });
+        setData('application_mode', mode);
     };
 
     return <div className="space-y-3 border-t border-border pt-4">
@@ -42,14 +43,14 @@ export default function ComponentRecipients({ data, setData, errors, pegawaiOpti
         {errors.application_mode && <p role="alert" className="form-error">{errors.application_mode}</p>}
         {errors.pegawai_data && <p role="alert" className="form-error">{errors.pegawai_data}</p>}
         {data.application_mode === 'specific' && selected === 0 && <p role="alert" className="text-sm font-medium text-amber-900">Pilih minimal satu pegawai sebelum menyimpan.</p>}
-        <details key={data.application_mode} defaultOpen={data.application_mode === 'specific'} className="rounded-lg border border-border bg-white">
+        <details open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)} className="rounded-lg border border-border bg-white">
             <summary className="cursor-pointer px-3 py-3 text-sm font-semibold text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Lihat daftar dan atur nominal pegawai</summary>
             <div className="space-y-3 border-t border-border p-3">
                 <label htmlFor="cari-penerima" className="sr-only">Cari pegawai penerima</label>
                 <input id="cari-penerima" type="search" value={search} onChange={(e) => { setSearch(e.target.value); setLimit(40); }} placeholder="Cari nama atau unit" className="input-field" />
                 {data.application_mode === 'specific' && eligible.length > 0 && <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => selectMany(filtered.map((pegawai) => pegawai.id), true)} className="btn-secondary btn-sm">Pilih hasil pencarian</button>
-                    <button type="button" onClick={() => selectMany(filtered.map((pegawai) => pegawai.id), false)} className="btn-secondary btn-sm">Hapus pilihan hasil</button>
+                    <button type="button" onClick={() => selectMany(filtered.map((pegawai) => pegawai.id), false)} className="btn-secondary btn-sm">Batalkan pilihan hasil</button>
                 </div>}
                 <div className="max-h-80 divide-y divide-border overflow-y-auto rounded-md border border-border">
                     {filtered.slice(0, limit).map((pegawai) => {
@@ -60,8 +61,8 @@ export default function ComponentRecipients({ data, setData, errors, pegawaiOpti
                                 <span className="min-w-0"><span className="block break-words text-sm font-medium text-text-primary">{pegawai.nama}</span><span className="block text-xs text-text-secondary">{pegawai.unit || 'Unit belum tercatat'}</span></span>
                             </label>
                             {data.jenis !== 'dinamis_pendidikan' && <label className="flex items-center gap-2 text-xs text-text-secondary sm:shrink-0">
-                                <span>{data.jenis === 'persentase' ? 'Persen khusus' : 'Tarif khusus'}</span>
-                                <input type="number" min="0" step="0.01" value={row?.nominal ?? ''} onChange={(e) => updateRow(pegawai.id, { nominal: e.target.value })} disabled={!row?.is_applicable} placeholder="Ikuti tarif utama" aria-label={`Nominal khusus ${pegawai.nama}`} className="input-field w-40" />
+                                <span>{rateLabel}<span className="block">Kosong: ikuti nilai utama {defaultValue}</span></span>
+                                <input type="number" min="0" step="0.01" value={row?.nominal ?? ''} onChange={(e) => updateRow(pegawai.id, { nominal: e.target.value })} disabled={!row?.is_applicable} placeholder={`Utama: ${defaultValue}`} aria-label={`Nominal khusus ${pegawai.nama}`} className="input-field w-40" />
                             </label>}
                         </div>;
                     })}
