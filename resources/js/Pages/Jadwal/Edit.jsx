@@ -14,6 +14,9 @@ export default function Edit({ auth, jadwal, pegawais, units, mapel, lokalis, pe
     };
     const [jumlahJp, setJumlahJp] = React.useState(() => calcJp(jadwal.jam_mulai, jadwal.jam_selesai, 45));
     const [apiKelas, setApiKelas] = React.useState([]);
+    const [isManualRuang, setIsManualRuang] = React.useState(true);
+    const [kelasLoading, setKelasLoading] = React.useState(false);
+    const [kelasLoadFailed, setKelasLoadFailed] = React.useState(false);
     const { data, setData, put, processing, errors } = useForm({
         pegawai_id: jadwal.pegawai_id || '',
         unit_sekolah_id: jadwal.unit_sekolah_id || '',
@@ -43,6 +46,9 @@ export default function Edit({ auth, jadwal, pegawais, units, mapel, lokalis, pe
         return (pekanUjians || []).filter((p) => p.unit_sekolah_id == data.unit_sekolah_id);
     }, [data.unit_sekolah_id, pekanUjians]);
     const filteredMapel = React.useMemo(() => (mapel || []).filter((m) => !m.unit_sekolah_id || (data.unit_sekolah_id && m.unit_sekolah_id == data.unit_sekolah_id)), [data.unit_sekolah_id, mapel]);
+    const pilihanRuang = React.useMemo(() => apiKelas.map((k) => ({
+        label: [k.grade || k.tingkat, k.name || k.nama].filter(Boolean).join(' - '),
+    })).filter((item) => item.label), [apiKelas]);
 
     const prevUnit = React.useRef(data.unit_sekolah_id);
     React.useEffect(() => {
@@ -59,11 +65,37 @@ export default function Edit({ auth, jadwal, pegawais, units, mapel, lokalis, pe
     }, [data.unit_sekolah_id, lokalis]);
 
     React.useEffect(() => {
-        if (data.jenis_jadwal !== 'mengajar' || !data.unit_sekolah_id || !selectedUnit?.nama) { setApiKelas([]); return; }
-        fetch(route('jadwal.kelas-by-unit', { q: selectedUnit.nama }))
-            .then(r => r.json())
-            .then(res => setApiKelas(res.data?.classes || []))
-            .catch(() => setApiKelas([]));
+        if (!['mengajar', 'pengawas_ujian'].includes(data.jenis_jadwal) || !data.unit_sekolah_id || !selectedUnit?.nama) {
+            setApiKelas([]);
+            setKelasLoading(false);
+            setKelasLoadFailed(false);
+            return;
+        }
+        const controller = new AbortController();
+        setApiKelas([]);
+        setKelasLoading(true);
+        setKelasLoadFailed(false);
+        fetch(route('jadwal.kelas-by-unit', { q: selectedUnit.nama }), { signal: controller.signal })
+            .then(r => {
+                if (!r.ok) throw new Error('Daftar kelas gagal dimuat.');
+                return r.json();
+            })
+            .then(res => {
+                if (res.success === false) throw new Error('Daftar kelas belum tersedia.');
+                const classes = res.data?.classes || [];
+                setApiKelas(classes);
+                const current = classes.map(k => [k.grade || k.tingkat, k.name || k.nama].filter(Boolean).join(' - '));
+                if (data.jenis_jadwal === 'pengawas_ujian') setIsManualRuang(!current.includes(data.kelas_label));
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) {
+                    setApiKelas([]);
+                    setKelasLoadFailed(true);
+                    if (data.jenis_jadwal === 'pengawas_ujian') setIsManualRuang(true);
+                }
+            })
+            .finally(() => { if (!controller.signal.aborted) setKelasLoading(false); });
+        return () => controller.abort();
     }, [data.unit_sekolah_id, data.jenis_jadwal]);
 
     React.useEffect(() => {
@@ -227,13 +259,59 @@ export default function Edit({ auth, jadwal, pegawais, units, mapel, lokalis, pe
                                                     {data.jenis_jadwal === 'pengawas_ujian' ? 'Ruang' : 'Kelas / Keterangan'}
                                                     {data.jenis_jadwal === 'pengawas_ujian' && <span className="text-red-500"> *</span>}
                                                 </label>
-                                                <input
-                                                    type="text"
-                                                    value={data.kelas_label}
-                                                    onChange={e => setData('kelas_label', e.target.value)}
-                                                    placeholder={data.jenis_jadwal === 'pengawas_ujian' ? 'Contoh: Ruang 1 / Aula' : 'Opsional'}
-                                                    className={`input-field ${errors.kelas_label ? 'input-error' : ''}`}
-                                                />
+                                                {data.jenis_jadwal === 'pengawas_ujian' ? (
+                                                    <div className="space-y-2">
+                                                        <p className="form-hint">Pilih ruang dari daftar, atau tulis nama ruang sendiri.</p>
+                                                        <div className="flex flex-wrap gap-2" role="group" aria-label="Cara memilih ruang">
+                                                            <button
+                                                                type="button"
+                                                                aria-pressed={!isManualRuang}
+                                                                disabled={pilihanRuang.length === 0}
+                                                                onClick={() => setIsManualRuang(false)}
+                                                                className={`min-h-11 rounded-lg border px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${!isManualRuang ? 'border-primary bg-primary text-white' : 'border-border bg-white text-text-secondary'} disabled:cursor-not-allowed disabled:opacity-50`}
+                                                            >
+                                                                Pilih dari daftar
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                aria-pressed={isManualRuang}
+                                                                onClick={() => setIsManualRuang(true)}
+                                                                className={`min-h-11 rounded-lg border px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${isManualRuang ? 'border-primary bg-primary text-white' : 'border-border bg-white text-text-secondary'}`}
+                                                            >
+                                                                Tulis sendiri
+                                                            </button>
+                                                        </div>
+                                                        {isManualRuang && (
+                                                            <input
+                                                                type="text"
+                                                                value={data.kelas_label}
+                                                                onChange={e => setData('kelas_label', e.target.value)}
+                                                                placeholder="Contoh: Ahmad Hassan"
+                                                                className={`input-field ${errors.kelas_label ? 'input-error' : ''}`}
+                                                            />
+                                                        )}
+                                                        {!isManualRuang && <select
+                                                            value={pilihanRuang.some((item) => item.label === data.kelas_label) ? data.kelas_label : ''}
+                                                            onChange={e => setData('kelas_label', e.target.value)}
+                                                            className={`select-field ${errors.kelas_label ? 'input-error' : ''}`}
+                                                        >
+                                                            <option value="">Pilih ruang</option>
+                                                            {pilihanRuang.map((item, i) => <option key={`${item.label}-${i}`} value={item.label}>{item.label}</option>)}
+                                                        </select>}
+                                                        {kelasLoading && <p className="form-hint">Memuat daftar ruang...</p>}
+                                                        {!kelasLoading && !data.unit_sekolah_id && <p className="form-hint">Pilih unit dulu untuk melihat daftar ruang.</p>}
+                                                        {!kelasLoading && data.unit_sekolah_id && kelasLoadFailed && <p className="form-hint">Daftar ruang tidak bisa dibuka. Tulis nama ruang sendiri.</p>}
+                                                        {!kelasLoading && data.unit_sekolah_id && !kelasLoadFailed && pilihanRuang.length === 0 && <p className="form-hint">Belum ada ruang di daftar. Tulis nama ruang sendiri.</p>}
+                                                    </div>
+                                                ) : (
+                                                    <input
+                                                        type="text"
+                                                        value={data.kelas_label}
+                                                        onChange={e => setData('kelas_label', e.target.value)}
+                                                        placeholder="Opsional"
+                                                        className={`input-field ${errors.kelas_label ? 'input-error' : ''}`}
+                                                    />
+                                                )}
                                                 {errors.kelas_label && <p className="form-error">{errors.kelas_label}</p>}
                                             </div>
                                         </div>
