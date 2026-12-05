@@ -19,6 +19,7 @@ import {
     FileText,
     Loader2,
     Lock,
+    Maximize2,
     Minus,
     Plus,
     Save,
@@ -28,6 +29,7 @@ import {
     Users,
     Wallet,
     X,
+    Grid3X3,
 } from 'lucide-react';
 
 const STEPS = [
@@ -353,16 +355,15 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
         <AdminShell user={auth.user} header={<h2 className="page-title">Worksheet Penggajian</h2>}>
             <Head title="Draft Worksheet" />
 
-            <div className={`${wide ? 'fixed inset-0 z-[60] overflow-auto bg-white p-4' : 'w-full min-w-0'} space-y-4`} onKeyDown={(event) => { if (event.key === 'Escape') setWide(false); }}>
+            <div className={`${wide ? 'fixed inset-0 z-[60] overflow-auto bg-white p-4 sm:p-6' : 'mx-auto w-full max-w-[min(100%,1800px)] min-w-0'} space-y-4`} onKeyDown={(event) => { if (event.key === 'Escape') setWide(false); }}>
                 <PageHeader
                     eyebrow="Penggajian"
                     title="Worksheet Penggajian"
                     description={`Periksa gaji periode ${periode}. Semua nominal ditampilkan dalam rupiah.`}
-                    actions={
-                        <Link href={route('penggajian.index')} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
-                            <ArrowLeft className="h-4 w-4" /> Kembali
-                        </Link>
-                    }
+                        actions={<div className="flex flex-wrap gap-2">
+                            <Link href={route('komponen-gaji.matrix')} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-white px-3 text-sm font-semibold text-text-secondary hover:border-primary/30 hover:text-primary"><Grid3X3 className="h-4 w-4" /> Matrix gaji</Link>
+                            <Link href={route('penggajian.index')} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-white px-3 text-sm font-semibold text-text-secondary hover:border-primary/30 hover:text-primary"><ArrowLeft className="h-4 w-4" /> Kembali</Link>
+                        </div>}
                 />
 
                     {/* Wizard steps */}
@@ -392,7 +393,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                             <span className="text-[11px] text-text-muted">{canEdit ? 'Edit sel → tersimpan otomatis saat sel ditinggalkan.' : 'Akses baca saja. Perubahan payroll dilakukan operator unit.'}</span>
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
-                            <Button variant="secondary" size="sm" onClick={() => setWide(!wide)} aria-pressed={wide}>{wide ? 'Tutup layar penuh' : 'Layar penuh'}</Button>
+                            <Button variant="secondary" size="sm" onClick={() => setWide(!wide)} aria-pressed={wide}><Maximize2 className="h-3.5 w-3.5" />{wide ? 'Tutup layar penuh' : 'Perbesar worksheet'}</Button>
                             {canEdit && <Button variant="secondary" size="sm" className="border-emerald-200 text-emerald-700 hover:bg-emerald-50" onClick={() => openAdHoc('pendapatan')}>
                                 <Plus className="h-3.5 w-3.5" /> Pendapatan Khusus
                             </Button>}
@@ -447,7 +448,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                         <b className="text-primary">{rows.length}</b> pegawai · <b className="text-emerald-600">{columns.filter((c) => c.tipe === 'pendapatan').length}</b> kolom pendapatan · <b className="text-rose-600">{columns.filter((c) => c.tipe === 'potongan').length}</b> kolom potongan
                                         <span className="ml-2 hidden text-[11px] text-text-muted md:inline">Nilai 0 menghilangkan komponen itu dari total payroll.</span>
                                     </p>
-                                    <label className="text-xs font-semibold">Skema<select className="ml-2 min-h-10 rounded border-border text-sm" value={scheme} onChange={(event) => setScheme(event.target.value)}><option value="all">Semua</option><option value="guru">Guru</option><option value="tu">TU/non-guru</option><option value="unknown">Belum dikenali</option></select></label>
+                                    <label className="flex items-center gap-2 text-sm font-semibold">Kelompok<select aria-label="Filter kelompok pegawai" className="min-h-11 rounded border-border text-sm" value={scheme} onChange={(event) => setScheme(event.target.value)}><option value="all">Semua pegawai</option><option value="guru">Guru</option><option value="tu">TU/non-guru</option><option value="unknown">Belum dikenali</option></select></label>
                                     <div className="relative w-full sm:w-64">
                                         <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-text-muted" />
                                         <Input
@@ -456,13 +457,13 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                             onChange={(e) => setSearch(e.target.value)}
                                             placeholder="Cari nama / NIP…"
                                             aria-label="Cari pegawai"
-                                            className="h-9 pl-9 text-xs"
+                                            className="min-h-11 pl-9 text-sm"
                                         />
                                     </div>
                                 </div>
                                 <p className="border-b border-border px-4 py-2 text-xs text-slate-700">Klik nama pegawai atau Rincian hitung pada sel untuk melihat rumus dan sumber. Draft lama dapat belum memiliki rincian rumus. Ringkasan bawah mengikuti filter; finalisasi tetap mencakup seluruh draft pada unit/periode ini.</p>
 
-<div className="p-3">
+                                <div className="p-2 sm:p-4">
                                     <PreparationWorksheet
                                         active
                                         rows={matrixRows}
