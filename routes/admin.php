@@ -524,6 +524,11 @@ Route::middleware('auth:web_admin')->group(function () {
         ->middleware(['throttle:10,1', 'can:view_sensitive_data'])
         ->name('penggajian.export-bank');
 
+    // Pekan UAS mengikuti izin pengelolaan jadwal, terpisah dari master data.
+    Route::resource('pekan-ujian', PekanUjianController::class)
+        ->only(['index', 'store', 'update', 'destroy'])
+        ->middleware(['throttle:60,1', 'can:manage_jadwal']);
+
     // Pengaturan Master (Superadmin)
     Route::middleware('can:manage_master_data')->group(function () {
         Route::get('backup', [BackupController::class, 'index'])->name('backup.index');
@@ -533,9 +538,6 @@ Route::middleware('auth:web_admin')->group(function () {
         Route::resource('mata-pelajaran', MataPelajaranController::class)->only(['index', 'store', 'update', 'destroy'])->middleware('throttle:60,1');
         Route::resource('jabatan', JabatanController::class)->except(['show', 'create', 'edit'])->middleware('throttle:60,1');
         Route::resource('hari-libur', HariLiburController::class)->except(['show', 'create', 'edit'])->middleware('throttle:60,1');
-        Route::resource('pekan-ujian', PekanUjianController::class)
-            ->only(['index', 'store', 'update', 'destroy'])
-            ->middleware(['throttle:60,1', 'can:view_jadwal']);
         Route::post('hari-libur/import', [HariLiburController::class, 'importLokal'])
             ->middleware('throttle:10,1')
             ->name('hari-libur.import');
