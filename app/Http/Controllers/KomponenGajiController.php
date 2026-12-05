@@ -18,30 +18,17 @@ class KomponenGajiController extends Controller
     public function index()
     {
         $komponens = KomponenGaji::orderBy('urutan', 'asc')->get();
-        $units = UnitSekolah::orderBy('nama')->get();
+        $units = UnitSekolah::orderBy('nama')->get(['id', 'nama']);
         $jabatans = Jabatan::orderBy('nama')->get(['id', 'nama']);
         $jabatanMappings = DB::table('komponen_jabatan')->get(['komponen_gaji_id', 'jabatan_id', 'nominal'])
             ->groupBy('komponen_gaji_id');
-        $statusGroups = StatusKepegawaian::query()
-            ->where('is_active', true)
-            ->get(['kode', 'label', 'is_tetap', 'is_guru'])
-            ->groupBy(fn ($status) => match (true) {
-                (bool) $status->is_tetap => 'tetap',
-                (bool) $status->is_guru => 'guru',
-                default => 'non_guru',
-            });
+        $statuses = StatusKepegawaian::where('is_active', true)->get(['kode', 'is_tetap', 'is_guru']);
         $cakupanStatus = [
-            'tetap' => $statusGroups->get('tetap', collect())->pluck('kode')->values(),
-            'honorer' => StatusKepegawaian::where('is_active', true)->where('is_tetap', false)->pluck('kode')->values(),
-            'guru' => $statusGroups->get('guru', collect())->pluck('kode')->values(),
-            'non_guru' => $statusGroups->get('non_guru', collect())->pluck('kode')->values(),
+            'tetap' => $statuses->where('is_tetap', true)->pluck('kode')->values(),
+            'honorer' => $statuses->where('is_tetap', false)->pluck('kode')->values(),
+            'guru' => $statuses->where('is_guru', true)->pluck('kode')->values(),
+            'non_guru' => $statuses->where('is_guru', false)->pluck('kode')->values(),
         ];
-        $jumlahPegawaiPerUnit = Pegawai::query()
-            ->where('status_aktif', 'aktif')
-            ->join('pegawai_unit', 'pegawai_unit.pegawai_id', '=', 'pegawai.id')
-            ->select('pegawai_unit.unit_sekolah_id', DB::raw('count(distinct pegawai.id) as total'))
-            ->groupBy('pegawai_unit.unit_sekolah_id')
-            ->pluck('total', 'pegawai_unit.unit_sekolah_id');
         $pegawaiQuery = Pegawai::query()->where('status_aktif', 'aktif');
         $user = request()->user();
         if (! $user->can('view_all_units')) {
@@ -66,7 +53,6 @@ class KomponenGajiController extends Controller
             'jabatans' => $jabatans,
             'jabatanMappings' => $jabatanMappings,
             'cakupanStatus' => $cakupanStatus,
-            'jumlahPegawaiPerUnit' => $jumlahPegawaiPerUnit,
             'pegawaiOptions' => $pegawaiOptions,
             'pegawaiSettings' => $pegawaiSettings,
         ]);
