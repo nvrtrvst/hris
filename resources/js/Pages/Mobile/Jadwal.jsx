@@ -61,7 +61,7 @@ function StatusBadge({ status }) {
     );
 }
 
-function PresensiSelfCard({ presensiHariIni, jadwalHariIni, jadwalPerHari, todayName, onOpenDetail }) {
+function PresensiSelfCard({ presensiHariIni, jadwalHariIni, jadwalPerHari, liburUasPerHari = {}, todayName, onOpenDetail }) {
     const regulerPresensi = (presensiHariIni || []).filter(p => !p.is_lembur);
     const lemburPresensi = (presensiHariIni || []).filter(p => p.is_lembur);
     const kantor = regulerPresensi.find(p => p.jam_masuk && !p.jadwal_id);
@@ -202,7 +202,7 @@ function PresensiSelfCard({ presensiHariIni, jadwalHariIni, jadwalPerHari, today
             ) : (
                 <Card press={false} className="px-4 py-8 text-center">
                     <Calendar className="mx-auto h-8 w-8 text-slate-500" />
-                    <p className="mt-3 text-sm font-bold text-slate-700">{liburUasPerHari[selectedDay] ? 'Libur UAS' : `Tidak ada jadwal ${selectedDay}`}</p>
+                    <p className="mt-3 text-sm font-bold text-slate-700">{liburUasPerHari?.[selectedDay] ? 'Libur UAS' : `Tidak ada jadwal ${selectedDay}`}</p>
                     <p className="mt-1 text-xs text-slate-500">Pilih hari lain untuk melihat agenda mengajar.</p>
                 </Card>
             );
@@ -410,6 +410,7 @@ export default function Jadwal({ auth, pegawai, jadwalPerHari, presensiHariIni =
                 presensiHariIni={presensiHariIni}
                 jadwalHariIni={jadwalHariIni}
                 jadwalPerHari={hariMap}
+                liburUasPerHari={liburUasPerHari}
                 todayName={todayName}
                 onOpenDetail={openDetail}
             />
