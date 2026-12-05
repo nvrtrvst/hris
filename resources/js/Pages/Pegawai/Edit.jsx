@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, FormField, PageHeader } from '@/Components/AdminUI';
 import { Head, Link, useForm } from '@inertiajs/react';
@@ -11,9 +11,11 @@ import { validateUpload } from '@/Utils/file';
 const inputClass = 'input-field';
 const selectClass = 'select-field';
 
-const Field = ({ label, required, error, hint, children, className = '' }) => (
+const Field = ({ label, required, error, hint, children, className = '', fieldName }) => (
     <FormField label={label} required={required} error={error} description={hint} className={className}>
+        <div data-error-field={fieldName}>
         {children}
+        </div>
     </FormField>
 );
 
@@ -38,7 +40,7 @@ function SectionCard({ Icon, title, description, children }) {
 
 export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, statusKepegawaian, pendidikanTerakhir, atasanCandidates = [], lokalis = [], pegawai_lokasis = [], lokasi_pilihan = 'primary' }) {
     const canViewSensitive = auth.permissions?.includes('view_sensitive_data');
-    const { data, setData, transform, post, processing, errors } = useForm({
+    const { data, setData, transform, post, processing, errors, clearErrors } = useForm({
         nik: canViewSensitive ? pegawai.nik_plain ?? pegawai.nik : '',
         nuptk: pegawai.nuptk || '',
         nama_lengkap: pegawai.nama_lengkap,
@@ -84,10 +86,23 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
     const [fotoPreview, setFotoPreview] = useState(null);
     const [fotoError, setFotoError] = useState(null);
     const fileInputRef = useRef(null);
+    const formRef = useRef(null);
+    const firstError = Object.keys(errors)[0];
+    const serverErrorText = Object.values(errors).filter((value) => typeof value === 'string');
+
+    useEffect(() => {
+        if (!firstError || !formRef.current) return;
+        const target = formRef.current.querySelector(`[data-error-field="${CSS.escape(firstError)}"]`)
+            || formRef.current.querySelector('[aria-invalid="true"]');
+        if (!target) return;
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        window.setTimeout(() => target.focus({ preventScroll: true }), 350);
+    }, [firstError]);
 
     const handleFotoChange = (e) => {
         const file = e.target.files[0];
         setFotoError(null);
+        clearErrors('foto');
         if (file) {
             const err = validateUpload(file, { maxBytes: 2 * 1024 * 1024, accept: ['image/jpeg', 'image/png', 'image/jpg'], label: 'Foto' });
             if (err) {
@@ -163,7 +178,17 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
 
     const submit = (e) => {
         e.preventDefault();
-        post(route('pegawai.update', pegawai.id));
+        post(route('pegawai.update', pegawai.id), {
+            onError: (validationErrors) => {
+                if (validationErrors.foto) setFotoError(validationErrors.foto);
+            },
+            onHttpException: (response) => {
+                setFotoError(response?.status === 413
+                    ? 'Ukuran foto terlalu besar. Pilih foto maksimal 2 MB.'
+                    : 'Foto gagal diunggah. Periksa koneksi lalu coba lagi.');
+            },
+            onNetworkError: () => setFotoError('Foto gagal diunggah karena koneksi terputus. Periksa internet lalu coba lagi.'),
+        });
     };
 
     return (
@@ -174,6 +199,10 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
             <Head title={`Edit Pegawai - ${pegawai.nama_lengkap}`} />
 
             <div className="mx-auto max-w-4xl space-y-5">
+                {serverErrorText.length > 0 && <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
+                    <p className="font-semibold">Data belum tersimpan. Perbaiki bagian berikut:</p>
+                    <ul className="mt-1 list-inside list-disc">{serverErrorText.map((message, index) => <li key={`${index}-${message}`}>{message}</li>)}</ul>
+                </div>}
                 <Link href={route('pegawai.index')} className="inline-flex items-center gap-1.5 text-sm font-semibold text-text-secondary transition-colors hover:text-primary">
                     <ArrowLeft className="h-4 w-4" /> Kembali ke Daftar Pegawai
                 </Link>
@@ -183,7 +212,12 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
                     description="Perbarui data pribadi, kepegawaian, unit, dan komponen terkait."
                 />
 
-                <form onSubmit={submit} className="space-y-4">
+                <form ref={formRef} onSubmit={submit} className="space-y-4">
+                        {Object.keys(errors).length > 0 && <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
+                            <p className="font-semibold">Data belum tersimpan. Periksa kolom berikut:</p>
+                            <ul className="mt-1 list-inside list-disc">{Object.entries(errors).map(([field, message]) => <li key={field}>{message}</li>)}</ul>
+                            <p className="mt-1">Layar diarahkan ke kolom pertama yang perlu diperbaiki.</p>
+                        </div>}
                         {/* Foto */}
                         <SectionCard Icon={Camera} title="Foto Pegawai">
                             <div className="sm:col-span-2">
@@ -207,7 +241,7 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
                                         </div>
                                     )}
                                     <div className="flex-1 min-w-0">
-                                        <Field label="Upload Foto Baru" error={fotoError || errors.foto} hint="JPEG/PNG, maks 2MB. Kosongkan jika tidak ingin mengubah.">
+                                        <Field label="Upload Foto Baru" error={fotoError || errors.foto} fieldName="foto" hint="JPEG/PNG, maks 2MB. Kosongkan jika tidak ingin mengubah.">
                                             <div className="flex items-center gap-3">
                                                 <label className="cursor-pointer inline-flex items-center gap-2 btn-secondary btn-sm">
                                                     <Camera className="w-4 h-4" /> Pilih File
@@ -229,37 +263,37 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
 
                         {/* Informasi Dasar */}
                         <SectionCard Icon={User} title="Informasi Dasar">
-                            <Field label="NIK" required={canViewSensitive} error={errors.nik}
+                            <Field label="NIK" required={canViewSensitive} error={errors.nik} fieldName="nik"
                                 hint={!canViewSensitive ? 'NIK disembunyikan. Gunakan menu Lihat Detail > NIK untuk akses.' : undefined}>
                                 <input type="text" value={canViewSensitive ? data.nik : '(Tersembunyi)'}
                                     onChange={(e) => setData('nik', e.target.value)}
                                     className={inputClass} disabled={!canViewSensitive} readOnly={!canViewSensitive} />
                             </Field>
-                            <Field label="NIP / No Induk Guru" error={errors.nuptk}>
+                            <Field label="NIP / No Induk Guru" error={errors.nuptk} fieldName="nuptk">
                                 <input type="text" value={data.nuptk} onChange={(e) => setData('nuptk', e.target.value)}
                                     className={inputClass} placeholder="NIP / No Induk (Opsional)" />
                             </Field>
-                            <Field label="Nama Lengkap" required error={errors.nama_lengkap}>
+                            <Field label="Nama Lengkap" required error={errors.nama_lengkap} fieldName="nama_lengkap">
                                 <input type="text" value={data.nama_lengkap} onChange={(e) => setData('nama_lengkap', e.target.value)} className={inputClass} />
                             </Field>
-                            <Field label="Email Login Mobile" required error={errors.email} hint="Email ini dipakai untuk login ke portal mobile.">
+                            <Field label="Email Login Mobile" required error={errors.email} fieldName="email" hint="Email ini dipakai untuk login ke portal mobile.">
                                 <input type="email" value={data.email} onChange={(e) => setData('email', e.target.value)}
                                     autoComplete="email" className={inputClass} />
                             </Field>
-                            <Field label="Tempat Lahir" required error={errors.tempat_lahir}>
+                            <Field label="Tempat Lahir" required error={errors.tempat_lahir} fieldName="tempat_lahir">
                                 <input type="text" value={data.tempat_lahir} onChange={(e) => setData('tempat_lahir', e.target.value)} className={inputClass} />
                             </Field>
-                            <Field label="Tanggal Lahir" required error={errors.tanggal_lahir}>
+                            <Field label="Tanggal Lahir" required error={errors.tanggal_lahir} fieldName="tanggal_lahir">
                                 <input type="date" value={data.tanggal_lahir} onChange={(e) => setData('tanggal_lahir', e.target.value)} className={inputClass} />
                             </Field>
-                            <Field label="Jenis Kelamin" required error={errors.jenis_kelamin}>
+                            <Field label="Jenis Kelamin" required error={errors.jenis_kelamin} fieldName="jenis_kelamin">
                                 <select value={data.jenis_kelamin} onChange={(e) => setData('jenis_kelamin', e.target.value)} className={selectClass}>
                                     <option value="">Pilih Jenis Kelamin</option>
                                     <option value="L">Laki-laki</option>
                                     <option value="P">Perempuan</option>
                                 </select>
                             </Field>
-                            <Field label="Agama" error={errors.agama}>
+                            <Field label="Agama" error={errors.agama} fieldName="agama">
                                 <select value={data.agama} onChange={(e) => setData('agama', e.target.value)} className={selectClass}>
                                     <option value="">Pilih Agama</option>
                                     <option value="Islam">Islam</option>
@@ -270,7 +304,7 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
                                     <option value="Konghucu">Konghucu</option>
                                 </select>
                             </Field>
-                            <Field label="Status Pernikahan" error={errors.status_pernikahan}>
+                            <Field label="Status Pernikahan" error={errors.status_pernikahan} fieldName="status_pernikahan">
                                 <select value={data.status_pernikahan} onChange={(e) => setData('status_pernikahan', e.target.value)} className={selectClass}>
                                     <option value="">Pilih Status</option>
                                     <option value="Belum Menikah">Belum Menikah</option>
@@ -279,17 +313,17 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
                                     <option value="Cerai Mati">Cerai Mati</option>
                                 </select>
                             </Field>
-                            <Field label="No. HP" required error={errors.no_hp}>
+                            <Field label="No. HP" required error={errors.no_hp} fieldName="no_hp">
                                 <input type="text" value={data.no_hp} onChange={(e) => setData('no_hp', e.target.value)} className={inputClass} />
                             </Field>
-                            <Field label="No. HP Darurat" error={errors.no_hp_darurat}>
+                            <Field label="No. HP Darurat" error={errors.no_hp_darurat} fieldName="no_hp_darurat">
                                 <input type="text" value={data.no_hp_darurat} onChange={(e) => setData('no_hp_darurat', e.target.value)} className={inputClass} />
                             </Field>
-                            <Field label="Alamat KTP" required error={errors.alamat} className="sm:col-span-2">
+                            <Field label="Alamat KTP" required error={errors.alamat} fieldName="alamat" className="sm:col-span-2">
                                 <textarea value={data.alamat} onChange={(e) => setData('alamat', e.target.value)}
                                     rows={3} className={inputClass} />
                             </Field>
-                            <Field label="Jumlah Tanggungan" error={errors.jumlah_tanggungan}>
+                            <Field label="Jumlah Tanggungan" error={errors.jumlah_tanggungan} fieldName="jumlah_tanggungan">
                                 <input type="number" min="0" value={data.jumlah_tanggungan}
                                     onChange={(e) => setData('jumlah_tanggungan', e.target.value === '' ? null : e.target.value)}
                                     className={inputClass} />
@@ -298,14 +332,14 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
 
                         {/* Status Kepegawaian */}
                         <SectionCard Icon={BadgeCheck} title="Status Kepegawaian">
-                            <Field label="Status Kepegawaian" error={errors.status_kepegawaian}>
+                            <Field label="Status Kepegawaian" error={errors.status_kepegawaian} fieldName="status_kepegawaian">
                                         <select value={data.status_kepegawaian} onChange={(e) => setData('status_kepegawaian', e.target.value)} className={selectClass}>
                                             {(statusKepegawaian || []).map((s) => (
                                                 <option key={s.kode} value={s.kode}>{s.label}</option>
                                             ))}
                                         </select>
                             </Field>
-                            <Field label="Atasan Langsung" error={errors.atasan_langsung_id} hint="Kepala Sekolah/Kepala TU sesuai struktur organisasi.">
+                            <Field label="Atasan Langsung" error={errors.atasan_langsung_id} fieldName="atasan_langsung_id" hint="Kepala Sekolah/Kepala TU sesuai struktur organisasi.">
                                 <select value={data.atasan_langsung_id} onChange={(e) => setData('atasan_langsung_id', e.target.value)} className={selectClass}>
                                     <option value="">— Tanpa Atasan —</option>
                                     {(atasanCandidates || []).map((c) => (
@@ -315,11 +349,11 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
                                     ))}
                                 </select>
                             </Field>
-                            <Field label="Jatah Cuti Tahunan (Hari)" error={errors.jatah_cuti_tahunan}>
+                            <Field label="Jatah Cuti Tahunan (Hari)" error={errors.jatah_cuti_tahunan} fieldName="jatah_cuti_tahunan">
                                 <input type="number" min="0" value={data.jatah_cuti_tahunan}
                                     onChange={(e) => setData('jatah_cuti_tahunan', e.target.value)} className={inputClass} />
                             </Field>
-                            <Field label="Status Aktif" error={errors.status_aktif}>
+                            <Field label="Status Aktif" error={errors.status_aktif} fieldName="status_aktif">
                                 <select value={data.status_aktif} onChange={(e) => setData('status_aktif', e.target.value)} className={selectClass}>
                                     <option value="aktif">Aktif</option>
                                     <option value="cuti">Cuti</option>
@@ -327,15 +361,15 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
                                     <option value="resign">Resign</option>
                                 </select>
                             </Field>
-                            <Field label="Tanggal Mulai Kerja" required error={errors.tmt_mengajar}>
+                            <Field label="Tanggal Mulai Kerja" required error={errors.tmt_mengajar} fieldName="tmt_mengajar">
                                 <input type="date" value={data.tmt_mengajar}
                                     onChange={(e) => setData('tmt_mengajar', e.target.value)} className={inputClass} />
                             </Field>
-                            <Field label="Tanggal Akhir Kontrak" error={errors.tanggal_akhir_kontrak} hint="Kosongkan jika bukan kontrak.">
+                            <Field label="Tanggal Akhir Kontrak" error={errors.tanggal_akhir_kontrak} fieldName="tanggal_akhir_kontrak" hint="Kosongkan jika bukan kontrak.">
                                 <input type="date" value={data.tanggal_akhir_kontrak}
                                     onChange={(e) => setData('tanggal_akhir_kontrak', e.target.value)} className={inputClass} />
                             </Field>
-                            <Field label="Pendidikan Terakhir" required error={errors.pendidikan_terakhir}>
+                            <Field label="Pendidikan Terakhir" required error={errors.pendidikan_terakhir} fieldName="pendidikan_terakhir">
                                 <select value={data.pendidikan_terakhir}
                                     onChange={(e) => setData('pendidikan_terakhir', e.target.value)}
                                     className={selectClass}>
@@ -344,27 +378,27 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
                                     ))}
                                 </select>
                             </Field>
-                            <Field label="Jurusan / Program Studi" error={errors.pendidikan_jurusan}>
+                            <Field label="Jurusan / Program Studi" error={errors.pendidikan_jurusan} fieldName="pendidikan_jurusan">
                                 <input type="text" value={data.pendidikan_jurusan}
                                     onChange={(e) => setData('pendidikan_jurusan', e.target.value)} className={inputClass}
                                     placeholder="Misal: Pendidikan Matematika" />
                             </Field>
-                            <Field label="Tahun Lulus" error={errors.pendidikan_tahun_lulus}>
+                            <Field label="Tahun Lulus" error={errors.pendidikan_tahun_lulus} fieldName="pendidikan_tahun_lulus">
                                 <input type="number" min="1950" max="2100" value={data.pendidikan_tahun_lulus}
                                     onChange={(e) => setData('pendidikan_tahun_lulus', e.target.value)} className={inputClass}
                                     placeholder="Misal: 2020" />
                             </Field>
-                            <Field label="Asal Sekolah / Perguruan Tinggi" error={errors.pendidikan_asal_sekolah}>
+                            <Field label="Asal Sekolah / Perguruan Tinggi" error={errors.pendidikan_asal_sekolah} fieldName="pendidikan_asal_sekolah">
                                 <input type="text" value={data.pendidikan_asal_sekolah}
                                     onChange={(e) => setData('pendidikan_asal_sekolah', e.target.value)} className={inputClass}
                                     placeholder="Misal: UIN Syarif Hidayatullah" />
                             </Field>
-                            <Field label="Nomor SK" error={errors.sk_nomor}>
+                            <Field label="Nomor SK" error={errors.sk_nomor} fieldName="sk_nomor">
                                 <input type="text" value={data.sk_nomor}
                                     onChange={(e) => setData('sk_nomor', e.target.value)} className={inputClass}
                                     placeholder="Nomor SK Pengangkatan" />
                             </Field>
-                            <Field label="Tanggal SK" error={errors.sk_tanggal}>
+                            <Field label="Tanggal SK" error={errors.sk_tanggal} fieldName="sk_tanggal">
                                 <input type="date" value={data.sk_tanggal}
                                     onChange={(e) => setData('sk_tanggal', e.target.value)} className={inputClass} />
                             </Field>
@@ -372,7 +406,7 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
 
                         {/* Role Akses */}
                         <SectionCard Icon={BadgeCheck} title="Role Akses">
-                            <Field label="Role Akses" error={errors.role}>
+                            <Field label="Role Akses" error={errors.role} fieldName="role">
                                 <select value={data.role} onChange={(e) => setData('role', e.target.value)} className={selectClass}>
                                     <option value="pegawai">Pegawai</option>
                                     <option value="admin_unit">Admin Unit (Kepala Sekolah / Kepala TU)</option>
@@ -383,10 +417,10 @@ export default function Edit({ auth, pegawai, unitSekolahs, jabatans, mapels, st
 
                         {/* Data Finansial */}
                         <SectionCard Icon={Landmark} title="Data Finansial">
-                            <Field label="Nama Bank" error={errors.nama_bank}>
+                            <Field label="Nama Bank" error={errors.nama_bank} fieldName="nama_bank">
                                 <input type="text" value={data.nama_bank} onChange={(e) => setData('nama_bank', e.target.value)} className={inputClass} />
                             </Field>
-                            <Field label="No. Rekening" error={errors.no_rekening}>
+                            <Field label="No. Rekening" error={errors.no_rekening} fieldName="no_rekening">
                                 <input type="text" value={data.no_rekening} onChange={(e) => setData('no_rekening', e.target.value)} className={inputClass} />
                             </Field>
                         </SectionCard>
