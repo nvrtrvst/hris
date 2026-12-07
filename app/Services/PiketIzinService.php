@@ -36,6 +36,9 @@ class PiketIzinService
                 }
 
                 $entry = $entries[$entryIndex];
+                if (in_array($entry['verified'] ?? null, ['tolak', 'klarifikasi'], true)) {
+                    throw ValidationException::withMessages(['entry_index' => 'Catatan ini salah pencatatan atau masih perlu klarifikasi. Selesaikan pemeriksaan sebelum membuat pengajuan izin.']);
+                }
                 if (empty($entry['guru_pegawai_id'])) {
                     throw ValidationException::withMessages(['guru_pegawai_id' => 'Entry manual belum terhubung ke data pegawai.']);
                 }

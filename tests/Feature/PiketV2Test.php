@@ -824,7 +824,53 @@ class PiketV2Test extends TestCase
 
         $this->assertSame('sakit', $entry['status_absen']);
         $this->assertSame('perlu_cek', $entry['validasi']);
-        $this->assertStringContainsString('Presensi hadir 06:45', $entry['validasi_catatan']);
+        $this->assertStringContainsString('Presensi hadir pukul 06:45', $entry['validasi_catatan']);
+
+        $jadwalGuru = Jadwal::create([
+            'pegawai_id' => $guru->id, 'unit_sekolah_id' => $this->unit->id,
+            'hari' => 'Senin', 'kelas_label' => 'X A', 'jam_mulai' => '07:00:00', 'jam_selesai' => '08:00:00',
+            'jenis_jadwal' => 'mengajar', 'tahun_ajaran' => '2026/2027', 'semester' => 1,
+        ]);
+        $observation = [
+            'kode' => 'cek_absen', 'mode' => 'tambah', 'slot_jadwal_id' => $jadwalGuru->id,
+            'status_absen' => 'tidak_terlihat', 'keterangan_absen' => 'Guru tidak terlihat saat kelas diperiksa.', ...$this->geo(),
+        ];
+        $this->post(route('presensi.piket.item'), $observation + ['guru_pegawai_id' => $piket->id])
+            ->assertSessionHasErrors('slot_jadwal_id');
+        $this->post(route('presensi.piket.item'), $observation + ['guru_pegawai_id' => $guru->id])
+            ->assertSessionHasNoErrors();
+        $saved = LaporanPiket::where('pegawai_id', $piket->id)->firstOrFail()->items['cek_absen']['entries'][1];
+        $this->assertSame('tidak_terlihat', $saved['status_absen']);
+        $this->assertSame($jadwalGuru->id, $saved['slot_jadwal_id']);
+        $this->assertNull($saved['validasi']);
+
+        $presensi->update(['jam_masuk' => '08:15:00']);
+        $this->get(route('presensi.piket.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('piket.laporan.items.cek_absen.entries.0.konflik_presensi.presensi_jam', '08:15'));
+
+        $laporan = LaporanPiket::where('pegawai_id', $piket->id)->firstOrFail();
+        $this->actingAs($piket->user, 'web_admin')->post(route('laporan-piket.validasi', $laporan->id), [
+            'kode' => 'cek_absen', 'entry_index' => 0, 'aksi' => 'setujui', 'alasan' => 'Pengecekan oleh petugas.',
+        ])->assertForbidden();
+        $this->actingAs($this->admin, 'web_admin')->get(route('laporan.piket', [
+            'start_date' => '2026-10-26', 'end_date' => '2026-10-26',
+        ]))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('laporan.0.items.cek_absen.entries.0.konflik_presensi.presensi_jam', '08:15'));
+
+        $review = ['kode' => 'cek_absen', 'entry_index' => 0, 'aksi' => 'klarifikasi'];
+        $this->post(route('laporan-piket.validasi', $laporan->id), $review)->assertSessionHasErrors('alasan');
+        $this->post(route('laporan-piket.validasi', $laporan->id), $review + ['alasan' => 'Konfirmasi keberadaan guru di kelas.'])
+            ->assertSessionHasNoErrors();
+        $this->assertNull($laporan->fresh()->items['cek_absen']['entries'][0]['verified_at']);
+        $review['aksi'] = 'setujui';
+        $this->post(route('laporan-piket.validasi', $laporan->id), $review + ['alasan' => 'Petugas telah memeriksa kelas.'])
+            ->assertSessionHasNoErrors();
+        $this->assertCount(2, $laporan->fresh()->items['cek_absen']['entries'][0]['review_history']);
+        $this->assertSame('hadir', $presensi->fresh()->status);
+        $this->actingAs($piket->user, 'web_mobile')->get(route('presensi.piket.index'))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('piket.laporan.items.cek_absen.entries.0.verified', 'setujui')
+                ->where('piket.laporan.items.cek_absen.entries.0.review_reason', 'Petugas telah memeriksa kelas.'));
 
         Carbon::setTestNow();
     }

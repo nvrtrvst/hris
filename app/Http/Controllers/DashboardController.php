@@ -831,8 +831,14 @@ class DashboardController extends Controller
 
         $validated = $request->validate([
             'entry_index' => 'required|integer|min:0',
-            'aksi' => 'required|in:setujui,tolak',
+            'aksi' => 'required|in:setujui,tolak,klarifikasi',
             'kode' => 'nullable|in:kelas_kosong,cek_absen,insiden',
+            'alasan' => 'required_if:kode,cek_absen|required_if:aksi,klarifikasi|nullable|string|min:5|max:1000',
+        ], [
+            'alasan.required_if' => 'Tuliskan alasan pemeriksaan agar petugas memahami hasilnya.',
+            'alasan.min' => 'Alasan pemeriksaan minimal 5 karakter.',
+            'alasan.max' => 'Alasan pemeriksaan maksimal 1.000 karakter.',
+            'aksi.in' => 'Pilih hasil pemeriksaan yang tersedia.',
         ]);
 
         $kode = $validated['kode'] ?? LaporanPiket::ITEM_KELAS_KOSONG;
@@ -841,7 +847,7 @@ class DashboardController extends Controller
             $laporan = LaporanPiket::with('pegawai')->lockForUpdate()->findOrFail($laporan->id);
 
             if ($user->unit_sekolah_id && ! $user->can('view_all_units')
-                && ! $laporan->pegawai->belongsToUnit($user->unit_sekolah_id)) {
+                && (int) $laporan->unit_sekolah_id !== (int) $user->unit_sekolah_id) {
                 abort(403, 'Akses ditolak.');
             }
 
@@ -854,9 +860,18 @@ class DashboardController extends Controller
             $entry = $entries[$validated['entry_index']];
             $entry['verified'] = $validated['aksi'];
             $entry['verified_by'] = $user->id;
-            $entry['verified_at'] = Carbon::now()->format('Y-m-d H:i:s');
+            $entry['verified_at'] = $validated['aksi'] === 'klarifikasi' ? null : Carbon::now()->format('Y-m-d H:i:s');
+            $entry['reviewed_at'] = Carbon::now()->format('Y-m-d H:i:s');
+            $entry['reviewer_name'] = $user->name;
+            $entry['review_reason'] = $validated['alasan'] ?? null;
+            $entry['review_history'][] = [
+                'hasil' => $validated['aksi'], 'alasan' => $entry['review_reason'],
+                'oleh' => $user->name, 'user_id' => $user->id, 'waktu' => $entry['reviewed_at'],
+            ];
             if ($kode === LaporanPiket::ITEM_CEK_ABSEN) {
-                $entry['validasi'] = $validated['aksi'] === 'tolak' ? 'diabaikan' : 'cocok';
+                $entry['validasi'] = match ($validated['aksi']) {
+                    'tolak' => 'diabaikan', 'klarifikasi' => 'perlu_cek', default => 'cocok',
+                };
             }
             $entries[$validated['entry_index']] = $entry;
             $items[$kode]['entries'] = $entries;
@@ -868,6 +883,6 @@ class DashboardController extends Controller
             }
         });
 
-        return back()->with('message', $validated['aksi'] === 'setujui' ? 'Entry disetujui.' : 'Entry ditolak.');
+        return back()->with('message', 'Hasil pemeriksaan tersimpan. Presensi guru tidak diubah.');
     }
 }

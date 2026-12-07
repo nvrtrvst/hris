@@ -1930,6 +1930,7 @@ class MobileController extends Controller
                 return [
                     'id' => $lap->id,
                     'tanggal' => $lap->tanggal->format('Y-m-d'),
+                    'unit_id' => (int) $lap->unit_sekolah_id,
                     'status' => $lap->status,
                     'done' => count(array_filter($wajib, fn ($kode) => $lap->isItemDone($kode))),
                     'total' => count($wajib),
@@ -1940,7 +1941,7 @@ class MobileController extends Controller
             });
 
         return inertia('Mobile/PiketRiwayat', [
-            'riwayat' => $riwayat,
+            'riwayat' => PiketPresensiService::enrichReports($riwayat),
             'label' => LaporanPiket::ITEM_LABEL,
         ]);
     }
@@ -2169,7 +2170,9 @@ class MobileController extends Controller
                     'unit' => $slot->unitSekolah?->nama,
                 ],
                 'windows' => $this->piketWindows($slot),
-                'laporan' => $laporan,
+                'laporan' => $laporan ? array_replace($laporan->toArray(), ['items' => PiketPresensiService::enrichReports(collect([[
+                    'tanggal' => $today, 'unit_id' => (int) $unitId, 'items' => $laporan->items ?? [],
+                ]]))->first()['items']]) : null,
                 'wajib' => $wajibAktif,
                 'label' => LaporanPiket::ITEM_LABEL,
                 'v2' => $v2,
@@ -2187,6 +2190,9 @@ class MobileController extends Controller
             ],
             'guruUnit' => $guruUnit,
             'guruUnitAll' => $guruUnitAll,
+            'jadwalGuru' => Jadwal::where('unit_sekolah_id', $unitId)->where('hari', $hariIniIndo)
+                ->where('jenis_jadwal', 'mengajar')->efektifPada($today)->orderBy('jam_mulai')
+                ->get(['id', 'pegawai_id', 'kelas_label', 'jam_mulai', 'jam_selesai']),
             'slotKosong' => $slotKosong,
             'mapelUnit' => $mapelUnit,
             'absensiSiswa' => $absensiSiswa,
@@ -2214,7 +2220,7 @@ class MobileController extends Controller
             'terlambat_count' => 'nullable|integer|min:0|max:1000',
             'nama_guru' => 'nullable|string|max:100',
             'keterangan_absen' => 'nullable|string|max:255',
-            'status_absen' => 'nullable|in:sakit,izin,cuti,alpa,hadir,lainnya',
+            'status_absen' => 'nullable|in:sakit,izin,cuti,alpa,hadir,lainnya,tidak_terlihat',
             'guru_pegawai_id' => 'nullable|integer|min:1|exists:pegawai,id',
             'kelas' => 'nullable|string|max:100',
             'slot_jadwal_id' => 'nullable|integer|min:1|exists:jadwal,id',
@@ -3383,8 +3389,18 @@ class MobileController extends Controller
             }
 
             $statusAbsen = $request->input('status_absen');
+            $jadwalId = null;
+            if ($request->filled('slot_jadwal_id')) {
+                $jadwal = Jadwal::whereKey($request->slot_jadwal_id)->where('pegawai_id', $guruId)
+                    ->where('unit_sekolah_id', $unitId)->where('hari', $this->hariIniIndo())
+                    ->where('jenis_jadwal', 'mengajar')->efektifPada($today)->first();
+                if (! $jadwal) {
+                    throw ValidationException::withMessages(['slot_jadwal_id' => 'Jadwal tidak sesuai dengan guru, unit, atau hari ini. Pilih ulang jadwal.']);
+                }
+                $jadwalId = (int) $jadwal->id;
+            }
             $konflik = $guruId
-                ? PiketPresensiService::conflict($guruId, $today, $statusAbsen, $stamp['done_at'] ?? null)
+                ? PiketPresensiService::conflict($guruId, $today, $statusAbsen, $stamp['done_at'] ?? null, $unitId, $jadwalId)
                 : ['perlu_cek' => false, 'catatan' => null];
 
             $item['entries'][] = [
@@ -3392,6 +3408,8 @@ class MobileController extends Controller
                 'nama_guru' => $nama,
                 'sumber' => $sumber,
                 'status_absen' => $statusAbsen,
+                'slot_jadwal_id' => $jadwalId,
+                'jadwal_label' => isset($jadwal) ? trim(($jadwal->kelas_label ?? 'Kelas belum diisi').' '.substr($jadwal->jam_mulai, 0, 5).'-'.substr($jadwal->jam_selesai, 0, 5)) : null,
                 'keterangan' => trim((string) $request->keterangan_absen),
                 'created_at' => $stamp['done_at'],
                 'lat' => $stamp['lat'],
