@@ -58,7 +58,7 @@ const getPos = () =>
         );
     });
 
-const inputCls = 'block w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-3 text-base focus:border-emerald-500 focus:ring-emerald-500';
+const inputCls = 'block min-w-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base focus:border-emerald-500 focus:ring-emerald-500';
 const labelCls = 'mb-1 block text-sm font-semibold text-slate-700';
 const EMPTY_KK_FORM = {
     slot_jadwal_id: '',
@@ -1237,7 +1237,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
     };
 
     const hapusEntry = (kode, index) => {
-        if (!window.confirm('Hapus entry ini?')) return;
+        if (!window.confirm('Hapus catatan ini?')) return;
         setSending(true);
         router.post(route('presensi.piket.hapus'), { kode, index }, { preserveScroll: true, onFinish: () => setSending(false) });
     };
@@ -1266,7 +1266,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
     const HapusBtn = ({ kode, index }) => submitted ? null : (
         <button
             type="button"
-            aria-label="Hapus entry"
+            aria-label="Hapus catatan"
             disabled={sending}
             onClick={() => hapusEntry(kode, index)}
             className="ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 active:scale-95 disabled:opacity-50"
@@ -1278,6 +1278,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
     return (
         <MobileLayout user={auth.user}>
             <Head title="Laporan Piket" />
+            <div className="mx-auto w-full min-w-0 max-w-2xl pb-6 [&_button]:touch-manipulation [&_button]:select-none [&_input]:text-base [&_select]:text-base [&_textarea]:text-base">
 
             <div className="mb-5 px-1">
                 <Link href={route('presensi.dashboard')} className="mb-2 inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors active:scale-95">
@@ -1306,9 +1307,6 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                         <p className="text-sm font-bold text-slate-900">{doneCount} dari {wajib.length} tugas selesai</p>
                         {v2 && roundTotal > 0 && <p className="mt-0.5 text-xs font-medium text-slate-600">Fase {roundDone} dari {roundTotal} selesai</p>}
                     </div>
-                    {v2 && roundTotal > 0 && (
-                        <p className="mt-0.5 text-xs font-semibold text-slate-600">Item {doneCount}/{wajib.length} · Fase {roundDone}/{roundTotal}</p>
-                    )}
                     {submitted && <Badge tone="emerald" icon={CheckCircle2}>Terkirim</Badge>}
                 </div>
                 <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Progres checklist piket" aria-valuemin={0} aria-valuemax={wajib.length} aria-valuenow={doneCount} aria-valuetext={`${doneCount} dari ${wajib.length} selesai`}>
@@ -1334,7 +1332,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                             <p className="break-words"><span className="font-bold text-text-primary">Kelas belum diabsen:</span> {missingAbsen.join(', ')}</p>
                         )}
                         {pendingRounds.length > 0 && (
-                            <p className="break-words"><span className="font-bold text-text-primary">Penghalang:</span> {pendingRounds.map((r) => `Fase ${r.putaran} (${r.jendela_mulai}-${r.jendela_selesai})`).join(', ')} belum selesai</p>
+                            <p className="break-words"><span className="font-bold text-text-primary">Perlu diselesaikan:</span> {pendingRounds.map((r) => `Fase ${r.putaran} (${r.jendela_mulai}-${r.jendela_selesai})`).join(', ')} belum selesai</p>
                         )}
                         {pendingPos.length > 0 && (
                             <p className="break-words"><span className="font-bold text-text-primary">Pos belum:</span> {pendingPos.join(', ')}</p>
@@ -1362,7 +1360,8 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
 
             {v2 && team.length > 0 && (
                 <Card className="mb-4">
-                    <p className="text-sm font-bold text-slate-800">Tim piket</p>
+                    <details>
+                    <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold text-slate-800">Tim piket · lihat anggota dan progres</summary>
                     <ul className="mt-2 space-y-1.5">
                         {team.map((t) => (
                             <li key={t.pegawai_id} className="flex items-start justify-between gap-3 text-sm leading-relaxed text-slate-700">
@@ -1374,6 +1373,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                             </li>
                         ))}
                     </ul>
+                    </details>
                 </Card>
             )}
 
@@ -1512,7 +1512,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                                 <option value="lainnya">Lainnya</option>
                                             </select>
                                             <div className="flex gap-2">
-                                                <input value={absenForm.keterangan_absen} onChange={(e) => setAbsenForm({ ...absenForm, keterangan_absen: e.target.value })} placeholder="Keterangan tambahan" className={`${inputCls} flex-1`} maxLength={255} aria-label="Keterangan" />
+                                                <input value={absenForm.keterangan_absen} onChange={(e) => setAbsenForm({ ...absenForm, keterangan_absen: e.target.value })} placeholder="Keterangan tambahan" className={`${inputCls} min-w-0 flex-1`} maxLength={255} aria-label="Keterangan" />
                                                 <button
                                                     type="button"
                                                     disabled={sending || !absenForm.keterangan_absen.trim() || !absenForm.status_absen || (!absenForm.guru_pegawai_id && !absenForm.nama_guru.trim())}
@@ -1550,7 +1550,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                         <Card className="space-y-4">
                             {v2 && areaRounds.length > 0 && (
                                 <div id="fase-area" className="scroll-mt-24 space-y-2 border-b border-slate-100 pb-3">
-                                    <p className="text-sm font-bold text-slate-800">Fase keliling area</p>
+                                    <p className="text-sm font-bold text-slate-800">Putaran keliling area</p>
                                     {areaRounds.map((r) => (
                                         <RoundCard key={r.id} round={r} hhmm={hhmm} sending={sending} onDone={kirimRound} />
                                     ))}
@@ -1598,7 +1598,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                             </div>
                                         )}
                                         {kkManual && (
-                                            <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
+                                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                                                 <div>
                                                     <label htmlFor="kk-kelas" className={labelCls}>Kelas</label>
                                                     <input id="kk-kelas" value={kkForm.kelas} onChange={(e) => setKkForm({ ...kkForm, kelas: e.target.value })} placeholder="cth. VII-A" className={inputCls} maxLength={100} />
@@ -1695,7 +1695,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                 <p className="text-sm font-bold text-slate-800">Insiden</p>
                                 {!done('insiden') && kbmMulai && (
                                     <div className="mt-2 space-y-2">
-                                        <div className="grid grid-cols-2 gap-2">
+                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                             <div>
                                                 <label htmlFor="ins-jenis" className={labelCls}>Jenis</label>
                                                 <input id="ins-jenis" value={insidenForm.jenis_insiden} onChange={(e) => setInsidenForm({ ...insidenForm, jenis_insiden: e.target.value })} placeholder="cth. Sakit" className={inputCls} maxLength={100} />
@@ -1750,6 +1750,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                     </section>
                 </div>
             )}
+            </div>
         </MobileLayout>
     );
 }
