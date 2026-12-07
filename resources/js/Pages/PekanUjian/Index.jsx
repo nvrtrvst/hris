@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import AdminShell from '@/Layouts/AdminShell';
 import EmptyState from '@/Components/AdminUI/ui/EmptyState';
 import { Button, Card, PageHeader, Select } from '@/Components/AdminUI';
-import { Head, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import { CalendarRange, Pencil, Plus, Trash2 } from 'lucide-react';
 import Modal from '@/Components/Modal';
 
@@ -21,9 +21,17 @@ const fmtTanggal = (iso) => {
     return `${d}/${m}/${y}`;
 };
 
-export default function Index({ auth, periods, units }) {
+const HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
+export default function Index({ auth, periods, units, tab = 'periode', selectedPeriodId = null, pengawas = [], canManageJadwal = false }) {
     const [showModal, setShowModal] = useState(false);
     const [editing, setEditing] = useState(null);
+    const selectedPeriod = periods.find((period) => period.id === Number(selectedPeriodId));
+    const hariDenganJadwal = HARI.filter((hari) => pengawas.some((item) => item.hari === hari));
+    const showTab = (nextTab, periodeId = selectedPeriodId) => router.get(route('pekan-ujian.index'), {
+        tab: nextTab,
+        ...(nextTab === 'jadwal' && periodeId ? { periode_id: periodeId } : {}),
+    }, { preserveScroll: true });
 
     const form = useForm({
         unit_sekolah_id: units.length === 1 ? String(units[0].id) : '',
@@ -84,14 +92,54 @@ export default function Index({ auth, periods, units }) {
                     eyebrow="Penjadwalan"
                     title="Pekan Ujian"
                     description="Selama pekan UAS, jadwal mengajar tidak aktif dan penugasan pengawas menjadi jadwal utama."
-                    actions={
+                    actions={canManageJadwal && tab === 'periode' ?
                         <Button onClick={openCreate}>
                             <Plus className="h-4 w-4" /> Tambah Pekan UAS
                         </Button>
-                    }
+                    : null}
                 />
 
-                <Card className="overflow-hidden">
+                <nav className="flex gap-2 border-b border-border" aria-label="Tampilan Pekan UAS">
+                    {[['periode', 'Periode UAS'], ['jadwal', 'Jadwal Pengawas']].map(([value, label]) => (
+                        <button key={value} type="button" aria-pressed={tab === value} onClick={() => showTab(value)}
+                            className={`min-h-11 px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tab === value ? 'border-b-2 border-primary text-primary' : 'text-text-secondary hover:text-primary'}`}>
+                            {label}
+                        </button>
+                    ))}
+                </nav>
+
+                {tab === 'jadwal' && (
+                    <section aria-label="Jadwal Pengawas" className="space-y-4">
+                        {periods.length > 0 && (
+                            <div className="max-w-md">
+                                <label htmlFor="periode-jadwal" className="mb-1 block text-sm font-semibold text-text-primary">Pekan UAS</label>
+                                <Select id="periode-jadwal" value={selectedPeriodId ?? ''} onChange={(event) => showTab('jadwal', event.target.value)}>
+                                    {periods.map((period) => <option key={period.id} value={period.id}>{period.unit_sekolah?.singkatan} · {period.nama} ({fmtTanggal(period.tanggal_mulai)}–{fmtTanggal(period.tanggal_selesai)})</option>)}
+                                </Select>
+                            </div>
+                        )}
+                        {selectedPeriod && <p className="text-sm text-text-secondary">{pengawas.length} tugas pengawas · {selectedPeriod.unit_sekolah?.nama}. Jadwal berulang tiap hari yang sama selama periode.</p>}
+                        {pengawas.length === 0 ? (
+                            <Card><EmptyState icon={CalendarRange} title="Belum ada jadwal pengawas" description="Pilih pekan UAS lain atau tambahkan tugas pengawas dari menu Jadwal." /></Card>
+                        ) : hariDenganJadwal.map((hari) => (
+                            <Card key={hari} className="overflow-hidden p-0">
+                                <h2 className="border-b border-border bg-surface px-4 py-3 text-sm font-bold text-text-primary">{hari}</h2>
+                                <div className="divide-y divide-border">
+                                    {pengawas.filter((item) => item.hari === hari).map((item) => (
+                                        <div key={item.id} className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
+                                            <span className="font-mono font-semibold text-primary">{item.jam_mulai}–{item.jam_selesai}</span>
+                                            <span className="font-semibold text-text-primary">{item.pegawai || 'Pegawai tidak tersedia'}</span>
+                                            <span className="text-text-secondary">Ruang {item.ruang || 'belum diisi'}</span>
+                                            {canManageJadwal && <Link href={route('jadwal.edit', item.id)} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Edit jadwal</Link>}
+                                        </div>
+                                    ))}
+                                </div>
+                            </Card>
+                        ))}
+                    </section>
+                )}
+
+                {tab === 'periode' && <Card className="overflow-hidden">
                     {periods.length === 0 ? (
                         <EmptyState
                             icon={CalendarRange}
@@ -133,7 +181,7 @@ export default function Index({ auth, periods, units }) {
                                                     </span>
                                                 </td>
                                                 <td className="whitespace-nowrap px-5 py-4">
-                                                    <div className="flex items-center justify-end gap-1">
+                                                    {canManageJadwal && <div className="flex items-center justify-end gap-1">
                                                         <button
                                                             type="button"
                                                             onClick={() => openEdit(period)}
@@ -154,7 +202,7 @@ export default function Index({ auth, periods, units }) {
                                                                 <Trash2 className="h-4 w-4" />
                                                             </button>
                                                         )}
-                                                    </div>
+                                                    </div>}
                                                 </td>
                                             </tr>
                                         );
@@ -163,7 +211,7 @@ export default function Index({ auth, periods, units }) {
                             </table>
                         </div>
                     )}
-                </Card>
+                </Card>}
             </div>
 
             <Modal show={showModal} onClose={() => setShowModal(false)} maxWidth="lg">

@@ -77,6 +77,39 @@ class PekanUjianTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_jadwal_pengawas_tampil_dalam_pekan_uas_unit_yang_berwenang(): void
+    {
+        $admin = User::factory()->create(['unit_sekolah_id' => $this->unit->id]);
+        $admin->assignRole('admin_unit');
+        $pekan = PekanUjian::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'nama' => 'UAS Ganjil',
+            'tanggal_mulai' => '2026-12-07',
+            'tanggal_selesai' => '2026-12-11',
+        ]);
+        $jadwal = $this->jadwal('Senin', '08:00:00', '09:30:00', 'pengawas_ujian', $pekan->id);
+        $jadwal->update(['kelas_label' => 'Laswiningrat']);
+        $unitLain = UnitSekolah::create(['nama' => 'SD Lain', 'singkatan' => 'SDL']);
+        $pekanLain = PekanUjian::create([
+            'unit_sekolah_id' => $unitLain->id,
+            'nama' => 'UAS Unit Lain',
+            'tanggal_mulai' => '2026-12-07',
+            'tanggal_selesai' => '2026-12-11',
+        ]);
+
+        $this->actingAs($admin, 'web_admin')
+            ->get(route('pekan-ujian.index', ['tab' => 'jadwal', 'periode_id' => $pekan->id]))
+            ->assertInertia(fn ($page) => $page
+                ->component('PekanUjian/Index')
+                ->where('tab', 'jadwal')
+                ->where('pengawas.0.pegawai', $this->guru->nama_lengkap)
+                ->where('pengawas.0.ruang', 'Laswiningrat'));
+        $this->get(route('pekan-ujian.index', ['tab' => 'jadwal', 'periode_id' => $pekanLain->id]))
+            ->assertInertia(fn ($page) => $page
+                ->where('selectedPeriodId', $pekan->id)
+                ->has('periods', 1));
+    }
+
     public function test_jadwal_efektif_menyembunyikan_mengajar_dan_menampilkan_pengawas(): void
     {
         $pekan = PekanUjian::create([
