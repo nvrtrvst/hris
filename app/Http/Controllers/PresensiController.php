@@ -1058,20 +1058,9 @@ class PresensiController extends Controller
                 return true;
             }
             $primaryState = $states->get((int) $unit->id);
-            $hari = $date->locale('id')->translatedFormat('l');
-            if ($primaryState === UasDutyCalendar::LIBUR) {
-                $adaJadwalUnitLain = $pegawai->jadwals->contains(fn ($jadwal) => (int) $jadwal->unit_sekolah_id !== (int) $unit->id
-                    && $jadwal->hari === $hari
-                    && $jadwal->jenis_jadwal !== 'piket'
-                    && UasDutyCalendar::state($uasCalendar, $pegawai->id, $jadwal->unit_sekolah_id, $date) === null
-                );
-                if ($adaJadwalUnitLain) {
-                    return true;
-                }
-
-                continue;
+            if ($primaryState === UasDutyCalendar::KANTOR) {
+                return true;
             }
-
             $tanggalAktifNonLibur = true;
         }
 

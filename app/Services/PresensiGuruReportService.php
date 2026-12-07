@@ -93,20 +93,18 @@ class PresensiGuruReportService
             }
 
             $date = $cursor->toDateString();
-            if (UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $date) === UasDutyCalendar::LIBUR) {
-                continue;
-            }
+            $uasKantor = UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $date) === UasDutyCalendar::KANTOR;
             $dayName = $cursor->locale('id')->translatedFormat('l');
             $modeHanyaJadwal = $pegawai->presensiHanyaJadwalPada($cursor);
             $scheduled = $jadwals->where('hari', $dayName);
             $dayRowsForGate = $presensis->get($date, collect());
 
-            if ($modeHanyaJadwal && $scheduled->isEmpty()
+            if ($modeHanyaJadwal && ! $uasKantor && $scheduled->isEmpty()
                 && $dayRowsForGate->isEmpty() && ! isset($izinMap[$date])) {
                 continue;
             }
 
-            if (! $modeHanyaJadwal && ! in_array($dayName, $workingDays, true)) {
+            if (! in_array($dayName, $workingDays, true) && ($uasKantor || ! $modeHanyaJadwal)) {
                 continue;
             }
 
@@ -115,8 +113,8 @@ class PresensiGuruReportService
             }
 
             $dayRows = $presensis->get($date, collect());
-            $scheduledIds = $scheduled->pluck('id')->unique()->map(fn ($id) => (int) $id)->all();
-            $dayPeriods = $periodsByDay->get($dayName, ['schedule_periods' => [], 'period_count' => 0]);
+            $scheduledIds = $uasKantor ? [] : $scheduled->pluck('id')->unique()->map(fn ($id) => (int) $id)->all();
+            $dayPeriods = $uasKantor ? ['schedule_periods' => [], 'period_count' => 0] : $periodsByDay->get($dayName, ['schedule_periods' => [], 'period_count' => 0]);
             $actual = $dayRows->filter(fn (Presensi $row) => $row->jadwal_id
                 && in_array((int) $row->jadwal_id, $scheduledIds, true)
                 && in_array($row->status, ['hadir', 'telat'], true));
@@ -149,7 +147,7 @@ class PresensiGuruReportService
             );
             $ph = $attendanceWeight === null ? null : (int) round($attendanceWeight * 100);
             $arrival = $this->earliest($dayRows, 'jam_masuk');
-            $firstLessonStart = $scheduled->pluck('jam_mulai')->filter()->sort()->first();
+            $firstLessonStart = $uasKantor ? null : $scheduled->pluck('jam_mulai')->filter()->sort()->first();
 
             $slots = [];
             foreach ($actualIds as $jadwalId) {

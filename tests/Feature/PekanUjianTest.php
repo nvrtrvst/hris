@@ -10,6 +10,7 @@ use App\Models\Pegawai;
 use App\Models\PekanUjian;
 use App\Models\Penggajian;
 use App\Models\Presensi;
+use App\Models\UnitPresensiModeHistory;
 use App\Models\UnitSekolah;
 use App\Models\User;
 use Carbon\Carbon;
@@ -160,7 +161,7 @@ class PekanUjianTest extends TestCase
         ]);
     }
 
-    public function test_guru_tanpa_jadwal_mengawas_libur_dan_tidak_dibuatkan_alpa_kantor(): void
+    public function test_guru_tanpa_jadwal_mengawas_wajib_kantor_dan_dibuatkan_alpa(): void
     {
         Carbon::setTestNow('2026-11-02 07:00:00');
         Cache::flush();
@@ -178,15 +179,130 @@ class PekanUjianTest extends TestCase
             ->assertInertia(fn ($page) => $page
                 ->component('Mobile/Absen')
                 ->where('jadwals', fn ($rows) => collect($rows)->isEmpty())
-                ->where('liburUas', true)
-                ->where('officeAttendance', false));
+                ->where('uasKantor', true)
+                ->where('officeAttendance', true));
 
         $this->artisan('presensi:finalize-alpa', ['--date' => '2026-11-02'])->assertSuccessful();
-        $this->assertDatabaseMissing('presensi', ['pegawai_id' => $this->guru->id, 'tanggal' => '2026-11-02', 'status' => 'alpa']);
+        $this->assertDatabaseHas('presensi', ['pegawai_id' => $this->guru->id, 'tanggal' => '2026-11-02', 'tipe_presensi' => 'kantor', 'status' => 'alpa']);
         Carbon::setTestNow();
     }
 
-    public function test_reconcile_hanya_menghapus_alpa_otomatis_saat_libur_uas(): void
+    public function test_guru_mode_hanya_jadwal_tetap_wajib_kantor_saat_uas(): void
+    {
+        Carbon::setTestNow('2026-11-02 07:00:00');
+        UnitPresensiModeHistory::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'mode' => UnitPresensiModeHistory::MODE_HANYA_JADWAL,
+            'berlaku_mulai' => '2026-11-01',
+        ]);
+        PekanUjian::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'nama' => 'UAS Ganjil',
+            'tanggal_mulai' => '2026-11-02',
+            'tanggal_selesai' => '2026-11-06',
+        ]);
+
+        $this->actingAs($this->guru->user, 'web_mobile')
+            ->get(route('presensi.absen'))
+            ->assertInertia(fn ($page) => $page
+                ->component('Mobile/Absen')
+                ->where('uasKantor', true)
+                ->where('officeAttendance', true));
+
+        $this->artisan('presensi:finalize-alpa', ['--date' => '2026-11-02'])->assertSuccessful();
+        $this->assertDatabaseHas('presensi', [
+            'pegawai_id' => $this->guru->id,
+            'tanggal' => '2026-11-02',
+            'tipe_presensi' => 'kantor',
+            'status' => 'alpa',
+        ]);
+        Carbon::setTestNow();
+    }
+
+    public function test_guru_tanpa_jadwal_mengawas_tetap_bisa_presensi_kantor(): void
+    {
+        Carbon::setTestNow('2026-11-02 07:00:00');
+        Cache::flush();
+        PekanUjian::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'nama' => 'UAS Ganjil',
+            'tanggal_mulai' => '2026-11-02',
+            'tanggal_selesai' => '2026-11-06',
+        ]);
+        $this->jadwal('Senin', '07:00:00', '07:45:00', 'mengajar');
+
+        $this->actingAs($this->guru->user, 'web_mobile')
+            ->get(route('presensi.absen'))
+            ->assertInertia(fn ($page) => $page
+                ->component('Mobile/Absen')
+                ->where('officeAttendance', true));
+
+        $image = imagecreatetruecolor(320, 240);
+        imagefilledrectangle($image, 0, 0, 320, 240, imagecolorallocate($image, 20, 80, 60));
+        ob_start();
+        imagepng($image);
+        $photo = ob_get_clean();
+        imagedestroy($image);
+
+        $this->actingAs($this->guru->user, 'web_mobile')
+            ->postJson(route('presensi.absen.store'), [
+                'tipe' => 'masuk',
+                'foto' => 'data:image/png;base64,'.base64_encode($photo),
+                'latitude' => -6.2,
+                'longitude' => 106.8,
+                'accuracy' => 15,
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->assertDatabaseHas('presensi', [
+            'pegawai_id' => $this->guru->id,
+            'tanggal' => '2026-11-02',
+            'tipe_presensi' => 'kantor',
+            'status' => 'hadir',
+        ]);
+        Carbon::setTestNow();
+    }
+
+    public function test_guru_tetap_tanpa_jadwal_mengawas_bisa_presensi_harian(): void
+    {
+        Carbon::setTestNow('2026-11-02 07:00:00');
+        PekanUjian::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'nama' => 'UAS Ganjil',
+            'tanggal_mulai' => '2026-11-02',
+            'tanggal_selesai' => '2026-11-06',
+        ]);
+        $this->jadwal('Senin', '07:00:00', '07:45:00', 'mengajar');
+
+        $image = imagecreatetruecolor(320, 240);
+        imagefilledrectangle($image, 0, 0, 320, 240, imagecolorallocate($image, 20, 80, 60));
+        ob_start();
+        imagepng($image);
+        $photo = ob_get_clean();
+        imagedestroy($image);
+
+        $this->actingAs($this->guru->user, 'web_mobile')
+            ->postJson(route('presensi.absen.tetap'), [
+                'tipe' => 'masuk',
+                'foto' => 'data:image/png;base64,'.base64_encode($photo),
+                'latitude' => -6.2,
+                'longitude' => 106.8,
+                'accuracy' => 15,
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->assertDatabaseHas('presensi', [
+            'pegawai_id' => $this->guru->id,
+            'tanggal' => '2026-11-02',
+            'tipe_presensi' => 'kantor',
+            'status' => 'hadir',
+        ]);
+        Carbon::setTestNow();
+    }
+
+    public function test_perintah_reconcile_lama_tidak_menghapus_alpa_uas(): void
     {
         $pekan = PekanUjian::create([
             'unit_sekolah_id' => $this->unit->id,
@@ -222,11 +338,11 @@ class PekanUjianTest extends TestCase
             $row->save();
         }
 
-        $this->artisan('presensi:reconcile-uas-libur')->expectsOutputToContain('1 alpa otomatis teridentifikasi')->assertSuccessful();
+        $this->artisan('presensi:reconcile-uas-libur')->expectsOutputToContain('Alpa otomatis tidak dihapus')->assertSuccessful();
         $this->assertDatabaseHas('presensi', ['id' => $otomatisLibur->id]);
 
         $this->artisan('presensi:reconcile-uas-libur', ['--apply' => true])->assertSuccessful();
-        $this->assertDatabaseMissing('presensi', ['id' => $otomatisLibur->id]);
+        $this->assertDatabaseHas('presensi', ['id' => $otomatisLibur->id]);
         $this->assertDatabaseHas('presensi', ['id' => $otomatisMengawas->id]);
         $this->assertDatabaseHas('presensi', ['id' => $manual->id]);
     }

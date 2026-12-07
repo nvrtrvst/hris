@@ -111,10 +111,6 @@ class KpiMetricsService
             $unitWorkingDates = [];
             foreach ($dates as $date) {
                 $carbon = Carbon::parse($date);
-                $uasState = UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $carbon);
-                if ($uasState === UasDutyCalendar::LIBUR) {
-                    continue;
-                }
                 if (isset($nationalHolidays[$date])
                     || isset($unitHolidays[$unit->id][$date])
                     || isset($leaveDates[$pegawai->id][$date])) {
@@ -162,7 +158,8 @@ class KpiMetricsService
                 $hanyaJadwal = $pegawai->isPendidik()
                     && $unit->modePresensiPada($date) === UnitPresensiModeHistory::MODE_HANYA_JADWAL;
                 if ($hanyaJadwal) {
-                    if (isset($scheduledMengajarDates[$date]) || isset($scheduledUasDutyDates[$date])) {
+                    if (isset($scheduledMengajarDates[$date]) || isset($scheduledUasDutyDates[$date])
+                        || (isset($unitWorkingSet[$date]) && UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $date) === UasDutyCalendar::KANTOR)) {
                         $expected[$date] = true;
                     }
 

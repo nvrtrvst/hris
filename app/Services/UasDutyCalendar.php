@@ -11,11 +11,11 @@ use Illuminate\Support\Collection;
 
 /**
  * Calendar of per-unit UAS obligations for educators.
- * Missing supervisor assignment during an active exam period means leave.
+ * Missing supervisor assignment during an active exam period requires office attendance.
  */
 class UasDutyCalendar
 {
-    public const LIBUR = 'libur';
+    public const KANTOR = 'kantor';
 
     public const MENGAWAS = 'mengawas';
 
@@ -95,7 +95,7 @@ class UasDutyCalendar
 
                     $states[(string) $pegawai->id][(string) $unitId][$date->toDateString()] = $hasAssignment
                         ? self::MENGAWAS
-                        : self::LIBUR;
+                        : self::KANTOR;
                 }
             }
         }

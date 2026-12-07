@@ -49,25 +49,6 @@ class FinalizeAlpa extends Command
             foreach ($targets as $target) {
                 $hariTarget = $hariIndo[$target->format('l')];
                 $tanggal = $target->format('Y-m-d');
-                $offUasUnitIds = collect($unitIds)
-                    ->filter(fn (int $unitId) => UasDutyCalendar::state($uasCalendar, $pegawai->id, $unitId, $target) === UasDutyCalendar::LIBUR)
-                    ->values();
-
-                if ($offUasUnitIds->isNotEmpty()) {
-                    Presensi::query()
-                        ->where('pegawai_id', $pegawai->id)
-                        ->whereDate('tanggal', $tanggal)
-                        ->whereIn('unit_sekolah_id', $offUasUnitIds)
-                        ->where('status', 'alpa')
-                        ->where('keterangan', 'Tidak hadir (otomatis)')
-                        ->delete();
-                }
-
-                if ($unitIds !== [] && $offUasUnitIds->count() === count($unitIds)) {
-                    $skipped++;
-
-                    continue;
-                }
                 // Hanya hari kerja unit (Senin–Jumat, + Sabtu/Minggu bila unit
                 // beroperasi) yang bisa alpa; kecuali pegawai punya jadwal di
                 // hari itu (mis. jadwal tetap berjalan walau unit libur).
@@ -80,8 +61,7 @@ class FinalizeAlpa extends Command
                 $punyaJadwalHari = $jadwalsEfektif->contains(fn ($j) => $j->hari === $hariTarget);
                 $unitHari = $pegawai->units
                     ->sortByDesc(fn ($unit) => (bool) ($unit->pivot->is_primary ?? false))
-                    ->first(fn ($unit) => ! $offUasUnitIds->contains((int) $unit->id))
-                    ?? $pegawai->unitUtama();
+                    ->first() ?? $pegawai->unitUtama();
                 if (! $punyaJadwalHari && ! in_array($hariTarget, Pegawai::hariKerjaUnit($unitHari), true)) {
                     continue;
                 }
@@ -132,7 +112,8 @@ class FinalizeAlpa extends Command
                         fn ($j) => $j->hari === $hariTarget
                             && in_array($j->jenis_jadwal, ['mengajar', 'piket', 'pengawas_ujian'], true)
                     );
-                    if (! $adaJadwalWajib) {
+                    $uasKantor = $unitHari && UasDutyCalendar::state($uasCalendar, $pegawai->id, $unitHari->id, $target) === UasDutyCalendar::KANTOR;
+                    if (! $adaJadwalWajib && ! $uasKantor) {
                         $skipped++;
 
                         continue;
@@ -173,21 +154,21 @@ class FinalizeAlpa extends Command
                 }
 
                 // Piket-only pada mode hanya-jadwal tidak membuat alpa kantor.
-                if ($modeHanyaJadwal) {
+                if ($modeHanyaJadwal && ! ($unitHari && UasDutyCalendar::state($uasCalendar, $pegawai->id, $unitHari->id, $target) === UasDutyCalendar::KANTOR)) {
                     $skipped++;
 
                     continue;
                 }
 
-                // Guru tidak tetap tanpa jadwal → bukan alpa, skip total.
-                if (! $pegawai->wajib_kantor) {
+                // Di luar UAS, guru tidak tetap tanpa jadwal tidak wajib kantor.
+                if (! $pegawai->wajib_kantor && ! ($unitHari && UasDutyCalendar::state($uasCalendar, $pegawai->id, $unitHari->id, $target) === UasDutyCalendar::KANTOR)) {
                     $skipped++;
 
                     continue;
                 }
 
                 // Tak ada jadwal sama sekali -> alpa kehadiran (kantor).
-                $unitId = $this->resolveUnitId($pegawai, $offUasUnitIds->all());
+                $unitId = $this->resolveUnitId($pegawai);
                 if (! $unitId) {
                     $skipped++;
 

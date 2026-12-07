@@ -227,7 +227,7 @@ class HariKerja
             $uasCalendar = app(UasDutyCalendar::class)->forEmployees(collect([$pegawai]), [(int) $unit->id], $start, $end);
         }
         $uasForUnit = $uasCalendar[(string) $pegawai->id][(string) $unit->id] ?? [];
-        $uasOffDates = array_keys(array_filter($uasForUnit, fn (string $state) => $state === UasDutyCalendar::LIBUR));
+        $uasKantorDates = array_keys(array_filter($uasForUnit, fn (string $state) => $state === UasDutyCalendar::KANTOR));
         $uasDutyDates = array_keys(array_filter($uasForUnit, fn (string $state) => $state === UasDutyCalendar::MENGAWAS));
 
         $isPendidik = $pegawai->isPendidik();
@@ -268,14 +268,12 @@ class HariKerja
                 $mode = $segment['mode'];
                 $scheduledDates = self::scheduledDates($segmentStart, $segmentEnd, $scheduledDays, $unit, $holidayMap);
                 $workDates = self::workDates($segmentStart, $segmentEnd, $unit, $holidayMap);
-                $offDateSet = array_flip($uasOffDates);
-                $scheduledDates = array_values(array_filter($scheduledDates, fn (string $date) => ! isset($offDateSet[$date])));
-                $workDates = array_values(array_filter($workDates, fn (string $date) => ! isset($offDateSet[$date])));
+                $uasKantorInSegment = array_values(array_intersect($workDates, $uasKantorDates));
                 $uasDutyInSegment = array_values(array_filter(
                     $uasDutyDates,
                     fn (string $date) => $date >= $segmentStart->toDateString() && $date <= $segmentEnd->toDateString()
                 ));
-                $scheduledDates = array_values(array_unique([...$scheduledDates, ...$uasDutyInSegment]));
+                $scheduledDates = array_values(array_unique([...$scheduledDates, ...$uasDutyInSegment, ...$uasKantorInSegment]));
                 $workDates = array_values(array_unique([...$workDates, ...$uasDutyInSegment]));
                 sort($scheduledDates);
                 sort($workDates);
