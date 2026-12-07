@@ -108,18 +108,22 @@ class AbsenSiswaService
         return $rows;
     }
 
-    public static function normalizeLabel(string $label): string
+    public static function normalizeLabel(?string $label): string
     {
-        return preg_replace('/[^a-z0-9]+/i', '', strtolower($label)) ?? '';
+        return preg_replace('/[^a-z0-9]+/i', '', strtolower($label ?? '')) ?? '';
     }
 
     /** @param list<string> $allowed */
-    public static function labelDiizinkan(array $allowed, string $label): bool
+    public static function labelDiizinkan(array $allowed, ?string $label): bool
     {
         $target = self::normalizeLabel($label);
+        if ($target === '') {
+            return false;
+        }
 
         foreach ($allowed as $item) {
-            if (self::normalizeLabel($item) === $target) {
+            $normalizedItem = self::normalizeLabel(is_string($item) ? $item : null);
+            if ($normalizedItem !== '' && $normalizedItem === $target) {
                 return true;
             }
         }
