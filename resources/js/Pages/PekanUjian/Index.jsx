@@ -26,8 +26,15 @@ const HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 export default function Index({ auth, periods, units, tab = 'periode', selectedPeriodId = null, pengawas = [], canManageJadwal = false }) {
     const [showModal, setShowModal] = useState(false);
     const [editing, setEditing] = useState(null);
+    const [search, setSearch] = useState('');
+    const [selectedDay, setSelectedDay] = useState('');
+    const visiblePengawas = React.useMemo(() => {
+        const query = search.trim().toLocaleLowerCase('id');
+        return pengawas.filter((item) => (!selectedDay || item.hari === selectedDay)
+            && (!query || `${item.pegawai || ''} ${item.ruang || ''}`.toLocaleLowerCase('id').includes(query)));
+    }, [pengawas, search, selectedDay]);
     const selectedPeriod = periods.find((period) => period.id === Number(selectedPeriodId));
-    const hariDenganJadwal = HARI.filter((hari) => pengawas.some((item) => item.hari === hari));
+    const hariDenganJadwal = HARI.filter((hari) => visiblePengawas.some((item) => item.hari === hari));
     const showTab = (nextTab, periodeId = selectedPeriodId) => router.get(route('pekan-ujian.index'), {
         tab: nextTab,
         ...(nextTab === 'jadwal' && periodeId ? { periode_id: periodeId } : {}),
@@ -87,11 +94,11 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
         <AdminShell user={auth.user} header={<h2 className="page-title">Pekan UAS</h2>}>
             <Head title="Pekan UAS" />
 
-            <div className="mx-auto w-full max-w-7xl space-y-5">
+            <div className="mx-auto w-full space-y-5">
                 <PageHeader
                     eyebrow="Penjadwalan"
                     title="Pekan Ujian"
-                    description="Selama pekan UAS, jadwal mengajar tidak aktif dan penugasan pengawas menjadi jadwal utama."
+                    description="Atur tanggal ujian dan lihat siapa yang mengawas di setiap ruang."
                     actions={canManageJadwal && tab === 'periode' ?
                         <Button onClick={openCreate}>
                             <Plus className="h-4 w-4" /> Tambah Pekan UAS
@@ -118,6 +125,21 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
                                 </Select>
                             </div>
                         )}
+                        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                            <div>
+                                <label htmlFor="cari-pengawas" className="mb-1 block text-sm font-semibold">Cari pengawas atau ruang</label>
+                                <input id="cari-pengawas" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Ketik nama pengawas atau ruang" className={inputClass} />
+                            </div>
+                            <div>
+                                <label htmlFor="hari-pengawas" className="mb-1 block text-sm font-semibold">Hari</label>
+                                <Select id="hari-pengawas" value={selectedDay} onChange={(event) => setSelectedDay(event.target.value)}>
+                                    <option value="">Semua hari</option>
+                                    {HARI.map((hari) => <option key={hari}>{hari}</option>)}
+                                </Select>
+                            </div>
+                        </div>
+                        <p role="status" className="text-sm text-text-secondary">Menampilkan {visiblePengawas.length} dari {pengawas.length} penugasan. Satu penugasan berarti satu pengawas di satu ruang pada jam yang tercantum.</p>
+                        {pengawas.length > 0 && visiblePengawas.length === 0 && <Card className="p-5"><p>Tidak ada jadwal yang cocok.</p><button type="button" className="mt-2 min-h-11 font-semibold text-primary underline" onClick={() => { setSearch(''); setSelectedDay(''); }}>Tampilkan semua jadwal</button></Card>}
                         {selectedPeriod && <p className="text-sm text-text-secondary">{pengawas.length} tugas pengawas · {selectedPeriod.unit_sekolah?.nama}. Jadwal berulang tiap hari yang sama selama periode.</p>}
                         {pengawas.length === 0 ? (
                             <Card><EmptyState icon={CalendarRange} title="Belum ada jadwal pengawas" description="Pilih pekan UAS lain atau tambahkan tugas pengawas dari menu Jadwal." /></Card>
@@ -125,7 +147,8 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
                             <Card key={hari} className="overflow-hidden p-0">
                                 <h2 className="border-b border-border bg-surface px-4 py-3 text-sm font-bold text-text-primary">{hari}</h2>
                                 <div className="divide-y divide-border">
-                                    {pengawas.filter((item) => item.hari === hari).map((item) => (
+                                    <div className="hidden grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)_auto] gap-4 bg-surface px-4 py-2 text-sm font-semibold sm:grid"><span>Jam</span><span>Pengawas</span><span>Ruang ujian</span>{canManageJadwal && <span>Ubah</span>}</div>
+                                    {visiblePengawas.filter((item) => item.hari === hari).sort((a, b) => a.jam_mulai.localeCompare(b.jam_mulai) || (a.ruang || '').localeCompare(b.ruang || '', 'id', { numeric: true })).map((item) => (
                                         <div key={item.id} className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
                                             <span className="font-mono font-semibold text-primary">{item.jam_mulai}–{item.jam_selesai}</span>
                                             <span className="font-semibold text-text-primary">{item.pegawai || 'Pegawai tidak tersedia'}</span>
