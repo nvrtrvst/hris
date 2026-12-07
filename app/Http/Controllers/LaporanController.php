@@ -875,20 +875,14 @@ class LaporanController extends Controller
                     $entries[$index]['pengajuan_izin'] = $izin->only(['id', 'status', 'jenis_izin']);
                 }
 
-                if (! empty($entry['guru_pegawai_id'])) {
-                    $entries[$index]['konflik_presensi'] = PiketPresensiService::conflict(
-                        (int) $entry['guru_pegawai_id'],
-                        (string) $lap['tanggal'],
-                        $entry['status_absen'] ?? null,
-                        $entry['created_at'] ?? null,
-                    );
-                }
             }
 
             $lap['items'][LaporanPiket::ITEM_CEK_ABSEN]['entries'] = $entries;
 
             return $lap;
         });
+
+        $laporan = PiketPresensiService::enrichReports($laporan);
 
         if ($status === 'draft' || $status === 'submitted') {
             $laporan = $laporan->where('status', $status)->values();

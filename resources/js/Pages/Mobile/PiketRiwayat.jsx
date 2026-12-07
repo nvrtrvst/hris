@@ -1,3 +1,4 @@
+import { PiketEvidence } from '@/Components/PiketObservation';
 import { useState } from 'react';
 import { Head, Link, usePage } from '@inertiajs/react';
 import { format, parseISO } from 'date-fns';
@@ -60,7 +61,7 @@ export default function PiketRiwayat({ riwayat = [], label = {} }) {
                                             <div>
                                                 <p className="font-bold">{label.cek_absen}:</p>
                                                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-slate-600">
-                                                    {items.cek_absen.entries.map((e, i) => <li key={i}>{e.nama_guru}: {e.keterangan}</li>)}
+                                                    {items.cek_absen.entries.map((e, i) => <li key={i}>{e.nama_guru}: {e.keterangan}<PiketEvidence entry={e} /></li>)}
                                                 </ul>
                                             </div>
                                         )}
@@ -69,7 +70,7 @@ export default function PiketRiwayat({ riwayat = [], label = {} }) {
                                                 <p className="font-bold">{label.kelas_kosong}:</p>
                                                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-slate-600">
                                                     {items.kelas_kosong.entries.map((e, i) => (
-                                                        <li key={i}>{e.kelas}{e.mapel ? `, ${e.mapel}` : ''} ({e.guru_nama}){e.ada_amanat ? `: ${e.detail_amanat}` : ''}</li>
+                                                        <li key={i}>{e.kelas}{e.mapel ? `, ${e.mapel}` : ''} ({e.guru_nama}){e.ada_amanat ? `: ${e.detail_amanat}` : ''}<PiketEvidence entry={e} /></li>
                                                     ))}
                                                 </ul>
                                             </div>

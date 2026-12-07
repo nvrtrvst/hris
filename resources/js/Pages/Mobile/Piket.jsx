@@ -1,3 +1,4 @@
+import { PiketEvidence } from '@/Components/PiketObservation';
 import { useEffect, useRef, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { format } from 'date-fns';
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 
 const ABSEN_STATUS_LABEL = {
+    tidak_terlihat: 'Guru tidak terlihat',
     sakit: 'Sakit',
     izin: 'Izin',
     cuti: 'Cuti',
@@ -997,7 +999,7 @@ function PosItem({ pos, log, sending, onSave }) {
     );
 }
 
-export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwalPiketHariIni = null, guruUnit = [], guruUnitAll = [], slotKosong = [], mapelUnit = [], absensiSiswa = [], siswaTersedia = true }) {
+export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwalPiketHariIni = null, guruUnit = [], guruUnitAll = [], jadwalGuru = [], slotKosong = [], mapelUnit = [], absensiSiswa = [], siswaTersedia = true }) {
     const { auth, flash = {}, errors = {} } = usePage().props;
     const now = useNowEveryMinute();
     const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -1006,7 +1008,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
     const [submitErr, setSubmitErr] = useState(null);
     const submitErrRef = useRef(null);
     const [terlambat, setTerlambat] = useState(0);
-    const [absenForm, setAbsenForm] = useState({ guru_pegawai_id: '', nama_guru: '', status_absen: '', keterangan_absen: '' });
+    const [absenForm, setAbsenForm] = useState({ guru_pegawai_id: '', nama_guru: '', slot_jadwal_id: '', status_absen: '', keterangan_absen: '' });
     const [absenManual, setAbsenManual] = useState(false);
     const [kkForm, setKkForm] = useState(() => ({ ...EMPTY_KK_FORM }));
     const [kkFormOpen, setKkFormOpen] = useState(false);
@@ -1419,12 +1421,12 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                             {tplAktif('cek_absen') && (
                             <div className="border-t border-slate-100 pt-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <p className="text-sm font-bold text-slate-800">Cek guru berhalangan</p>
+                                    <p className="text-sm font-bold text-slate-800">Catatan keberadaan guru</p>
                                     {(items.cek_absen?.entries ?? []).length > 0 && (
                                         <Badge tone="slate">{(items.cek_absen?.entries ?? []).length} catatan</Badge>
                                     )}
                                 </div>
-                                <p className="mt-1 text-xs text-slate-600">Cek pagi memulai sesi. Catatan guru yang berhalangan ditambahkan di bawah.</p>
+                                <p className="mt-1 text-xs text-slate-600">Catat yang Anda lihat. Jika alasan ketidakhadiran belum diketahui, pilih Guru tidak terlihat.</p>
                                 {!pagiOpen && !done('cek_absen') && (
                                     <p className="mt-1 text-xs text-slate-600">
                                         {hhmm > windows.pagi[1]
@@ -1448,20 +1450,18 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                         <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Sudah dicatat</p>
                                         <ul className="mt-1.5 space-y-1.5">
                                             {(items.cek_absen.entries ?? []).map((e, i) => {
-                                                const konflik = !e.verified_at && (e.validasi === 'perlu_cek' || e.konflik_presensi?.perlu_cek);
-                                                const catatan = e.validasi_catatan || e.konflik_presensi?.catatan;
 
                                                 return (
                                                     <li key={i} className="flex items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-emerald-50/50 px-3 py-2 text-xs text-slate-700">
-                                                        <span className="min-w-0">
+                                                        <div className="min-w-0">
                                                             <span className="font-bold">{e.nama_guru}</span>
                                                             <span className="text-slate-600"> · {e.created_at?.substring(0, 5)}</span>
                                                             <span className="mt-0.5 block text-slate-600">
                                                                 {e.status_absen ? `${ABSEN_STATUS_LABEL[e.status_absen] || e.status_absen} - ` : ''}{e.keterangan}
                                                             </span>
-                                                            {konflik && <span className="mt-0.5 block font-bold text-amber-700">Perlu dicek</span>}
-                                                            {konflik && catatan && <span className="mt-0.5 block text-amber-700">{catatan}</span>}
-                                                        </span>
+
+                                                            <PiketEvidence entry={e} />
+                                                        </div>
                                                         <HapusBtn kode="cek_absen" index={i} />
                                                     </li>
                                                 );
@@ -1472,7 +1472,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
 
                                 {done('cek_absen') && (
                                     <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                                        <p className="text-xs font-bold text-slate-800">Tambah guru berhalangan</p>
+                                        <p className="text-xs font-bold text-slate-800">Tambah catatan guru</p>
                                         <p className="mt-0.5 text-xs text-slate-600">Pilih guru dari daftar. Gunakan input manual hanya jika tidak ada di daftar.</p>
                                         <div className="mt-2 grid grid-cols-1 gap-2">
                                             <select
@@ -1481,11 +1481,11 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                                     const value = e.target.value;
                                                     if (value === 'manual') {
                                                         setAbsenManual(true);
-                                                        setAbsenForm({ ...absenForm, guru_pegawai_id: '', nama_guru: '' });
+                                                        setAbsenForm({ ...absenForm, guru_pegawai_id: '', nama_guru: '', slot_jadwal_id: '' });
                                                         return;
                                                     }
                                                     setAbsenManual(false);
-                                                    setAbsenForm({ ...absenForm, guru_pegawai_id: value, nama_guru: '' });
+                                                    setAbsenForm({ ...absenForm, guru_pegawai_id: value, nama_guru: '', slot_jadwal_id: '' });
                                                 }}
                                                 className={inputCls}
                                                 aria-label="Guru berhalangan"
@@ -1497,13 +1497,19 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                             {absenManual && (
                                                 <input value={absenForm.nama_guru} onChange={(e) => setAbsenForm({ ...absenForm, nama_guru: e.target.value })} placeholder="Nama guru (manual)" className={inputCls} maxLength={100} aria-label="Nama guru manual" />
                                             )}
+                                            {!absenManual && absenForm.guru_pegawai_id && <label className={labelCls}>Jadwal yang diperiksa (opsional)
+                                                <select value={absenForm.slot_jadwal_id || ''} onChange={e => setAbsenForm({ ...absenForm, slot_jadwal_id: e.target.value })} className={inputCls}>
+                                                    <option value="">Keberadaan umum di unit</option>
+                                                    {jadwalGuru.filter(j => String(j.pegawai_id) === String(absenForm.guru_pegawai_id)).map(j => <option key={j.id} value={j.id}>{j.kelas_label || 'Kelas belum diisi'} / {j.jam_mulai.slice(0, 5)}-{j.jam_selesai.slice(0, 5)}</option>)}
+                                                </select>
+                                            </label>}
                                             <select
                                                 value={absenForm.status_absen}
                                                 onChange={(e) => setAbsenForm({ ...absenForm, status_absen: e.target.value })}
                                                 className={inputCls}
                                                 aria-label="Status kehadiran guru"
                                             >
-                                                <option value="">Pilih status</option>
+                                                <option value="">Apa yang Anda temukan?</option><option value="tidak_terlihat">Guru tidak terlihat</option>
                                                 <option value="sakit">Sakit</option>
                                                 <option value="izin">Izin</option>
                                                 <option value="cuti">Cuti</option>
@@ -1512,7 +1518,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                                 <option value="lainnya">Lainnya</option>
                                             </select>
                                             <div className="flex gap-2">
-                                                <input value={absenForm.keterangan_absen} onChange={(e) => setAbsenForm({ ...absenForm, keterangan_absen: e.target.value })} placeholder="Keterangan tambahan" className={`${inputCls} min-w-0 flex-1`} maxLength={255} aria-label="Keterangan" />
+                                                <input value={absenForm.keterangan_absen} onChange={(e) => setAbsenForm({ ...absenForm, keterangan_absen: e.target.value })} placeholder="Catatan wajib: lokasi dan yang Anda lihat" className={`${inputCls} min-w-0 flex-1`} maxLength={255} aria-label="Keterangan" />
                                                 <button
                                                     type="button"
                                                     disabled={sending || !absenForm.keterangan_absen.trim() || !absenForm.status_absen || (!absenForm.guru_pegawai_id && !absenForm.nama_guru.trim())}
@@ -1667,11 +1673,11 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                     <ul className="mt-2 space-y-1.5">
                                         {(items.kelas_kosong.entries ?? []).map((e, i) => (
                                             <li key={i} className="flex items-start justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">
-                                                <span className="min-w-0 break-words">
+                                                <div className="min-w-0 break-words">
                                                     <span className="font-bold">{e.kelas}</span>{e.mapel ? `, ${e.mapel}` : ''} ({e.guru_nama})
                                                     {e.ada_amanat ? `: amanat ${e.jenis_amanat === 'tugas' ? 'tugas' : e.jenis_amanat === 'pelajari_halaman' ? 'pelajari halaman' : 'lainnya'}${e.tersampaikan ? ', tersampaikan' : ', belum tersampaikan'}` : ': tanpa amanat'}
-                                                    {e.validasi === 'perlu_cek' && <Badge tone="amber" className="ml-1.5">Perlu cek</Badge>}
-                                                </span>
+                                                    <PiketEvidence entry={e} />
+                                                </div>
                                                 <HapusBtn kode="kelas_kosong" index={i} />
                                             </li>
                                         ))}

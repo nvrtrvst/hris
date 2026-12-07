@@ -1,3 +1,4 @@
+import { PiketReview } from '@/Components/PiketObservation';
 import React, { useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import AdminShell from '@/Layouts/AdminShell';
@@ -23,6 +24,7 @@ const IZIN_LABEL = {
 };
 
 const ABSEN_STATUS_LABEL = {
+    tidak_terlihat: 'Guru tidak terlihat',
     sakit: 'Sakit',
     izin: 'Izin',
     cuti: 'Cuti',
@@ -130,36 +132,7 @@ function LaporanMobileCard({ lap, label, openId, setOpenId, canConvert, canUnloc
 }
 
 function EntryValidasi({ lapId, entry, idx, kode = 'kelas_kosong' }) {
-    if (entry.verified_at) {
-        return (
-            <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-bold ${entry.verified === 'setujui' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
-                {entry.verified === 'setujui' ? 'Disetujui' : 'Ditolak'}
-            </span>
-        );
-    }
-    return (
-        <span className="inline-flex flex-wrap items-center gap-1.5">
-            {entry.ada_amanat && (
-                <span className={`text-xs font-semibold ${entry.tersampaikan ? 'text-emerald-700' : 'text-amber-700'}`}>
-                    {entry.tersampaikan ? 'Amanat tersampaikan' : 'Amanat belum tersampaikan'}
-                </span>
-            )}
-            <button
-                type="button"
-                onClick={() => router.post(route('laporan-piket.validasi', lapId), { kode, entry_index: idx, aksi: 'setujui' }, { preserveScroll: true })}
-                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
-            >
-                Setujui
-            </button>
-            <button
-                type="button"
-                onClick={() => router.post(route('laporan-piket.validasi', lapId), { kode, entry_index: idx, aksi: 'tolak' }, { preserveScroll: true })}
-                className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
-            >
-                Tolak
-            </button>
-        </span>
-    );
+    return <PiketReview lapId={lapId} entry={entry} index={idx} kode={kode} />;
 }
 
 function LegacyDetail({ lap, label }) {
@@ -188,7 +161,7 @@ function LegacyDetail({ lap, label }) {
                                     <li key={i}>
                                         {e.nama_guru} ({e.created_at?.substring(0, 5)}): {e.status_absen ? `${ABSEN_STATUS_LABEL[e.status_absen] || e.status_absen} - ` : ''}{e.keterangan}
                                         {konflik && <span className="ml-1 font-bold text-amber-700">Perlu dicek</span>}
-                                        {konflik && catatan && <span className="block text-xs text-amber-700">{catatan}</span>}
+                                        <PiketReview lapId={lap.id} entry={e} index={i} />
                                     </li>
                                 );
                             })}
@@ -323,19 +296,11 @@ function LaporanDetail({ lap, label, canConvert = false, onConvert = () => {} })
                                                         </span>
                                                     )}
                                                 </p>
-                                                {konflik && catatan && <p className="mt-0.5 text-xs text-amber-700">{catatan}</p>}
+                                                <PiketReview lapId={lap.id} entry={e} index={i} />
                                                 <div className="mt-1 flex flex-wrap items-center gap-2">
                                                     {e.pengajuan_izin ? (
                                                         <IzinBadge izin={e.pengajuan_izin} />
-                                                    ) : konflik && e.guru_pegawai_id ? (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => router.post(route('laporan-piket.validasi', lap.id), { kode: 'cek_absen', entry_index: i, aksi: 'tolak' }, { preserveScroll: true })}
-                                                            className="btn-secondary min-h-11 px-3 text-xs"
-                                                        >
-                                                            Tandai salah catat
-                                                        </button>
-                                                    ) : canConvert && lap.status === 'submitted' && e.guru_pegawai_id ? (
+                                                    ) : canConvert && !konflik && !['tolak', 'klarifikasi'].includes(e.verified) && lap.status === 'submitted' && e.guru_pegawai_id ? (
                                                         <button
                                                             type="button"
                                                             onClick={() => onConvert(lap, i, e)}
