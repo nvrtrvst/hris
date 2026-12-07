@@ -567,6 +567,9 @@ export default function Index({ auth, jadwals, pegawais, units, mapel, kelasLabe
                                     {Object.values(pekanUjianByUnit).map((p) => p.nama).join(', ')}
                                     {' '}· Jadwal mengajar dinonaktifkan sampai periode selesai.
                                 </p>
+                                {isAdmin && <Link href={route('pekan-ujian.index', { tab: 'jadwal' })} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                    Lihat jadwal pengawas
+                                </Link>}
                             </div>
                         </Card>
                     )}

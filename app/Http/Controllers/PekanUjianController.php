@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Jadwal;
 use App\Models\PekanUjian;
 use App\Models\UnitSekolah;
 use Illuminate\Http\Request;
@@ -41,9 +42,39 @@ class PekanUjianController extends Controller
             ->orderBy('nama')
             ->get();
 
+        $selectedPeriodId = (int) $request->query('periode_id', 0);
+        $selectedPeriod = $periods->firstWhere('id', $selectedPeriodId)
+            ?? $periods->firstWhere('status', 'aktif')
+            ?? $periods->filter(fn (array $period) => $period['status'] === 'akan_datang')->last()
+            ?? $periods->first();
+
+        $pengawas = $request->query('tab') === 'jadwal' && $selectedPeriod
+            ? Jadwal::query()
+                ->with('pegawai:id,nama_lengkap')
+                ->where('pekan_ujian_id', $selectedPeriod['id'])
+                ->where('unit_sekolah_id', $selectedPeriod['unit_sekolah']['id'])
+                ->where('jenis_jadwal', 'pengawas_ujian')
+                ->orderByRaw("CASE hari WHEN 'Senin' THEN 1 WHEN 'Selasa' THEN 2 WHEN 'Rabu' THEN 3 WHEN 'Kamis' THEN 4 WHEN 'Jumat' THEN 5 WHEN 'Sabtu' THEN 6 WHEN 'Minggu' THEN 7 END")
+                ->orderBy('jam_mulai')
+                ->get()
+                ->map(fn (Jadwal $jadwal) => [
+                    'id' => $jadwal->id,
+                    'hari' => $jadwal->hari,
+                    'jam_mulai' => substr($jadwal->jam_mulai, 0, 5),
+                    'jam_selesai' => substr($jadwal->jam_selesai, 0, 5),
+                    'ruang' => $jadwal->kelas_label,
+                    'pegawai' => $jadwal->pegawai?->nama_lengkap,
+                ])
+                ->values()
+            : collect();
+
         return Inertia::render('PekanUjian/Index', [
             'periods' => $periods,
             'units' => $units,
+            'tab' => $request->query('tab') === 'jadwal' ? 'jadwal' : 'periode',
+            'selectedPeriodId' => $selectedPeriod['id'] ?? null,
+            'pengawas' => $pengawas,
+            'canManageJadwal' => (bool) $user->can('manage_jadwal'),
         ]);
     }
 
