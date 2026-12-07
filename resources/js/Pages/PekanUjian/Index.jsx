@@ -3,7 +3,7 @@ import AdminShell from '@/Layouts/AdminShell';
 import EmptyState from '@/Components/AdminUI/ui/EmptyState';
 import { Button, Card, PageHeader, Select } from '@/Components/AdminUI';
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { CalendarRange, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarDays, CalendarRange, Clock3, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import Modal from '@/Components/Modal';
 
 const STATUS = {
@@ -34,7 +34,12 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
             && (!query || `${item.pegawai || ''} ${item.ruang || ''}`.toLocaleLowerCase('id').includes(query)));
     }, [pengawas, search, selectedDay]);
     const selectedPeriod = periods.find((period) => period.id === Number(selectedPeriodId));
-    const hariDenganJadwal = HARI.filter((hari) => visiblePengawas.some((item) => item.hari === hari));
+    const jadwalTerurut = React.useMemo(() => [...visiblePengawas].sort((a, b) => HARI.indexOf(a.hari) - HARI.indexOf(b.hari)
+        || a.jam_mulai.localeCompare(b.jam_mulai)
+        || (a.ruang || '').localeCompare(b.ruang || '', 'id', { numeric: true })
+        || (a.pegawai || '').localeCompare(b.pegawai || '', 'id')), [visiblePengawas]);
+    const hariTerjadwal = new Set(pengawas.map((item) => item.hari)).size;
+    const pengawasUnik = new Set(pengawas.map((item) => item.pegawai).filter(Boolean)).size;
     const showTab = (nextTab, periodeId = selectedPeriodId) => router.get(route('pekan-ujian.index'), {
         tab: nextTab,
         ...(nextTab === 'jadwal' && periodeId ? { periode_id: periodeId } : {}),
@@ -116,52 +121,78 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
                 </nav>
 
                 {tab === 'jadwal' && (
-                    <section aria-label="Jadwal Pengawas" className="space-y-4">
-                        {periods.length > 0 && (
-                            <div className="max-w-md">
-                                <label htmlFor="periode-jadwal" className="mb-1 block text-sm font-semibold text-text-primary">Pekan UAS</label>
-                                <Select id="periode-jadwal" value={selectedPeriodId ?? ''} onChange={(event) => showTab('jadwal', event.target.value)}>
-                                    {periods.map((period) => <option key={period.id} value={period.id}>{period.unit_sekolah?.singkatan} · {period.nama} ({fmtTanggal(period.tanggal_mulai)}–{fmtTanggal(period.tanggal_selesai)})</option>)}
-                                </Select>
-                            </div>
-                        )}
-                        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
-                            <div>
-                                <label htmlFor="cari-pengawas" className="mb-1 block text-sm font-semibold">Cari pengawas atau ruang</label>
-                                <input id="cari-pengawas" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Ketik nama pengawas atau ruang" className={inputClass} />
-                            </div>
-                            <div>
-                                <label htmlFor="hari-pengawas" className="mb-1 block text-sm font-semibold">Hari</label>
-                                <Select id="hari-pengawas" value={selectedDay} onChange={(event) => setSelectedDay(event.target.value)}>
-                                    <option value="">Semua hari</option>
-                                    {HARI.map((hari) => <option key={hari}>{hari}</option>)}
-                                </Select>
-                            </div>
-                        </div>
-                        <p role="status" className="text-sm text-text-secondary">Menampilkan {visiblePengawas.length} dari {pengawas.length} penugasan. Satu penugasan berarti satu pengawas di satu ruang pada jam yang tercantum.</p>
-                        {pengawas.length > 0 && visiblePengawas.length === 0 && <Card className="p-5"><p>Tidak ada jadwal yang cocok.</p><button type="button" className="mt-2 min-h-11 font-semibold text-primary underline" onClick={() => { setSearch(''); setSelectedDay(''); }}>Tampilkan semua jadwal</button></Card>}
-                        {selectedPeriod && <p className="text-sm text-text-secondary">{pengawas.length} tugas pengawas · {selectedPeriod.unit_sekolah?.nama}. Jadwal berulang tiap hari yang sama selama periode.</p>}
-                        {pengawas.length === 0 ? (
-                            <Card><EmptyState icon={CalendarRange} title="Belum ada jadwal pengawas" description="Pilih pekan UAS lain atau tambahkan tugas pengawas dari menu Jadwal." /></Card>
-                        ) : hariDenganJadwal.map((hari) => (
-                            <Card key={hari} className="overflow-hidden p-0">
-                                <h2 className="border-b border-border bg-surface px-4 py-3 text-sm font-bold text-text-primary">{hari}</h2>
-                                <div className="divide-y divide-border">
-                                    <div className="hidden grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)_auto] gap-4 bg-surface px-4 py-2 text-sm font-semibold sm:grid"><span>Jam</span><span>Pengawas</span><span>Ruang ujian</span>{canManageJadwal && <span>Ubah</span>}</div>
-                                    {visiblePengawas.filter((item) => item.hari === hari).sort((a, b) => a.jam_mulai.localeCompare(b.jam_mulai) || (a.ruang || '').localeCompare(b.ruang || '', 'id', { numeric: true })).map((item) => (
-                                        <div key={item.id} className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
-                                            <span className="font-mono font-semibold text-primary">{item.jam_mulai}–{item.jam_selesai}</span>
-                                            <span className="font-semibold text-text-primary">{item.pegawai || 'Pegawai tidak tersedia'}</span>
-                                            <span className="text-text-secondary">Ruang {item.ruang || 'belum diisi'}</span>
-                                            {canManageJadwal && <Link href={route('jadwal.edit', item.id)} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Edit jadwal</Link>}
-                                        </div>
-                                    ))}
+                    <section aria-label="Jadwal Pengawas" className="space-y-5">
+                        <Card className="overflow-hidden p-0">
+                            <div className="flex flex-col gap-4 border-b border-border bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                                <div>
+                                    <label htmlFor="periode-jadwal" className="block text-xs font-bold uppercase tracking-wide text-text-secondary">Pekan ujian</label>
+                                    {periods.length > 0 && <Select id="periode-jadwal" value={selectedPeriodId ?? ''} onChange={(event) => showTab('jadwal', event.target.value)} className="mt-1 min-w-64 border-0 px-0 text-lg font-bold shadow-none focus:ring-0">
+                                        {periods.map((period) => <option key={period.id} value={period.id}>{period.unit_sekolah?.singkatan || period.unit_sekolah?.nama} · {period.nama}</option>)}
+                                    </Select>}
+                                    {selectedPeriod && <p className="mt-1 text-sm text-text-secondary">{selectedPeriod.unit_sekolah?.nama} <span aria-hidden="true">·</span> {fmtTanggal(selectedPeriod.tanggal_mulai)}–{fmtTanggal(selectedPeriod.tanggal_selesai)}</p>}
                                 </div>
-                            </Card>
-                        ))}
+                                <p className="max-w-sm text-sm leading-5 text-text-secondary">Jadwal berlaku pada hari dan jam yang tertera selama pekan ujian.</p>
+                            </div>
+                            {pengawas.length > 0 && <div className="grid grid-cols-3 divide-x divide-border border-b border-border bg-surface/60">
+                                {[[Users, pengawas.length, 'Penugasan'], [CalendarDays, hariTerjadwal, 'Hari ujian'], [Users, pengawasUnik, 'Pengawas']].map(([Icon, value, label]) => <div key={label} className="flex items-center gap-2 px-3 py-3 sm:gap-3 sm:px-6">
+                                    <Icon className="hidden h-5 w-5 shrink-0 text-primary sm:block" aria-hidden="true" />
+                                    <div><p className="text-lg font-bold leading-5 text-text-primary">{value}</p><p className="mt-1 text-xs text-text-secondary">{label}</p></div>
+                                </div>)}
+                            </div>}
+                            <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-[minmax(0,1fr)_13rem] sm:px-6">
+                                <div className="relative">
+                                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
+                                    <label htmlFor="cari-pengawas" className="sr-only">Cari nama pengawas atau ruang</label>
+                                    <input id="cari-pengawas" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama pengawas atau ruang" className={`${inputClass} pl-9`} />
+                                </div>
+                                <div className="flex gap-2">
+                                    <label htmlFor="hari-pengawas" className="sr-only">Filter hari</label>
+                                    <Select id="hari-pengawas" value={selectedDay} onChange={(event) => setSelectedDay(event.target.value)} className="flex-1">
+                                        <option value="">Semua hari</option>
+                                        {HARI.map((hari) => <option key={hari}>{hari}</option>)}
+                                    </Select>
+                                    {(search || selectedDay) && <button type="button" onClick={() => { setSearch(''); setSelectedDay(''); }} aria-label="Hapus pencarian dan filter" className="grid h-10 w-10 shrink-0 place-items-center rounded-button border border-border text-text-secondary hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><X className="h-4 w-4" /></button>}
+                                </div>
+                            </div>
+                            {pengawas.length === 0 ? <div className="p-6"><EmptyState icon={CalendarRange} title="Belum ada jadwal pengawas" description="Pilih pekan UAS lain atau tambahkan tugas pengawas dari menu Jadwal." /></div>
+                                : visiblePengawas.length === 0 ? <div className="p-6 text-center"><p className="font-semibold text-text-primary">Jadwal tidak ditemukan</p><p className="mt-1 text-sm text-text-secondary">Ubah kata pencarian atau pilih hari lain.</p></div>
+                                    : <>
+                                        <p role="status" className="px-4 pt-3 text-xs text-text-secondary sm:px-6">Menampilkan {visiblePengawas.length} dari {pengawas.length} penugasan</p>
+                                        <div className="divide-y divide-border sm:hidden">
+                                            {jadwalTerurut.map((item) => <article key={item.id} className="px-4 py-3">
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <div className="min-w-0">
+                                                        <p className="text-xs font-bold uppercase tracking-wide text-primary">{item.hari} <span aria-hidden="true">·</span> {item.jam_mulai}–{item.jam_selesai}</p>
+                                                        <p className="mt-1 truncate text-sm font-semibold text-text-primary">{item.pegawai || 'Pegawai tidak tersedia'}</p>
+                                                        <p className="mt-0.5 text-sm text-text-secondary">{item.ruang ? `Ruang ${item.ruang}` : 'Ruang belum ditentukan'}</p>
+                                                    </div>
+                                                    {canManageJadwal && <Link href={route('jadwal.edit', item.id)} className="inline-flex min-h-10 shrink-0 items-center rounded-button px-2 text-sm font-semibold text-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Ubah</Link>}
+                                                </div>
+                                            </article>)}
+                                        </div>
+                                        <div className="hidden overflow-x-auto sm:block">
+                                            <table className="w-full min-w-[680px] border-separate border-spacing-0 text-left">
+                                                <thead className="sticky top-0 z-10 bg-surface text-xs font-bold uppercase tracking-wide text-text-secondary shadow-[0_1px_0_#d8dee8]">
+                                                    <tr><th scope="col" className="px-5 py-3">Hari</th><th scope="col" className="px-5 py-3">Jam ujian</th><th scope="col" className="px-5 py-3">Pengawas</th><th scope="col" className="px-5 py-3">Ruang ujian</th>{canManageJadwal && <th scope="col" className="px-5 py-3 text-right">Aksi</th>}</tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-border">
+                                                    {jadwalTerurut.map((item, index) => {
+                                                        const newDay = index === 0 || jadwalTerurut[index - 1].hari !== item.hari;
+                                                        return <tr key={item.id} className={`group border-b border-border ${newDay ? 'border-t-2 border-t-border' : ''} hover:bg-surface/50`}>
+                                                            <th scope="row" className="whitespace-nowrap px-5 py-3 text-sm font-bold text-primary">{newDay ? item.hari : <span className="sr-only">{item.hari}</span>}</th>
+                                                            <td className="whitespace-nowrap px-5 py-3"><span className="inline-flex items-center gap-2 font-mono text-sm font-semibold text-text-primary"><Clock3 className="h-4 w-4 text-text-muted" aria-hidden="true" />{item.jam_mulai}–{item.jam_selesai}</span></td>
+                                                            <td className="px-5 py-3 text-sm font-semibold text-text-primary">{item.pegawai || 'Pegawai tidak tersedia'}</td>
+                                                            <td className="px-5 py-3 text-sm text-text-secondary">{item.ruang ? `Ruang ${item.ruang}` : 'Belum ditentukan'}</td>
+                                                            {canManageJadwal && <td className="whitespace-nowrap px-5 py-2 text-right"><Link href={route('jadwal.edit', item.id)} className="inline-flex min-h-9 items-center rounded-button px-3 text-sm font-semibold text-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Ubah jadwal</Link></td>}
+                                                        </tr>;
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </>}
+                        </Card>
                     </section>
                 )}
-
                 {tab === 'periode' && <Card className="overflow-hidden">
                     {periods.length === 0 ? (
                         <EmptyState
