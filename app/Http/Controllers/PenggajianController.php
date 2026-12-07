@@ -942,9 +942,8 @@ class PenggajianController extends Controller
 
         return $rows->filter(function (array $row) use ($pegawai, $uasCalendar) {
             $tanggal = Carbon::parse($row['tanggal']);
-            if (($row['keterangan'] ?? null) === 'Tidak hadir (otomatis)'
-                && UasDutyCalendar::state($uasCalendar, $pegawai->id, $row['unit_sekolah_id'] ?? 0, $tanggal) === UasDutyCalendar::LIBUR) {
-                return false;
+            if (UasDutyCalendar::state($uasCalendar, $pegawai->id, $row['unit_sekolah_id'] ?? 0, $tanggal) === UasDutyCalendar::KANTOR) {
+                return true;
             }
             if (! $pegawai->presensiHanyaJadwalPada($tanggal)) {
                 return true;
