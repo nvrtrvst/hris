@@ -495,9 +495,13 @@ class JadwalController extends Controller
 
             $validated['pegawai_mapel_id'] = $this->resolvePegawaiMapelId($validated);
 
+            $pegawaiLamaId = (int) $jadwal->pegawai_id;
             $jadwal->update($validated);
 
             $this->clearJadwalCache($validated['pegawai_id']);
+            if ($pegawaiLamaId !== (int) $validated['pegawai_id']) {
+                $this->clearJadwalCache($pegawaiLamaId);
+            }
 
             return redirect()->route('jadwal.index')->with('message', 'Jadwal berhasil diperbarui.');
         });
@@ -1252,8 +1256,10 @@ class JadwalController extends Controller
     private function clearJadwalCache(int $pegawaiId): void
     {
         Cache::forget(Jadwal::CACHE_PREFIX.$pegawaiId);
+        Cache::forget(Jadwal::CACHE_PREFIX.$pegawaiId.'.uas-duty-v2');
         foreach (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'] as $hari) {
             Cache::forget(Jadwal::CACHE_PREFIX.$pegawaiId.'.'.$hari);
+            Cache::forget(Jadwal::CACHE_PREFIX.$pegawaiId.'.'.$hari.'.uas-duty-v2');
         }
     }
 

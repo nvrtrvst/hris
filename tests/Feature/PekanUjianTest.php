@@ -138,6 +138,73 @@ class PekanUjianTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_perubahan_ruang_dan_pengawas_langsung_terlihat_di_presensi_mobile(): void
+    {
+        Carbon::setTestNow('2026-12-07 08:15:00');
+        Cache::flush();
+        $pekan = PekanUjian::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'nama' => 'UAS Ganjil',
+            'tanggal_mulai' => '2026-12-07',
+            'tanggal_selesai' => '2026-12-11',
+        ]);
+        $pengawas = $this->jadwal('Senin', '08:00:00', '09:30:00', 'pengawas_ujian', $pekan->id);
+        $pengawas->update(['kelas_label' => 'DEWI SARTIKA']);
+
+        $this->actingAs($this->guru->user, 'web_mobile')
+            ->get(route('presensi.absen'))
+            ->assertInertia(fn ($page) => $page->where('jadwals.0.kelas_label', 'DEWI SARTIKA'));
+        $this->get(route('presensi.jadwal'))
+            ->assertInertia(fn ($page) => $page->where('jadwalPerHari.Senin.0.kelas_label', 'DEWI SARTIKA'));
+
+        $admin = User::factory()->create();
+        $admin->assignRole('superadmin');
+        $this->actingAs($admin, 'web_admin')
+            ->put(route('jadwal.update', $pengawas), [
+                'pegawai_id' => $this->guru->id,
+                'unit_sekolah_id' => $this->unit->id,
+                'kelas_label' => 'LASWININGRAT',
+                'hari' => 'Senin',
+                'jam_mulai' => '08:00',
+                'jam_selesai' => '09:30',
+                'jenis_jadwal' => 'pengawas_ujian',
+                'pekan_ujian_id' => $pekan->id,
+                'tahun_ajaran' => '2026/2027',
+                'semester' => 1,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($this->guru->user, 'web_mobile')
+            ->get(route('presensi.absen'))
+            ->assertInertia(fn ($page) => $page->where('jadwals.0.kelas_label', 'LASWININGRAT'));
+        $this->get(route('presensi.jadwal'))
+            ->assertInertia(fn ($page) => $page->where('jadwalPerHari.Senin.0.kelas_label', 'LASWININGRAT'));
+
+        $guruPengganti = $this->makePegawai('Guru Pengganti');
+        $this->actingAs($admin, 'web_admin')
+            ->put(route('jadwal.update', $pengawas), [
+                'pegawai_id' => $guruPengganti->id,
+                'unit_sekolah_id' => $this->unit->id,
+                'kelas_label' => 'LASWININGRAT',
+                'hari' => 'Senin',
+                'jam_mulai' => '08:00',
+                'jam_selesai' => '09:30',
+                'jenis_jadwal' => 'pengawas_ujian',
+                'pekan_ujian_id' => $pekan->id,
+                'tahun_ajaran' => '2026/2027',
+                'semester' => 1,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($this->guru->user, 'web_mobile')
+            ->get(route('presensi.absen'))
+            ->assertInertia(fn ($page) => $page->where('jadwals', fn ($rows) => collect($rows)->isEmpty()));
+        $this->actingAs($guruPengganti->user, 'web_mobile')
+            ->get(route('presensi.absen'))
+            ->assertInertia(fn ($page) => $page->where('jadwals.0.kelas_label', 'LASWININGRAT'));
+        Carbon::setTestNow();
+    }
+
     public function test_finalize_alpa_hanya_menandai_pengawas_di_pekan_ujian(): void
     {
         $pekan = PekanUjian::create([
