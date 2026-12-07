@@ -96,8 +96,9 @@ class PresensiBelumPresensiStatsTest extends TestCase
             );
     }
 
-    public function test_jadwal_uas_tidak_membuat_presensi_500_saat_unit_jadwal_dimuat(): void
+    public function test_guru_tanpa_tugas_pengawas_uas_terhitung_belum_presensi(): void
     {
+        Carbon::setTestNow('2026-12-07 09:00:00');
         $pegawai = $this->buatPegawai('Guru Jadwal Lama');
         PekanUjian::create([
             'unit_sekolah_id' => $this->unit->id,
@@ -120,7 +121,8 @@ class PresensiBelumPresensiStatsTest extends TestCase
         $this->actingAs($this->superadmin, 'web_admin')
             ->get(route('presensi.index'))
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('stats.belum_presensi', 0));
+            ->assertInertia(fn (Assert $page) => $page->where('stats.belum_presensi', 1));
+        Carbon::setTestNow();
     }
 
     private function buatPegawai(string $nama, ?User $user = null): Pegawai
