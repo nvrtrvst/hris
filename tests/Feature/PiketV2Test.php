@@ -935,6 +935,18 @@ class PiketV2Test extends TestCase
         ]);
         $sesi->details()->create(['nis' => '001', 'nama_snapshot' => 'Siswa Satu', 'status' => 'sakit', 'keterangan' => 'Demam']);
 
+        Jadwal::create([
+            'pegawai_id' => $piket->id,
+            'unit_sekolah_id' => $this->unit->id,
+            'kelas_label' => null,
+            'hari' => 'Senin',
+            'jam_mulai' => '11:00:00',
+            'jam_selesai' => '11:45:00',
+            'jenis_jadwal' => 'mengajar',
+            'tahun_ajaran' => '2026/2027',
+            'semester' => 1,
+        ]);
+
         $this->actingAs($piket->user, 'web_mobile')
             ->get(route('presensi.piket.index'))
             ->assertOk()
