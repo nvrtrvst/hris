@@ -4,7 +4,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, Input, Label, PageHeader, Select } from '@/Components/AdminUI';
 import Modal from '@/Components/Modal';
-import { CheckCircle2, ChevronDown, Download, Printer, X } from 'lucide-react';
+import { CheckCircle2, Download, Printer, X } from 'lucide-react';
 
 const STATUS_BADGE = {
     submitted: 'bg-emerald-50 text-emerald-700',
@@ -74,8 +74,7 @@ function IzinBadge({ izin }) {
     );
 }
 
-function LaporanMobileCard({ lap, label, openId, setOpenId, canConvert, canUnlock, onConvert, onUnlock }) {
-    const open = openId === lap.id;
+function LaporanMobileCard({ lap, canUnlock, onOpen, onUnlock }) {
     const progress = lap.progress ?? {};
 
     return (
@@ -104,12 +103,11 @@ function LaporanMobileCard({ lap, label, openId, setOpenId, canConvert, canUnloc
             <div className="mt-3 flex flex-col gap-2">
                 <button
                     type="button"
-                    onClick={() => setOpenId(open ? null : lap.id)}
-                    aria-expanded={open}
-                    className="btn-secondary flex min-h-11 w-full items-center justify-between gap-2"
+                    onClick={() => onOpen(lap)}
+                    aria-label={`Lihat detail laporan ${lap.pegawai?.nama_lengkap || ''}, ${lap.tanggal}`}
+                    className="btn-secondary min-h-11 w-full"
                 >
-                    {open ? 'Tutup detail' : 'Detail'}
-                    <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+                    Lihat detail
                 </button>
                 {canUnlock && lap.status !== 'submitted' && !lap.unlocked_at && (
                     <button
@@ -122,11 +120,6 @@ function LaporanMobileCard({ lap, label, openId, setOpenId, canConvert, canUnloc
                 )}
             </div>
 
-            {open && (
-                <div className="mt-3 border-t border-border pt-3">
-                    <LaporanDetail lap={lap} label={label} canConvert={canConvert} onConvert={onConvert} />
-                </div>
-            )}
         </div>
     );
 }
@@ -221,12 +214,13 @@ function LaporanDetail({ lap, label, canConvert = false, onConvert = () => {} })
     const cek = items.cek_absen;
     const buku = items.buku;
     const insiden = items.insiden;
+    const adaCatatanLain = kk || buku?.done_at || insiden;
 
     return (
-        <div className="space-y-4 px-4 py-4 text-sm">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
+        <div className="space-y-4 p-4 text-sm sm:p-6">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-slate-50 px-4 py-3 text-xs text-text-secondary">
                 <span className="font-bold text-text-primary">{lap.sesi?.jam || '-'}</span>
-                <span>{lap.sesi?.status || '-'}</span>
+                <span>{lap.sesi?.status === 'open' ? 'Sesi berjalan' : lap.sesi?.status || 'Status sesi tidak tersedia'}</span>
                 {lap.area && <span>{lap.area}</span>}
                 {lap.peran && <span className="uppercase">{lap.peran}</span>}
                 {lap.sesi?.petugas?.length > 0 && (
@@ -234,12 +228,60 @@ function LaporanDetail({ lap, label, canConvert = false, onConvert = () => {} })
                 )}
             </div>
 
+            {cek && (
+                <section className="overflow-hidden rounded-xl border border-border bg-white">
+                    <header className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-4 py-3">
+                        <div>
+                            <h4 className="font-bold text-text-primary">Catatan keberadaan guru</h4>
+                            <p className="mt-0.5 text-xs text-text-secondary">Catatan petugas piket dan hasil pemeriksaan admin.</p>
+                        </div>
+                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{(cek.entries ?? []).length} catatan</span>
+                    </header>
+                    {(cek.entries ?? []).length > 0 ? (
+                        <ul className="divide-y divide-border">
+                            {cek.entries.map((e, i) => {
+                                const konflik = !e.verified_at && (e.konflik_presensi?.perlu_cek || e.validasi === 'perlu_cek');
+
+                                return (
+                                    <li key={i} className="p-4">
+                                        <div className="flex flex-wrap items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="font-bold text-text-primary">{e.nama_guru}</p>
+                                                <p className="mt-0.5 text-xs text-text-secondary">Dicatat pukul {e.created_at?.substring(0, 5) || '-'}</p>
+                                            </div>
+                                            <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${konflik || e.verified === 'klarifikasi' ? 'bg-amber-50 text-amber-800' : e.verified === 'tolak' ? 'bg-rose-50 text-rose-800' : e.verified === 'setujui' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>
+                                                {konflik ? 'Perlu diperiksa' : e.verified === 'setujui' ? 'Sesuai' : e.verified === 'tolak' ? 'Tidak sesuai' : e.verified === 'klarifikasi' ? 'Perlu klarifikasi' : e.verified_at ? 'Sudah diperiksa' : 'Belum diperiksa'}
+                                            </span>
+                                        </div>
+                                        <p className="mt-2 font-medium text-text-primary">{e.status_absen ? ABSEN_STATUS_LABEL[e.status_absen] || e.status_absen : 'Catatan'}</p>
+                                        <p className="mt-0.5 whitespace-pre-wrap break-words text-text-secondary">{e.keterangan || 'Tidak ada keterangan tambahan.'}</p>
+                                        <PiketReview lapId={lap.id} entry={e} index={i} />
+                                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                                            {e.pengajuan_izin ? (
+                                                <IzinBadge izin={e.pengajuan_izin} />
+                                            ) : canConvert && !konflik && !['tolak', 'klarifikasi'].includes(e.verified) && lap.status === 'submitted' && e.guru_pegawai_id ? (
+                                                <button type="button" onClick={() => onConvert(lap, i, e)} className="btn-secondary min-h-11 px-3 text-xs">Buat pengajuan izin</button>
+                                            ) : !e.guru_pegawai_id ? (
+                                                <span className="text-xs text-text-secondary">Nama belum terhubung ke data pegawai.</span>
+                                            ) : null}
+                                        </div>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    ) : (
+                        <p className="px-4 py-4 text-sm text-text-secondary">{cek.done_at ? 'Cek pagi selesai. Tidak ada guru yang dicatat.' : 'Belum ada catatan keberadaan guru.'}</p>
+                    )}
+                    {cek.done_at && <p className="border-t border-border px-4 py-2 text-xs text-text-secondary">Cek pagi selesai pukul {cek.done_at.substring(0, 5)}.</p>}
+                </section>
+            )}
+
             {lap.pos?.length > 0 && (
-                <section>
-                    <h4 className="text-xs font-bold uppercase tracking-wide text-text-secondary">Pos</h4>
-                    <ul className="mt-1.5 space-y-1">
+                <section className="rounded-xl border border-border bg-white p-4">
+                    <h4 className="font-bold text-text-primary">Pos piket</h4>
+                    <ul className="mt-2 divide-y divide-border">
                         {lap.pos.map((pos) => (
-                            <li key={pos.id} className="flex flex-wrap items-center gap-x-2">
+                            <li key={pos.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0">
                                 <span className="font-semibold text-text-primary">{pos.nama}</span>
                                 {pos.is_wajib && <span className="text-xs font-bold uppercase text-rose-600">wajib</span>}
                                 <span className="text-text-secondary">
@@ -256,16 +298,16 @@ function LaporanDetail({ lap, label, canConvert = false, onConvert = () => {} })
             )}
 
             {lap.rounds?.length > 0 && (
-                <section>
-                    <h4 className="text-xs font-bold uppercase tracking-wide text-text-secondary">Fase</h4>
-                    <ul className="mt-1.5 space-y-1">
+                <section className="rounded-xl border border-border bg-white p-4">
+                    <h4 className="font-bold text-text-primary">Putaran pemeriksaan</h4>
+                    <ul className="mt-2 divide-y divide-border">
                         {lap.rounds.map((r) => (
-                            <li key={r.id} className="flex flex-wrap items-center gap-x-2">
-                                <span className="font-semibold text-text-primary">Fase {r.putaran}</span>
+                            <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                                <span className="font-semibold text-text-primary">Putaran {r.putaran}</span>
                                 {r.area && <span className="text-text-secondary">{r.area}</span>}
                                 <span className="text-xs text-text-secondary">{r.jendela_mulai}–{r.jendela_selesai}</span>
                                 <span className={r.selesai_at ? 'text-emerald-700' : 'text-rose-600'}>
-                                    {r.selesai_at ? `${r.status} ${r.selesai_at}` : 'belum selesai'}
+                                    {r.selesai_at ? `Selesai pukul ${r.selesai_at}${r.status === 'terlambat' ? ' (terlambat)' : ''}` : 'Belum selesai'}
                                 </span>
                                 {r.alasan && <span className="text-xs text-text-secondary">· {r.alasan}</span>}
                             </li>
@@ -274,54 +316,13 @@ function LaporanDetail({ lap, label, canConvert = false, onConvert = () => {} })
                 </section>
             )}
 
-            <section>
-                <h4 className="text-xs font-bold uppercase tracking-wide text-text-secondary">Checklist</h4>
+            {adaCatatanLain && (
+            <section className="rounded-xl border border-border bg-white p-4">
+                <h4 className="font-bold text-text-primary">Catatan tugas lain</h4>
                 <div className="mt-1.5 space-y-2">
-                    {cek && (
-                        <div>
-                            <p className="font-semibold text-text-primary">{label.cek_absen}{cek.done_at ? ` (${cek.done_at.substring(0, 5)})` : ''}</p>
-                            {(cek.entries ?? []).length > 0 ? (
-                                <ul className="mt-1 space-y-2 text-text-secondary">
-                                    {cek.entries.map((e, i) => {
-                                        const konflik = !e.verified_at && (e.konflik_presensi?.perlu_cek || e.validasi === 'perlu_cek');
-                                        const catatan = e.konflik_presensi?.catatan || e.validasi_catatan;
-
-                                        return (
-                                            <li key={i} className="break-words">
-                                                <p>
-                                                    {e.nama_guru} ({e.created_at?.substring(0, 5)}): {e.status_absen ? `${ABSEN_STATUS_LABEL[e.status_absen] || e.status_absen} - ` : ''}{e.keterangan}
-                                                    {konflik && (
-                                                        <span className="ml-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-700">
-                                                            Perlu dicek
-                                                        </span>
-                                                    )}
-                                                </p>
-                                                <PiketReview lapId={lap.id} entry={e} index={i} />
-                                                <div className="mt-1 flex flex-wrap items-center gap-2">
-                                                    {e.pengajuan_izin ? (
-                                                        <IzinBadge izin={e.pengajuan_izin} />
-                                                    ) : canConvert && !konflik && !['tolak', 'klarifikasi'].includes(e.verified) && lap.status === 'submitted' && e.guru_pegawai_id ? (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => onConvert(lap, i, e)}
-                                                            className="btn-secondary min-h-11 w-full px-3 text-xs sm:w-auto"
-                                                        >
-                                                            Buat pengajuan izin
-                                                        </button>
-                                                    ) : ! e.guru_pegawai_id ? (
-                                                        <span className="text-xs text-text-secondary">Guru manual, belum terhubung ke data pegawai.</span>
-                                                    ) : null}
-                                                </div>
-                                            </li>
-                                        );
-                                    })}
-                                </ul>
-                            ) : <p className="text-xs text-text-secondary">Cek awal tercatat.</p>}
-                        </div>
-                    )}
                     {kk && (
                         <div>
-                            <p className="font-semibold text-text-primary">{label.kelas_kosong}</p>
+                            <p className="font-semibold text-text-primary">{label.kelas_kosong || 'Kelas tidak terpantau'}</p>
                             {kk.nihil ? <p className="text-xs text-text-secondary">Nihil.</p> : (
                                 <ul className="mt-1 space-y-1.5">
                                     {(kk.entries ?? []).map((e, i) => (
@@ -353,16 +354,17 @@ function LaporanDetail({ lap, label, canConvert = false, onConvert = () => {} })
                     )}
                 </div>
             </section>
+            )}
 
             {lap.absen?.length > 0 && (
-                <section>
-                    <h4 className="text-xs font-bold uppercase tracking-wide text-text-secondary">Absen siswa</h4>
-                    <ul className="mt-1.5 space-y-2">
+                <section className="rounded-xl border border-border bg-white p-4">
+                    <h4 className="font-bold text-text-primary">Kehadiran siswa per kelas</h4>
+                    <ul className="mt-2 divide-y divide-border">
                         {lap.absen.map((a) => (
-                            <li key={a.class_label}>
+                            <li key={a.class_label} className="py-2 first:pt-0 last:pb-0">
                                 <p className="font-semibold text-text-primary">{a.class_label}</p>
-                                <p className="text-xs text-text-secondary">
-                                    H {a.counts.hadir} · T {a.counts.telat} · I {a.counts.izin} · S {a.counts.sakit} · A {a.counts.alpa} · {a.total} siswa
+                                <p className="mt-1 text-xs leading-relaxed text-text-secondary">
+                                    Hadir {a.counts.hadir} · terlambat {a.counts.telat} · izin {a.counts.izin} · sakit {a.counts.sakit} · alpa {a.counts.alpa} · total {a.total} siswa
                                 </p>
                                 {a.non_hadir.length > 0 && (
                                     <p className="mt-0.5 text-xs text-text-secondary">
@@ -378,13 +380,10 @@ function LaporanDetail({ lap, label, canConvert = false, onConvert = () => {} })
                 </section>
             )}
 
-            <div className="flex flex-wrap items-center gap-3 border-t border-border pt-2 text-xs text-text-secondary">
-                {lap.submitted_at && <span>Dikirim {lap.submitted_at}</span>}
-                <span>Item {progress.item_done}/{progress.item_total} · Pos {progress.pos_done}/{progress.pos_total} · Fase {progress.round_done}/{progress.round_total}</span>
-                {lap.block_reason && <span className="font-semibold text-rose-700">{lap.block_reason}</span>}
-                <Link href={route('piket.index', { tanggal: lap.tanggal })} className="ml-auto font-bold text-primary underline-offset-2 hover:underline">
-                    Ke Monitoring
-                </Link>
+            <div className="rounded-xl bg-slate-50 px-4 py-3 text-xs text-text-secondary">
+                <p>{lap.submitted_at ? `Laporan dikirim ${lap.submitted_at}.` : 'Laporan belum dikirim.'}</p>
+                <p className="mt-1">Progres: {progress.item_done ?? 0}/{progress.item_total ?? 0} tugas · {progress.pos_done ?? 0}/{progress.pos_total ?? 0} pos · {progress.round_done ?? 0}/{progress.round_total ?? 0} putaran.</p>
+                {lap.block_reason && <p className="mt-1 font-semibold text-rose-700">Yang belum selesai: {lap.block_reason}</p>}
             </div>
         </div>
     );
@@ -399,7 +398,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
         area_id: filters.area_id || '',
         kualitas: filters.kualitas || 'semua',
     });
-    const [openId, setOpenId] = useState(null);
+    const [detailId, setDetailId] = useState(null);
     const [unlockingId, setUnlockingId] = useState(null);
     const [konfirmasi, setKonfirmasi] = useState(null);
     const [izinEntry, setIzinEntry] = useState(null);
@@ -409,8 +408,10 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
 
     const canConvert = auth?.permissions?.includes('create_izin_from_piket');
     const canUnlock = auth?.permissions?.includes('view_presensi');
+    const detailLap = laporan.find((lap) => lap.id === detailId) ?? null;
 
     const openIzin = (lap, index, entry) => {
+        setDetailId(null);
         setIzinError('');
         setIzinForm({
             ...EMPTY_IZIN,
@@ -637,7 +638,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                             </span>
 
 
-                                            <button type="button" onClick={() => setOpenId(lap.id)} className="btn-secondary btn-sm shrink-0">Detail</button>
+                                            <button type="button" onClick={() => setDetailId(lap.id)} className="btn-secondary btn-sm shrink-0">Lihat detail</button>
 
 
                                         </li>
@@ -679,12 +680,8 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                         <LaporanMobileCard
                                             key={lap.id}
                                             lap={lap}
-                                            label={label}
-                                            openId={openId}
-                                            setOpenId={setOpenId}
-                                            canConvert={canConvert}
+                                            onOpen={(selectedLap) => setDetailId(selectedLap.id)}
                                             canUnlock={canUnlock}
-                                            onConvert={openIzin}
                                             onUnlock={setKonfirmasi}
                                         />
                                     ))}
@@ -735,12 +732,11 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                                         <div className="flex items-center gap-2">
                                                             <button
                                                                 type="button"
-                                                                onClick={() => setOpenId(openId === lap.id ? null : lap.id)}
-                                                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenId(openId === lap.id ? null : lap.id); } }}
-                                                                aria-expanded={openId === lap.id}
-                                                                className="inline-flex items-center gap-1 text-xs font-bold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                                                                onClick={() => setDetailId(lap.id)}
+                                                                aria-label={`Lihat detail laporan ${lap.pegawai?.nama_lengkap || ''}, ${lap.tanggal}`}
+                                                                className="min-h-11 inline-flex items-center gap-1 rounded-lg px-2 text-xs font-bold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                                                             >
-                                                                Detail <ChevronDown className={`h-3.5 w-3.5 transition-transform ${openId === lap.id ? 'rotate-180' : ''}`} />
+                                                                Lihat detail
                                                             </button>
                                                             {lap.status !== 'submitted' && auth?.permissions?.includes('view_presensi') && !lap.unlocked_at && (
                                                                 <button
@@ -756,11 +752,6 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                                         </div>
                                                     </td>
                                                 </tr>
-                                                {openId === lap.id && (
-                                                    <tr>
-                                                        <td colSpan={9} className="bg-surface/50"><LaporanDetail lap={lap} label={label} canConvert={canConvert} onConvert={openIzin} /></td>
-                                                    </tr>
-                                                )}
                                             </React.Fragment>
                                         ))}
                                     </tbody>
@@ -899,6 +890,38 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                         Checklist wajib: jaga gerbang, cek guru absen, kelas kosong, buku piket, insiden.
                     </p>
             </div>
+
+            <Modal show={detailLap !== null} onClose={() => setDetailId(null)} maxWidth="4xl" scrollable ariaLabel="Rincian laporan piket">
+                {detailLap && (
+                    <div className="flex h-full min-h-0 flex-col">
+                        <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-6">
+                            <div className="min-w-0">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">Rincian laporan piket</p>
+                                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                    <h2 className="text-lg font-bold text-text-primary">{detailLap.pegawai?.nama_lengkap || 'Petugas piket'}</h2>
+                                    <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${STATUS_BADGE[detailLap.status] || STATUS_BADGE.draft}`}>
+                                        {detailLap.status === 'submitted' ? 'Terkirim' : 'Belum lengkap'}
+                                    </span>
+                                    {detailLap.unlocked_at && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700">Akses terlambat dibuka</span>}
+                                </div>
+                                <p className="mt-1 break-words text-sm text-text-secondary">{detailLap.tanggal} · {detailLap.unit || 'Unit tidak diketahui'}{detailLap.area ? ` · ${detailLap.area}` : ''}</p>
+                            </div>
+                            <button type="button" onClick={() => setDetailId(null)} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-text-secondary hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" aria-label="Tutup rincian laporan">
+                                <X className="h-5 w-5" />
+                            </button>
+                        </header>
+                        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                            <LaporanDetail lap={detailLap} label={label} canConvert={canConvert} onConvert={openIzin} />
+                        </div>
+                        <footer className="flex flex-col-reverse gap-2 border-t border-border px-4 py-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] sm:flex-row sm:justify-between sm:px-6 sm:pb-3">
+                            <Link href={route('piket.index', { tanggal: detailLap.tanggal })} className="btn-secondary inline-flex min-h-11 items-center justify-center">
+                                Buka monitoring piket
+                            </Link>
+                            <button type="button" onClick={() => setDetailId(null)} className="btn-primary min-h-11">Tutup detail</button>
+                        </footer>
+                    </div>
+                )}
+            </Modal>
 
             <Modal show={izinEntry !== null} onClose={closeIzin} maxWidth="2xl" closeable={!izinSending}>
                 {izinEntry && (
