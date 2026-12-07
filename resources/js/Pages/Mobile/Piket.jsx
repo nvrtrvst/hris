@@ -1411,7 +1411,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                     <section id="piket-pagi" aria-label="Tugas pagi" className="scroll-mt-24">
                         <SeksiHead icon={DoorOpen} title="Pagi" win={windows.pagi} state={done('gerbang') && done('cek_absen') && done('absen_siswa') ? 'done' : pagiOpen ? 'open' : 'locked'} />
                         {!inWin(windows.pagi) && pagiOpen && !submitted && (
-                            <p className="mb-2 rounded-xl bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800">Admin membuka jalur telat. Item Pagi bisa dicatat sampai laporan dikirim.</p>
+                            <p className="mb-2 rounded-xl bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800">Admin membuka akses terlambat. Tugas Pagi bisa dilengkapi sampai laporan dikirim.</p>
                         )}
                         <Card className="space-y-4">
                             {!v2 && (
@@ -1426,18 +1426,19 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                         <Badge tone="slate">{(items.cek_absen?.entries ?? []).length} catatan</Badge>
                                     )}
                                 </div>
-                                <p className="mt-1 text-xs text-slate-600">Catat yang Anda lihat. Jika alasan ketidakhadiran belum diketahui, pilih Guru tidak terlihat.</p>
-                                {!pagiOpen && !done('cek_absen') && (
-                                    <p className="mt-1 text-xs text-slate-600">
-                                        {hhmm > windows.pagi[1]
-                                            ? `Bagian pagi sudah lewat (${windows.pagi[1]}). Minta admin membuka jalur telat.`
-                                            : `Dibuka pukul ${windows.pagi[0]}.`}
-                                    </p>
-                                )}
+                                <p className="mt-1 text-xs text-slate-600">Catat guru yang tidak terlihat. Jika alasannya belum diketahui, pilih “Guru tidak terlihat”.</p>
+                                <p className="mt-1 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
+                                    {!inWin(windows.pagi)
+                                        ? `Cek pagi hanya dibuka pukul ${windows.pagi[0]}–${windows.pagi[1]}${hhmm > windows.pagi[1] ? '. Waktu cek pagi sudah lewat' : ''}. Catatan guru tetap bisa ditambahkan sampai laporan dikirim.`
+                                        : 'Catatan guru bisa ditambahkan sampai laporan dikirim.'}
+                                </p>
                                 {!done('cek_absen') && (
                                     <button type="button" disabled={!pagiOpen || sending} onClick={() => kirim({ kode: 'cek_absen', mode: 'centang' })} className="mt-2 min-h-12 w-full rounded-xl bg-white px-4 text-sm font-bold text-primary ring-1 ring-primary/25 active:scale-95 disabled:opacity-50">
-                                        {sending ? '...' : 'Mulai cek pagi'}
+                                        {sending ? '...' : 'Tandai cek pagi selesai'}
                                     </button>
+                                )}
+                                {!pagiOpen && !done('cek_absen') && hhmm > windows.pagi[1] && (
+                                    <p className="mt-1 text-xs leading-relaxed text-amber-700">Perlu menandai cek pagi selesai? Minta admin membuka akses terlambat. Ini tidak menghalangi Anda menambahkan catatan guru.</p>
                                 )}
                                 {errMsg && (
                                     <p role="alert" className="mt-2 break-words rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
@@ -1470,10 +1471,10 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                     </div>
                                 )}
 
-                                {done('cek_absen') && (
+                                {!submitted && (
                                     <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                                        <p className="text-xs font-bold text-slate-800">Tambah catatan guru</p>
-                                        <p className="mt-0.5 text-xs text-slate-600">Pilih guru dari daftar. Gunakan input manual hanya jika tidak ada di daftar.</p>
+                                        <p className="text-xs font-bold text-slate-800">Tambah catatan keberadaan guru</p>
+                                        <p className="mt-0.5 text-xs text-slate-600">Pilih guru dan kondisi yang Anda lihat. Catatan ini tetap bisa ditambahkan setelah waktu cek pagi.</p>
                                         <div className="mt-2 grid grid-cols-1 gap-2">
                                             <select
                                                 value={absenManual ? 'manual' : absenForm.guru_pegawai_id}
