@@ -15,6 +15,7 @@ use App\Models\Pegawai;
 use App\Models\PengajuanIzin;
 use App\Models\Penggajian;
 use App\Models\PenggajianDetail;
+use App\Models\Presensi;
 use App\Models\SkalaMasaBakti;
 use App\Models\StatusKepegawaian;
 use App\Models\UnitEducationRate;
@@ -23,6 +24,7 @@ use App\Models\User;
 use App\Services\LaporanPdfService;
 use App\Services\PresensiAggregator;
 use App\Services\UasDutyCalendar;
+use App\Services\WeeklyQuotaAttendance;
 use App\Support\HariKerja;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -251,6 +253,18 @@ class PenggajianController extends Controller
         $attendedJadwalByPegawai = $presensiAgg['attended_jadwal'];
         $harianPagiByPegawai = $presensiAgg['harian_pagi'];
         $alpaRowsByPegawai = $presensiAgg['alpa_dates'];
+        $quotaStart = $periodeStart->copy()->startOfWeek(Carbon::MONDAY);
+        $quotaEnd = $attendanceCutoff->copy()->endOfWeek(Carbon::SUNDAY);
+        $quotaStatusesByPegawai = Presensi::whereIn('pegawai_id', $pegawais->pluck('id'))
+            ->whereBetween('tanggal', [$quotaStart->toDateString(), $quotaEnd->toDateString()])
+            ->where('is_lembur', false)
+            ->when($unitScope, fn ($q) => $q->where('unit_sekolah_id', $unitScope))
+            ->get(['pegawai_id', 'tanggal', 'status'])
+            ->groupBy('pegawai_id')
+            ->map(fn ($rows) => $rows->groupBy(fn ($row) => Carbon::parse($row->tanggal)->toDateString())
+                ->map(fn ($dayRows) => $dayRows->sortBy(fn ($row) => match ($row->status) {
+                    'hadir' => 0, 'telat' => 1, 'sakit' => 2, 'izin' => 3, 'cuti' => 4, default => 5,
+                })->first()->status)->all());
 
         // Hari ½ (izin + tugas, flag admin): 1 query untuk semua pegawai,
         // tanggal overlap dihitung di PHP, lewati tanggal berkehadiran fisik.
@@ -261,8 +275,8 @@ class PenggajianController extends Controller
         // [OPT] Satu query ambil hari libur (nasional + unit pegawai) untuk seluruh run.
         // Dipetakan ke weekday→count agar exclude libur O(1) per jadwal (hindari N+1).
         $allUnitIds = $pegawais->flatMap->units->pluck('id')->filter()->unique()->toArray();
-        $holidayMap = $this->buildHolidayWeekdayMap($allUnitIds, $periodeStart, $attendanceCutoff);
-        $uasCalendar = app(UasDutyCalendar::class)->forEmployees($pegawais, $allUnitIds, $periodeStart, $attendanceCutoff);
+        $holidayMap = $this->buildHolidayWeekdayMap($allUnitIds, $quotaStart, $quotaEnd);
+        $uasCalendar = app(UasDutyCalendar::class)->forEmployees($pegawais, $allUnitIds, $quotaStart, $quotaEnd);
 
         // Honor piket: jumlah laporan piket submitted per pegawai dalam periode
         // (numerator). 1 query untuk semua pegawai.
@@ -297,7 +311,7 @@ class PenggajianController extends Controller
                 }
 
                 $pegawaiKomponens = $pegawai->komponenGaji->keyBy('id');
-                $counts = $this->computeAttendance($pegawai, $attendanceByPegawai, $periodeStart, $attendanceCutoff, $holidayMap, $setengahCountByPegawai, $sakitSplitByPegawai, $alpaRowsByPegawai, $uasCalendar);
+                $counts = $this->computeAttendance($pegawai, $attendanceByPegawai, $periodeStart, $attendanceCutoff, $holidayMap, $setengahCountByPegawai, $sakitSplitByPegawai, $alpaRowsByPegawai, $uasCalendar, $quotaStatusesByPegawai);
 
                 $totalPendapatan = '0.00';
                 $totalPotongan = '0.00';
@@ -842,7 +856,7 @@ class PenggajianController extends Controller
      * @param  Collection|null  $sakitSplitByPegawai  Map pegawai => [surat, tanpa_surat] (PresensiAggregator)
      * @return array<string,int|float> hadir/telat/alpa/sakit/izin/cuti/setengah (int), hadir_eq (weighted float), working_days
      */
-    protected function computeAttendance(Pegawai $pegawai, $attendanceByPegawai, Carbon $periodeStart, Carbon $attendanceCutoff, array $holidayMap = [], $setengahCountByPegawai = null, $sakitSplitByPegawai = null, $alpaRowsByPegawai = null, ?array $uasCalendar = null): array
+    protected function computeAttendance(Pegawai $pegawai, $attendanceByPegawai, Carbon $periodeStart, Carbon $attendanceCutoff, array $holidayMap = [], $setengahCountByPegawai = null, $sakitSplitByPegawai = null, $alpaRowsByPegawai = null, ?array $uasCalendar = null, ?Collection $quotaStatusesByPegawai = null): array
     {
         $pAtt = $attendanceByPegawai->get($pegawai->id, collect());
         $countHadir = (int) $pAtt->where('status', 'hadir')->sum('total');
@@ -855,8 +869,34 @@ class PenggajianController extends Controller
             : (int) $pAtt->where('status', 'alpa')->sum('total');
 
         $workingDays = $this->workingDaysByMode($pegawai, $periodeStart, $attendanceCutoff, $holidayMap, $uasCalendar);
+        $quotaSummary = ['alpa_kuota' => 0, 'alpa_jadwal' => 0, 'extra_hari_kerja' => 0];
+        $unit = $pegawai->unitUtama();
+        if ($pegawai->isPendidik() && $unit) {
+            $quotaStart = $periodeStart->copy()->startOfWeek(Carbon::MONDAY);
+            $quotaEnd = $attendanceCutoff->copy()->endOfWeek(Carbon::SUNDAY);
+            $statuses = $quotaStatusesByPegawai?->get($pegawai->id, []);
+            if ($statuses === null) {
+                $statuses = Presensi::where('pegawai_id', $pegawai->id)
+                    ->whereBetween('tanggal', [$quotaStart->toDateString(), $quotaEnd->toDateString()])
+                    ->where('is_lembur', false)
+                    ->get(['tanggal', 'status'])
+                    ->groupBy(fn ($row) => Carbon::parse($row->tanggal)->toDateString())
+                    ->map(fn ($rows) => $rows->first()->status)->all();
+            }
+            $quotaSummary = WeeklyQuotaAttendance::summarize(
+                HariKerja::mingguKerjaGuru($pegawai, $unit, $quotaStart, $quotaEnd, $holidayMap, $uasCalendar),
+                $statuses,
+                null,
+                $periodeStart,
+                $attendanceCutoff,
+            );
+            $workingDays += $quotaSummary['extra_hari_kerja'];
+        }
         $presentOrLeave = $countHadir + $countTelat + $countSakit + $countIzin + $countCuti + $countAlpaManual;
-        $countAlpa = $countAlpaManual + max(0, $workingDays - $presentOrLeave);
+        $countAlpa = max(
+            $countAlpaManual + max(0, $workingDays - $presentOrLeave),
+            $quotaSummary['alpa_jadwal'] + $quotaSummary['alpa_kuota'],
+        );
         $setengah = (int) ($setengahCountByPegawai[$pegawai->id] ?? 0);
 
         // Bobot kehadiran (unit utama ?? default). Sakit dibagi surat-dokter.
@@ -890,7 +930,7 @@ class PenggajianController extends Controller
 
         if ($pegawai->isPendidik()) {
             return $unit
-                ? HariKerja::hariKerjaGuru($pegawai, $unit, $start, $end, $holidayMap, true, $uasCalendar)
+                ? HariKerja::hariKerjaGuru($pegawai, $unit, $start, $end, $holidayMap, false, $uasCalendar)
                 : 0;
         }
 

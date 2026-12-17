@@ -10,6 +10,7 @@ use App\Models\PegawaiMapel;
 use App\Models\Presensi;
 use App\Models\UnitSekolah;
 use App\Models\User;
+use App\Services\PhotoOverlayService;
 use Carbon\Carbon;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -206,6 +207,99 @@ class AbsenJadwalTimesTest extends TestCase
         $this->assertSame('hadir', $r3->status, 'JP3 auto-cover status hadir');
 
         Carbon::setTestNow();
+    }
+
+    public function test_jp_berjauhan_tidak_dianggap_lanjutan(): void
+    {
+        $pegawai = $this->makePegawaiHonorer();
+        $mapel = $this->makeMapel($pegawai);
+        $hari = ['Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'][Carbon::now()->format('l')];
+        $pagi = $this->makeJadwal($pegawai, $mapel, $hari, '08:00:00', '08:40:00');
+        $siang = $this->makeJadwal($pegawai, $mapel, $hari, '14:00:00', '14:40:00');
+
+        Carbon::setTestNow(Carbon::today()->setTime(8, 0));
+        $this->postAbsenMasuk($pegawai, $pagi)->assertOk();
+        Carbon::setTestNow(Carbon::today()->setTime(14, 20));
+        $this->postAbsenMasuk($pegawai, $siang)->assertOk();
+
+        $row = $this->rowFor($pegawai, $siang);
+        $this->assertSame('14:20:00', $row->jam_masuk);
+        $this->assertSame('telat', $row->status);
+    }
+
+    public function test_jadwal_unit_kedua_harus_absen_di_lokasi_unit_kedua(): void
+    {
+        $pegawai = $this->makePegawaiHonorer();
+        $mapel = $this->makeMapel($pegawai);
+        $unitKedua = UnitSekolah::create([
+            'nama' => 'SMP Test', 'singkatan' => 'SMP',
+            'latitude' => -6.3, 'longitude' => 106.9,
+            'radius_meter' => 100, 'durasi_jp' => 40, 'toleransi_menit' => 0,
+        ]);
+        $pegawai->units()->attach($unitKedua->id, ['jabatan_id' => Jabatan::first()->id, 'is_primary' => false]);
+        $hari = ['Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'][Carbon::now()->format('l')];
+        $jadwal = $this->makeJadwal($pegawai, $mapel, $hari, '08:30:00', '09:10:00');
+        $jadwal->update(['unit_sekolah_id' => $unitKedua->id]);
+        Carbon::setTestNow(Carbon::today()->setTime(8, 30));
+
+        $payload = ['tipe' => 'masuk', 'foto' => $this->fotoBase64(), 'jadwal_id' => $jadwal->id, 'accuracy' => 15];
+        $this->actingAs($pegawai->user, 'web_mobile')->postJson(route('presensi.absen.store'), $payload + ['latitude' => -6.2, 'longitude' => 106.8])->assertStatus(422);
+        $this->actingAs($pegawai->user, 'web_mobile')->postJson(route('presensi.absen.store'), $payload + ['latitude' => -6.3, 'longitude' => 106.9])->assertOk();
+    }
+
+    public function test_foto_rusak_tidak_membuat_presensi(): void
+    {
+        $pegawai = $this->makePegawaiHonorer();
+        $mapel = $this->makeMapel($pegawai);
+        $hari = ['Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'][Carbon::now()->format('l')];
+        $jadwal = $this->makeJadwal($pegawai, $mapel, $hari, '08:30:00', '09:10:00');
+        Carbon::setTestNow(Carbon::today()->setTime(8, 30));
+
+        $this->actingAs($pegawai->user, 'web_mobile')->postJson(route('presensi.absen.store'), [
+            'tipe' => 'masuk', 'foto' => 'data:image/png;base64,Zm9v',
+            'jadwal_id' => $jadwal->id, 'latitude' => -6.2, 'longitude' => 106.8, 'accuracy' => 15,
+        ])->assertStatus(422)->assertJsonValidationErrors('foto');
+
+        $this->assertDatabaseMissing('presensi', ['pegawai_id' => $pegawai->id, 'jadwal_id' => $jadwal->id]);
+    }
+
+    public function test_gagal_memproses_foto_membatalkan_presensi(): void
+    {
+        $pegawai = $this->makePegawaiHonorer();
+        $mapel = $this->makeMapel($pegawai);
+        $hari = ['Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'][Carbon::now()->format('l')];
+        $jadwal = $this->makeJadwal($pegawai, $mapel, $hari, '08:30:00', '09:10:00');
+        Carbon::setTestNow(Carbon::today()->setTime(8, 30));
+        $this->mock(PhotoOverlayService::class)
+            ->shouldReceive('applyToImage')
+            ->once()
+            ->andThrow(new \RuntimeException('Gagal mengolah foto.'));
+
+        $this->actingAs($pegawai->user, 'web_mobile')->postJson(route('presensi.absen.store'), [
+            'tipe' => 'masuk', 'foto' => $this->fotoBase64(),
+            'jadwal_id' => $jadwal->id, 'latitude' => -6.2, 'longitude' => 106.8, 'accuracy' => 15,
+        ])->assertStatus(500);
+
+        $this->assertDatabaseMissing('presensi', ['pegawai_id' => $pegawai->id, 'jadwal_id' => $jadwal->id]);
+    }
+
+    public function test_admin_tidak_bisa_memasangkan_jadwal_dengan_pegawai_lain(): void
+    {
+        $pemilikJadwal = $this->makePegawaiHonorer();
+        $pegawaiLain = $this->makePegawaiHonorer();
+        $mapel = $this->makeMapel($pemilikJadwal);
+        $hari = ['Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'][Carbon::now()->format('l')];
+        $jadwal = $this->makeJadwal($pemilikJadwal, $mapel, $hari, '08:30:00', '09:10:00');
+        $admin = User::factory()->create();
+        $admin->assignRole('superadmin');
+
+        $this->actingAs($admin, 'web_admin')->post(route('presensi.store'), [
+            'pegawai_id' => $pegawaiLain->id, 'jadwal_id' => $jadwal->id,
+            'tipe' => 'masuk', 'latitude' => -6.2, 'longitude' => 106.8,
+            'foto' => $this->fotoBase64(),
+        ])->assertSessionHasErrors('jadwal_id');
+
+        $this->assertDatabaseMissing('presensi', ['pegawai_id' => $pegawaiLain->id, 'jadwal_id' => $jadwal->id]);
     }
 
     public function test_jp_mapel_berbeda_tidak_lanjutan(): void

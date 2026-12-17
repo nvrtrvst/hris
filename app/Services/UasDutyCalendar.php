@@ -17,6 +17,8 @@ class UasDutyCalendar
 {
     public const KANTOR = 'kantor';
 
+    public const KANTOR_PILIHAN = 'kantor_pilihan';
+
     public const MENGAWAS = 'mengawas';
 
     /**
@@ -40,7 +42,7 @@ class UasDutyCalendar
             ->whereIn('unit_sekolah_id', $unitIds)
             ->whereDate('tanggal_mulai', '<=', $end->toDateString())
             ->whereDate('tanggal_selesai', '>=', $start->toDateString())
-            ->get(['id', 'unit_sekolah_id', 'tanggal_mulai', 'tanggal_selesai']);
+            ->get(['id', 'unit_sekolah_id', 'tanggal_mulai', 'tanggal_selesai', 'jenis_kegiatan']);
 
         if ($periods->isEmpty()) {
             return [];
@@ -85,6 +87,11 @@ class UasDutyCalendar
                         continue;
                     }
 
+                    if ($activePeriod->jenis_kegiatan === 'kantor') {
+                        $states[(string) $pegawai->id][(string) $unitId][$date->toDateString()] = self::KANTOR_PILIHAN;
+
+                        continue;
+                    }
                     $hari = HariKerja::hariIndo($date);
                     $hasAssignment = $assigned->has(implode('|', [
                         $pegawai->id,

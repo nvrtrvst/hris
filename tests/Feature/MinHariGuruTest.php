@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Exports\LaporanRekapKehadiranExport;
 use App\Exports\LaporanRekapKehadiranHarianExport;
 use App\Http\Controllers\MobileController;
 use App\Models\HariLibur;
@@ -240,12 +241,11 @@ class MinHariGuruTest extends TestCase
         $export = new LaporanRekapKehadiranHarianExport('2026-11-02', '2026-11-08', $this->unit->id, null, null, null);
         $row = $export->collection()->first();
 
-        // 5 hari kerja (Sen–Jum), kuota 4 → 1 hari bebas (B), 4 hari wajib (A).
-        $this->assertSame('A', $row['cells']['2026-11-02']);
-        $this->assertSame('A', $row['cells']['2026-11-03']);
-        $this->assertSame('A', $row['cells']['2026-11-04']);
-        $this->assertSame('A', $row['cells']['2026-11-05']);
-        $this->assertSame('B', $row['cells']['2026-11-06']);
+        // Hari kantor tambahan bebas dipilih: tidak ada tanggal ALPA buatan.
+        foreach (['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'] as $date) {
+            $this->assertSame('P', $row['cells'][$date]);
+        }
+        $this->assertSame(0, $row['alpa_kuota'], 'Minggu berjalan belum boleh dinyatakan ALPA kuota.');
         $this->assertSame('L', $row['cells']['2026-11-07'], 'Akhir pekan = libur');
         $this->assertSame('L', $row['cells']['2026-11-08'], 'Akhir pekan = libur');
     }
@@ -273,6 +273,150 @@ class MinHariGuruTest extends TestCase
 
         $this->assertSame('H', $row['cells']['2026-11-02']);
         $this->assertSame('B', $row['cells']['2026-11-06'], 'Kuota terpenuhi → hari sisanya bebas');
+    }
+
+    public function test_tiga_hari_mengajar_tanpa_hari_kantor_tambahan_menghasilkan_satu_alpa_kuota(): void
+    {
+        Carbon::setTestNow('2026-11-09 07:00:00');
+        $pegawai = $this->pegawai('Guru Kurang Satu Hari');
+        foreach (['Senin', 'Selasa', 'Rabu'] as $hari) {
+            $pegawai->jadwals()->create([
+                'unit_sekolah_id' => $this->unit->id,
+                'hari' => $hari,
+                'jam_mulai' => '07:00:00',
+                'jam_selesai' => '07:45:00',
+                'jenis_jadwal' => 'mengajar',
+                'tahun_ajaran' => '2026/2027',
+                'semester' => 1,
+            ]);
+        }
+        foreach (['2026-11-02', '2026-11-03', '2026-11-04'] as $date) {
+            $this->hadir($pegawai, $date);
+        }
+
+        $daily = new LaporanRekapKehadiranHarianExport('2026-11-02', '2026-11-08', $this->unit->id);
+        $row = $daily->collection()->first();
+        $this->assertSame('P', $row['cells']['2026-11-05']);
+        $this->assertSame('P', $row['cells']['2026-11-06']);
+        $this->assertSame(1, $row['alpa_kuota']);
+        $this->assertSame(1, $row['alpa']);
+        $this->assertSame(4, $row['hariKerja']);
+
+        $aggregate = new LaporanRekapKehadiranExport('2026-11-02', '2026-11-08', $this->unit->id);
+        $this->assertSame(1, $aggregate->collection()->first()['alpa_kuota']);
+        $this->assertSame(1, $aggregate->collection()->first()['alpa']);
+    }
+
+    public function test_hari_kantor_tambahan_bebas_dipilih_dan_memenuhi_kuota(): void
+    {
+        Carbon::setTestNow('2026-11-09 07:00:00');
+        $pegawai = $this->pegawai('Guru Memilih Jumat');
+        foreach (['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-06'] as $date) {
+            $this->hadir($pegawai, $date);
+        }
+
+        $daily = new LaporanRekapKehadiranHarianExport('2026-11-02', '2026-11-08', $this->unit->id);
+        $row = $daily->collection()->first();
+        $this->assertSame('H', $row['cells']['2026-11-06']);
+        $this->assertSame('B', $row['cells']['2026-11-05']);
+        $this->assertSame(0, $row['alpa_kuota']);
+        $this->assertSame(0, $row['alpa']);
+    }
+
+    public function test_alpa_jadwal_tidak_dihitung_lagi_sebagai_alpa_kuota(): void
+    {
+        Carbon::setTestNow('2026-11-09 07:00:00');
+        $pegawai = $this->pegawai('Guru Tidak Hadir Selasa');
+        foreach (['Senin', 'Selasa', 'Rabu'] as $hari) {
+            $pegawai->jadwals()->create([
+                'unit_sekolah_id' => $this->unit->id,
+                'hari' => $hari,
+                'jam_mulai' => '07:00:00',
+                'jam_selesai' => '07:45:00',
+                'jenis_jadwal' => 'mengajar',
+                'tahun_ajaran' => '2026/2027',
+                'semester' => 1,
+            ]);
+        }
+        foreach (['2026-11-02', '2026-11-04', '2026-11-05'] as $date) {
+            $this->hadir($pegawai, $date);
+        }
+
+        $daily = new LaporanRekapKehadiranHarianExport('2026-11-02', '2026-11-08', $this->unit->id);
+        $row = $daily->collection()->first();
+        $this->assertSame('A', $row['cells']['2026-11-03']);
+        $this->assertSame(0, $row['alpa_kuota']);
+        $this->assertSame(1, $row['alpa']);
+    }
+
+    public function test_kuota_minggu_lintas_bulan_masuk_bulan_hari_minggu(): void
+    {
+        Carbon::setTestNow('2026-12-07 07:00:00');
+        $pegawai = $this->pegawai('Guru Lintas Bulan');
+        foreach (['Senin', 'Selasa', 'Rabu'] as $hari) {
+            $pegawai->jadwals()->create([
+                'unit_sekolah_id' => $this->unit->id,
+                'hari' => $hari,
+                'jam_mulai' => '07:00:00',
+                'jam_selesai' => '07:45:00',
+                'jenis_jadwal' => 'mengajar',
+                'tahun_ajaran' => '2026/2027',
+                'semester' => 1,
+            ]);
+        }
+        foreach (['2026-11-30', '2026-12-01', '2026-12-02'] as $date) {
+            $this->hadir($pegawai, $date);
+        }
+
+        $november = new LaporanRekapKehadiranHarianExport('2026-11-30', '2026-11-30', $this->unit->id);
+        $desember = new LaporanRekapKehadiranHarianExport('2026-12-01', '2026-12-06', $this->unit->id);
+        $this->assertSame(0, $november->collection()->first()['alpa_kuota']);
+        $this->assertSame(1, $desember->collection()->first()['alpa_kuota']);
+        $this->assertSame(1, $desember->collection()->first()['alpa']);
+
+        $aggregate = new LaporanRekapKehadiranExport('2026-12-01', '2026-12-06', $this->unit->id);
+        $this->assertSame(1, $aggregate->collection()->first()['alpa_kuota']);
+    }
+
+    public function test_hari_kantor_pilihan_di_bulan_sebelumnya_tetap_memenuhi_kuota(): void
+    {
+        Carbon::setTestNow('2026-12-07 07:00:00');
+        $pegawai = $this->pegawai('Guru Memilih Akhir Bulan');
+        foreach (['Selasa', 'Rabu', 'Kamis'] as $hari) {
+            $pegawai->jadwals()->create([
+                'unit_sekolah_id' => $this->unit->id,
+                'hari' => $hari,
+                'jam_mulai' => '07:00:00',
+                'jam_selesai' => '07:45:00',
+                'jenis_jadwal' => 'mengajar',
+                'tahun_ajaran' => '2026/2027',
+                'semester' => 1,
+            ]);
+        }
+        foreach (['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'] as $date) {
+            $this->hadir($pegawai, $date);
+        }
+
+        $daily = new LaporanRekapKehadiranHarianExport('2026-12-01', '2026-12-06', $this->unit->id);
+        $aggregate = new LaporanRekapKehadiranExport('2026-12-01', '2026-12-06', $this->unit->id);
+        $this->assertSame(0, $daily->collection()->first()['alpa_kuota']);
+        $this->assertSame(0, $daily->collection()->first()['alpa']);
+        $this->assertSame(0, $aggregate->collection()->first()['alpa']);
+    }
+
+    private function hadir(Pegawai $pegawai, string $date): void
+    {
+        Presensi::forceCreate([
+            'pegawai_id' => $pegawai->id,
+            'unit_sekolah_id' => $this->unit->id,
+            'jadwal_id' => null,
+            'tanggal' => $date,
+            'jam_masuk' => '07:00:00',
+            'jam_keluar' => '15:00:00',
+            'status' => 'hadir',
+            'is_lembur' => false,
+            'tipe_presensi' => 'kantor',
+        ]);
     }
 
     private function pegawai(string $nama): Pegawai

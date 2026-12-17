@@ -82,7 +82,7 @@ function groupConsecutiveJadwals(jadwals) {
 
 const pad = (n) => String(n).padStart(2, '0');
 
-export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attestationToken = null, jamIzinPulangCepat = null, libur = false, alasanLibur = null, uasKantor = false, piketGate = null, lemburWindow = null }) {
+export default function TetapPresensi({ jamKerjaKegiatan = null, pegawai, jadwals, presensiHariIni, attestationToken = null, jamIzinPulangCepat = null, libur = false, alasanLibur = null, uasKantor = false, piketGate = null, lemburWindow = null }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState(null);
     const [errorAction, setErrorAction] = useState(null);
@@ -144,7 +144,8 @@ export default function TetapPresensi({ pegawai, jadwals, presensiHariIni, attes
     const now = new Date();
     const jamSekarang = now.getHours() * 60 + now.getMinutes();
     const primaryUnit = pegawai?.units?.find((u) => u.pivot?.is_primary) ?? pegawai?.units?.[0] ?? null;
-    const jamSore = primaryUnit?.jam_pulang_kantor ? toMin(primaryUnit.jam_pulang_kantor) : 960;
+    const jamPulangEfektif = jamKerjaKegiatan?.selesai || primaryUnit?.jam_pulang_kantor;
+    const jamSore = jamPulangEfektif ? toMin(jamPulangEfektif) : 960;
 
     // Piket bukan sesi mengajar: keluar dari agenda slide, tugasnya lewat
     // checklist Laporan Piket (sudah presensi masuk + GPS per centang).

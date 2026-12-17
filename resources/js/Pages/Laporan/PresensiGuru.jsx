@@ -207,13 +207,14 @@ export default function PresensiGuru({ auth, units = [], gurus = [], years = [],
                                         {preview.periode_label} · {preview.tahun_ajaran} · Semester {preview.semester}
                                     </p>
                                 </div>
-                                <div className="flex gap-3 text-xs font-bold text-text-secondary">
+                                <div className="flex flex-wrap gap-x-3 gap-y-2 text-xs font-bold text-text-secondary">
                                     <span>JP aktual: {preview.summary.actual_jp}</span>
                                     <span>JP terjadwal: {preview.summary.scheduled_jp}</span>
-                                    <span>B (bulan): {preview.summary.b !== null ? `${preview.summary.b}%` : '-'}</span>
+                                    <span>Persentase bulanan: {preview.summary.b !== null ? `${preview.summary.b}%` : '-'}</span>
                                     {preview.summary.kuota_target > 0 && (
-                                        <span>Kuota: {preview.summary.kuota_terpenuhi}/{preview.summary.kuota_target} hari</span>
+                                        <span>Target kehadiran: {preview.summary.kuota_terpenuhi}/{preview.summary.kuota_target} hari</span>
                                     )}
+                                    {preview.summary.alpa_kuota > 0 && <span className="text-danger">ALPA karena target mingguan: {preview.summary.alpa_kuota} hari</span>}
                                 </div>
                             </Card>
 
@@ -228,8 +229,9 @@ export default function PresensiGuru({ auth, units = [], gurus = [], years = [],
                                     <div className="border-b border-border bg-surface px-4 py-3">
                                         <h3 className="text-sm font-extrabold text-primary">{week.label}</h3>
                                         <p className="mt-0.5 text-xs text-text-muted">
-                                            {week.actual_jp} / {week.scheduled_jp} JP · M: {week.m ?? '-'}%
-                                            {week.target > 0 && ` · Kuota ${week.terpenuhi}/${week.target} hari${week.kurang > 0 ? ` · kurang ${week.kurang}` : ''}`}
+                                            {week.actual_jp} / {week.scheduled_jp} JP · Persentase mingguan: {week.m ?? '-'}%
+                                            {week.target > 0 && ` · Target kehadiran ${week.terpenuhi}/${week.target} hari${week.kurang > 0 ? ` · kurang ${week.kurang}${week.final ? '' : ' (sementara)'}` : ''}`}
+                                            {week.alpa_kuota > 0 && ` · ALPA karena target mingguan ${week.alpa_kuota} hari`}
                                         </p>
                                     </div>
                                     <div className="overflow-x-auto">

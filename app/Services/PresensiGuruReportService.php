@@ -83,8 +83,20 @@ class PresensiGuruReportService
         $workingDays = Pegawai::hariKerjaUnit($unit);
         $today = Carbon::today();
         $quotaEnd = $end->gt($today) ? $today->copy() : $end;
-        $holidayMap = LaporanRekapKehadiranExport::buildHolidayWeekdayMap([(int) $unit->id], $start, $quotaEnd);
-        $quotaWeeks = HariKerja::mingguKerjaGuru($pegawai, $unit, $start, $quotaEnd, $holidayMap, $uasCalendar);
+        $quotaStart = $start->copy()->startOfWeek(Carbon::MONDAY);
+        $quotaCalendarEnd = $quotaEnd->copy()->endOfWeek(Carbon::SUNDAY);
+        $holidayMap = LaporanRekapKehadiranExport::buildHolidayWeekdayMap([(int) $unit->id], $quotaStart, $quotaCalendarEnd);
+        $quotaCalendar = app(UasDutyCalendar::class)->forEmployees(collect([$pegawai]), [(int) $unit->id], $quotaStart, $quotaCalendarEnd);
+        $quotaWeeks = HariKerja::mingguKerjaGuru($pegawai, $unit, $quotaStart, $quotaCalendarEnd, $holidayMap, $quotaCalendar);
+        $statusByDate = Presensi::where('pegawai_id', $pegawai->id)
+            ->whereBetween('tanggal', [$quotaStart->toDateString(), $quotaCalendarEnd->toDateString()])
+            ->where('is_lembur', false)
+            ->get()
+            ->groupBy(fn (Presensi $row) => Carbon::parse($row->tanggal)->toDateString())
+            ->map(fn (Collection $dayRows) => $dayRows
+                ->sortBy(fn (Presensi $row) => self::STATUS_PRIORITY[$row->status] ?? 9)
+                ->first()?->status)->all();
+        $quotaSummary = WeeklyQuotaAttendance::summarize($quotaWeeks, $statusByDate, null, $start, $quotaEnd);
         $rows = [];
 
         for ($cursor = $start->copy(); $cursor->lte($end); $cursor->addDay()) {
@@ -93,10 +105,11 @@ class PresensiGuruReportService
             }
 
             $date = $cursor->toDateString();
-            $uasKantor = UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $date) === UasDutyCalendar::KANTOR;
+            $kegiatanKantor = UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $date) === UasDutyCalendar::KANTOR_PILIHAN;
+            $uasKantor = $kegiatanKantor || UasDutyCalendar::state($uasCalendar, $pegawai->id, $unit->id, $date) === UasDutyCalendar::KANTOR;
             $dayName = $cursor->locale('id')->translatedFormat('l');
             $modeHanyaJadwal = $pegawai->presensiHanyaJadwalPada($cursor);
-            $scheduled = $jadwals->where('hari', $dayName);
+            $scheduled = $kegiatanKantor ? collect() : $jadwals->where('hari', $dayName);
             $dayRowsForGate = $presensis->get($date, collect());
 
             if ($modeHanyaJadwal && ! $uasKantor && $scheduled->isEmpty()
@@ -161,7 +174,7 @@ class PresensiGuruReportService
                 'tanggal_iso' => $date,
                 'hari' => $cursor->locale('id')->translatedFormat('l'),
                 'jam_datang' => $arrival,
-                'terlambat_mulai_kerja' => $this->delayAfterTolerance($arrival, $unit->jam_masuk_kantor, (int) ($unit->toleransi_menit ?? 0)),
+                'terlambat_mulai_kerja' => $this->delayAfterTolerance($arrival, OfficeWorkHours::forDate($unit, $cursor)['mulai'], (int) ($unit->toleransi_menit ?? 0)),
                 'terlambat_pelajaran_pertama' => $this->delayAfterTolerance($arrival, $firstLessonStart, $unit->toleransiMengajarMenit()),
                 'jam_pulang' => $this->latest($dayRows, 'jam_keluar'),
                 'slots' => $slots,
@@ -180,7 +193,7 @@ class PresensiGuruReportService
             ];
         }
 
-        $weeks = $this->weeks($rows, $quotaWeeks);
+        $weeks = $this->weeks($rows, $quotaWeeks, $quotaSummary['weeks']);
         $actualTotal = array_sum(array_column($rows, 'jumlah_jp'));
         $scheduledTotal = array_sum(array_column($rows, 'scheduled_jp'));
         $monthlyWeekWeights = collect($weeks)->pluck('m')->filter(fn ($value) => $value !== null);
@@ -224,17 +237,21 @@ class PresensiGuruReportService
                 'kuota_target' => $kuotaTarget,
                 'kuota_terpenuhi' => $kuotaTerpenuhi,
                 'kuota_kurang' => max(0, $kuotaTarget - $kuotaTerpenuhi),
+                'alpa_kuota' => $quotaSummary['alpa_kuota'],
             ],
             'officials' => $this->officials($unit, $pegawai),
         ];
     }
 
-    private function weeks(array $rows, array $quotaWeeks): array
+    private function weeks(array $rows, array $quotaWeeks, array $quotaSegments): array
     {
         $groups = collect($rows)
             ->groupBy(fn (array $row) => Carbon::parse($row['tanggal_iso'])->startOfWeek(Carbon::MONDAY)->toDateString())
             ->sortKeys();
         $quotaByWeek = collect($quotaWeeks)->keyBy('from');
+        $alpaKuotaByWeek = collect($quotaSegments)
+            ->groupBy(fn (array $segment) => Carbon::parse($segment['from'])->startOfWeek(Carbon::MONDAY)->toDateString())
+            ->map(fn (Collection $segments) => $segments->sum('alpa_kuota'));
         foreach ($quotaByWeek as $from => $week) {
             if ((int) ($week['target'] ?? 0) > 0 && ! $groups->has($from)) {
                 $groups->put($from, collect());
@@ -265,6 +282,11 @@ class PresensiGuruReportService
                 'target' => $target,
                 'terpenuhi' => $terpenuhi,
                 'kurang' => max(0, $target - $terpenuhi),
+                'alpa_kuota' => (int) $alpaKuotaByWeek->get($from, 0),
+                'final' => isset($quotaByWeek[$from])
+                    && Carbon::parse($quotaByWeek[$from]['from'])->isMonday()
+                    && Carbon::parse($quotaByWeek[$from]['to'])->isSunday()
+                    && Carbon::parse($quotaByWeek[$from]['to'])->lt(Carbon::today()),
             ];
         }
 

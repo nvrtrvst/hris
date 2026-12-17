@@ -48,6 +48,9 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
     const form = useForm({
         unit_sekolah_id: units.length === 1 ? String(units[0].id) : '',
         nama: '',
+        jenis_kegiatan: 'uas',
+        jam_masuk: '',
+        jam_pulang: '',
         tanggal_mulai: '',
         tanggal_selesai: '',
         keterangan: '',
@@ -65,6 +68,9 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
         form.setData({
             unit_sekolah_id: period.unit_sekolah ? String(period.unit_sekolah.id) : '',
             nama: period.nama,
+            jenis_kegiatan: period.jenis_kegiatan || 'uas',
+            jam_masuk: period.jam_masuk || '',
+            jam_pulang: period.jam_pulang || '',
             tanggal_mulai: period.tanggal_mulai,
             tanggal_selesai: period.tanggal_selesai,
             keterangan: period.keterangan || '',
@@ -96,23 +102,23 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
     };
 
     return (
-        <AdminShell user={auth.user} header={<h2 className="page-title">Pekan UAS</h2>}>
-            <Head title="Pekan UAS" />
+        <AdminShell user={auth.user} header={<h2 className="page-title">Periode Kegiatan</h2>}>
+            <Head title="Periode Kegiatan" />
 
             <div className="mx-auto w-full space-y-5">
                 <PageHeader
                     eyebrow="Penjadwalan"
-                    title="Pekan Ujian"
-                    description="Atur tanggal ujian dan lihat siapa yang mengawas di setiap ruang."
+                    title="Periode Kegiatan Sekolah"
+                    description="Atur masa UAS, remedial, dan pengolahan rapor beserta jam kerja khususnya."
                     actions={canManageJadwal && tab === 'periode' ?
                         <Button onClick={openCreate}>
-                            <Plus className="h-4 w-4" /> Tambah Pekan UAS
+                            <Plus className="h-4 w-4" /> Tambah Periode Kegiatan
                         </Button>
                     : null}
                 />
 
-                <nav className="flex gap-2 border-b border-border" aria-label="Tampilan Pekan UAS">
-                    {[['periode', 'Periode UAS'], ['jadwal', 'Jadwal Pengawas']].map(([value, label]) => (
+                <nav className="flex gap-2 border-b border-border" aria-label="Tampilan Periode Kegiatan">
+                    {[['periode', 'Periode kegiatan'], ['jadwal', 'Jadwal Pengawas']].map(([value, label]) => (
                         <button key={value} type="button" aria-pressed={tab === value} onClick={() => showTab(value)}
                             className={`min-h-11 px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tab === value ? 'border-b-2 border-primary text-primary' : 'text-text-secondary hover:text-primary'}`}>
                             {label}
@@ -127,7 +133,7 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
                                 <div>
                                     <label htmlFor="periode-jadwal" className="block text-xs font-bold uppercase tracking-wide text-text-secondary">Pekan ujian</label>
                                     {periods.length > 0 && <Select id="periode-jadwal" value={selectedPeriodId ?? ''} onChange={(event) => showTab('jadwal', event.target.value)} className="mt-1 min-w-64 border-0 px-0 text-lg font-bold shadow-none focus:ring-0">
-                                        {periods.map((period) => <option key={period.id} value={period.id}>{period.unit_sekolah?.singkatan || period.unit_sekolah?.nama} · {period.nama}</option>)}
+                                        {periods.filter(period => period.jenis_kegiatan !== 'kantor').map((period) => <option key={period.id} value={period.id}>{period.unit_sekolah?.singkatan || period.unit_sekolah?.nama} · {period.nama}</option>)}
                                     </Select>}
                                     {selectedPeriod && <p className="mt-1 text-sm text-text-secondary">{selectedPeriod.unit_sekolah?.nama} <span aria-hidden="true">·</span> {fmtTanggal(selectedPeriod.tanggal_mulai)}–{fmtTanggal(selectedPeriod.tanggal_selesai)}</p>}
                                 </div>
@@ -199,7 +205,7 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
                             icon={CalendarRange}
                             title="Belum ada pekan UAS"
                             description="Tambah periode per unit supaya jadwal mengajar dinonaktifkan dan jadwal pengawas bisa disusun."
-                            action={<Button onClick={openCreate}>Tambah Pekan UAS</Button>}
+                            action={<Button onClick={openCreate}>Tambah Periode Kegiatan</Button>}
                         />
                     ) : (
                         <div className="overflow-x-auto">
@@ -223,7 +229,7 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
                                                     {period.unit_sekolah?.singkatan || period.unit_sekolah?.nama || '-'}
                                                 </td>
                                                 <td className="px-5 py-4">
-                                                    <p className="text-sm font-bold text-text-primary">{period.nama}</p>
+                                                    <p className="text-sm font-bold text-text-primary">{period.nama}</p><p className="mt-1 text-xs text-text-secondary">{period.jenis_kegiatan === 'kantor' ? 'Remedial / rapor · Target mengikuti unit' : 'UAS · Penugasan pengawas'}{period.jam_masuk && ` · ${period.jam_masuk}–${period.jam_pulang}`}</p>
                                                     {period.keterangan && <p className="mt-0.5 text-xs text-text-secondary">{period.keterangan}</p>}
                                                 </td>
                                                 <td className="whitespace-nowrap px-5 py-4 font-mono text-sm text-text-secondary">
@@ -270,12 +276,26 @@ export default function Index({ auth, periods, units, tab = 'periode', selectedP
 
             <Modal show={showModal} onClose={() => setShowModal(false)} maxWidth="lg">
                 <form onSubmit={submit} className="p-5 sm:p-6">
-                    <h2 className="text-base font-bold text-text-primary">{editing ? 'Edit Pekan UAS' : 'Tambah Pekan UAS'}</h2>
+                    <h2 className="text-base font-bold text-text-primary">{editing ? 'Edit Periode Kegiatan' : 'Tambah Periode Kegiatan'}</h2>
                     <p className="mt-1 text-xs text-text-secondary">
                         Jadwal mengajar unit ini tidak dihitung selama rentang tanggal di bawah.
                     </p>
 
                     <div className="mt-4 space-y-3">
+                        <label className="block text-sm">Jenis kegiatan
+                            <select className={inputClass} value={form.data.jenis_kegiatan} onChange={e => form.setData('jenis_kegiatan', e.target.value)}>
+                                <option value="uas">UAS — penugasan pengawas</option>
+                                <option value="kantor">Setelah UAS — remedial / rapor</option>
+                            </select>
+                        </label>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            {['jam_masuk', 'jam_pulang'].map(field => <label key={field} className="block text-sm">
+                                {field === 'jam_masuk' ? 'Jam masuk' : 'Jam pulang'}
+                                <input type="time" className={inputClass} value={form.data[field]} onChange={e => form.setData(field, e.target.value)} required={form.data.jenis_kegiatan === 'kantor'} />
+                                {form.errors[field] && <span className="text-xs text-rose-700">{form.errors[field]}</span>}
+                            </label>)}
+                        </div>
+                        <p className="text-xs text-text-secondary">Jam khusus berlaku selama periode ini. Untuk UAS, kosongkan keduanya jika mengikuti jam kantor unit.</p>
                         <div>
                             <label htmlFor="pekan-unit" className="mb-1 block text-xs font-bold text-text-secondary">Unit</label>
                             <Select

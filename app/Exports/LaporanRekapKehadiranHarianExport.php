@@ -3,12 +3,12 @@
 namespace App\Exports;
 
 use App\Constants\BobotKehadiran;
-use App\Constants\PresensiStatus;
 use App\Models\Pegawai;
 use App\Models\Presensi;
 use App\Models\UnitPresensiModeHistory;
 use App\Models\UnitSekolah;
 use App\Services\LaporanPdfService;
+use App\Services\WeeklyQuotaAttendance;
 use App\Support\HariKerja;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -46,6 +46,7 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
         'C' => 'FFEDE9FE',
         'A' => 'FFFEE2E2',
         'B' => 'FFF1F5F9',
+        'P' => 'FFECFDF5',
         'L' => 'FFF2F4F7',
     ];
 
@@ -142,17 +143,26 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
             ->with(['jabatans', 'mapels', 'jadwals', 'units.presensiModeHistories'])
             ->get()
             ->keyBy('id');
+        $quotaStart = $start->copy()->startOfWeek(Carbon::MONDAY);
+        $quotaEnd = $end->copy()->endOfWeek(Carbon::SUNDAY);
+        $quotaByPegawai = Presensi::whereIn('pegawai_id', $byPegawai->keys()->all())
+            ->whereBetween('tanggal', [$quotaStart->toDateString(), $quotaEnd->toDateString()])
+            ->where('is_lembur', false)
+            ->get(['pegawai_id', 'tanggal', 'status', 'jadwal_id'])
+            ->groupBy('pegawai_id')
+            ->map(fn ($pegawaiRows) => LaporanRekapKehadiranExport::dedupStatusPerTanggal($pegawaiRows)
+                ->mapWithKeys(fn ($row) => [Carbon::parse($row->tanggal)->toDateString() => $row->status])->all());
 
         $unitIds = array_unique(array_merge(
             $this->unit_id ? [$this->unit_id] : [],
             $rows->pluck('unit_sekolah_id')->filter()->unique()->all(),
             $pegawaiMap->flatMap(fn ($pegawai) => $pegawai->units->pluck('id'))->unique()->all(),
         ));
-        $holidayMap = LaporanRekapKehadiranExport::buildHolidayWeekdayMap($unitIds, $start, $end);
+        $holidayMap = LaporanRekapKehadiranExport::buildHolidayWeekdayMap($unitIds, $quotaStart, $quotaEnd);
         $dates = $this->dates;
         $sakitRanges = BobotKehadiran::sakitRanges($byPegawai->keys()->all(), $start, $end);
 
-        $this->rekap = $byPegawai->map(function ($deduped, $pegawaiId) use ($pegawaiMap, $start, $end, $holidayMap, $dates, $sakitRanges) {
+        $this->rekap = $byPegawai->map(function ($deduped, $pegawaiId) use ($pegawaiMap, $start, $end, $quotaStart, $quotaEnd, $quotaByPegawai, $holidayMap, $dates, $sakitRanges) {
             $pegawai = $pegawaiMap->get($pegawaiId);
             $unit = $this->unit_id
                 ? $pegawai?->units->firstWhere('id', $this->unit_id)
@@ -163,10 +173,10 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
                 ? ($holidayMap['unit_holiday_dates'][$unitId] ?? array_keys($holidayMap['national_dates'] ?? []))
                 : array_keys($holidayMap['national_dates'] ?? []));
             $weeks = $pegawai && $unit
-                ? HariKerja::mingguKerjaGuru($pegawai, $unit, $start, $end, $holidayMap)
+                ? HariKerja::mingguKerjaGuru($pegawai, $unit, $quotaStart, $quotaEnd, $holidayMap)
                 : [];
             $hariKerja = $pegawai && $unit
-                ? array_sum(array_column($weeks, 'hari_kerja'))
+                ? HariKerja::hariKerjaGuru($pegawai, $unit, $start, $end, $holidayMap, false)
                 : LaporanRekapKehadiranExport::computeUniformWorkingDays(
                     $start,
                     $end,
@@ -203,10 +213,13 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
 
                 return isset($recordDateSet[$date]);
             })->values();
-            $attendedDateSet = [];
-            foreach ($deduped as $row) {
-                if (in_array($row->status, PresensiStatus::TERHITUNG_HARI_KERJA, true)) {
-                    $attendedDateSet[Carbon::parse($row->tanggal)->toDateString()] = true;
+            $statusesByDate = $quotaByPegawai->get($pegawaiId, []);
+            $quotaSummary = WeeklyQuotaAttendance::summarize($weeks, $statusesByDate, null, $start, $end);
+            $hariKerja += $quotaSummary['extra_hari_kerja'];
+            $choiceState = [];
+            foreach ($quotaSummary['weeks'] as $weekQuota) {
+                foreach ($weekQuota['choice_dates'] as $date) {
+                    $choiceState[$date] = $weekQuota['terpenuhi'] >= $weekQuota['required'] ? 'B' : 'P';
                 }
             }
             $cells = [];
@@ -236,7 +249,7 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
                 }
             }
 
-            // A = hari wajib tanpa presensi; B = hari bebas setelah kuota mingguan.
+            // Hari kantor tambahan bebas dipilih; jangan tetapkan tanggal alpa buatan.
             foreach ($dates as $ds) {
                 if (isset($cells[$ds])) {
                     continue;
@@ -245,46 +258,9 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
                     $cells[$ds] = 'L';
                 } elseif (($modeByDate[$ds] ?? null) === UnitPresensiModeHistory::MODE_HANYA_JADWAL
                     && ! isset($scheduledDateSet[$ds])) {
-                    $cells[$ds] = 'B';
+                    $cells[$ds] = $choiceState[$ds] ?? 'L';
                 } else {
                     $cells[$ds] = 'A';
-                }
-            }
-
-            foreach ($weeks as $week) {
-                foreach ($week['segments'] as $segment) {
-                    if (($segment['mode'] ?? null) !== UnitPresensiModeHistory::MODE_HANYA_JADWAL) {
-                        continue;
-                    }
-                    $target = (int) ($segment['target'] ?? 0);
-                    if ($target <= 0) {
-                        continue;
-                    }
-
-                    $required = max(count($segment['scheduled_dates']), $target);
-                    $attended = 0;
-                    foreach ($attendedDateSet as $date => $_) {
-                        if ($date >= $segment['from'] && $date <= $segment['to']) {
-                            $attended++;
-                        }
-                    }
-                    $scheduledMissing = 0;
-                    foreach ($segment['scheduled_dates'] as $date) {
-                        if (($cells[$date] ?? null) === 'A') {
-                            $scheduledMissing++;
-                        }
-                    }
-                    $need = max(0, $required - $attended - $scheduledMissing);
-                    foreach ($segment['quota_dates'] as $date) {
-                        if ($need <= 0) {
-                            break;
-                        }
-                        if (isset($cells[$date]) && $cells[$date] !== 'B') {
-                            continue;
-                        }
-                        $cells[$date] = 'A';
-                        $need--;
-                    }
                 }
             }
 
@@ -305,7 +281,9 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
                 'sakit_tanpa_surat' => $split['tanpa'],
                 'izin' => $counts['izin'],
                 'cuti' => $counts['cuti'],
-                'alpa' => max(0, $hariKerja - $counts['hadir'] - $counts['telat'] - $counts['sakit'] - $counts['izin'] - $counts['cuti']),
+                'alpa' => count(array_filter($cells, fn ($cell) => $cell === 'A')) + $quotaSummary['alpa_kuota'],
+                'alpa_kuota' => $quotaSummary['alpa_kuota'],
+                'quota_weeks' => $quotaSummary['weeks'],
                 'hariKerja' => $hariKerja,
                 'persen' => BobotKehadiran::persenBerbobot($hadirEq, $hariKerja),
             ];
@@ -336,6 +314,8 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
                 'id' => $d['pegawai']?->id,
                 'nama' => $d['pegawai']?->nama_lengkap ?? '-',
                 'cells' => $d['cells'],
+                'alpa_kuota' => $d['alpa_kuota'],
+                'quota_weeks' => $d['quota_weeks'],
             ])->values()->all(),
         ];
     }
@@ -351,6 +331,7 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
         return [
             'totalPegawai' => $total,
             'avgKehadiran' => $avgPersen,
+            'alpaKuota' => $rekap->sum('alpa_kuota'),
         ];
     }
 
@@ -376,6 +357,7 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
         $row[] = $d['izin'];
         $row[] = $d['cuti'];
         $row[] = $d['alpa'];
+        $row[] = $d['alpa_kuota'];
         $row[] = $hariKerja;
         $row[] = $persen.'%';
 
@@ -390,7 +372,7 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
         }
 
         return array_merge($heads, [
-            'Hadir', 'Telat', 'Sakit Lengkap', 'Sakit Belum Lengkap', 'Izin', 'Cuti', 'Alpa',
+            'Hadir', 'Telat', 'Sakit Lengkap', 'Sakit Belum Lengkap', 'Izin', 'Cuti', 'Alpa', 'Alpa Kuota Mingguan',
             'Hari Kerja', '% Kehadiran',
         ]);
     }
@@ -405,7 +387,7 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
         $dates = $this->dates;
         $rekap = $this->rekap ?? collect();
         $dateCount = count($dates);
-        $lastCol = Coordinate::stringFromColumnIndex(3 + $dateCount + 9);
+        $lastCol = Coordinate::stringFromColumnIndex(3 + $dateCount + 10);
 
         return [
             AfterSheet::class => function (AfterSheet $event) use ($lastCol, $dates, $rekap, $dateCount) {
@@ -436,7 +418,7 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
                 $sheet->getStyle('A4')->getFont()->setSize(9)->setColor(new Color('FF6B7280'));
 
                 $sheet->mergeCells("A5:{$lastCol}5");
-                $sheet->setCellValue('A5', 'Sel = status 1 pegawai per tanggal (H Hadir, T Telat, S Sakit tanpa surat, S* Sakit dengan surat dokter, I Izin, C Cuti, A Alpa/Tidak Hadir, L Libur). % Kehadiran berbobot = (Hadir + Telat + Sakit/Izin/Cuti berbobot per unit) / Hari Kerja × 100 — Sakit dengan surat dokter dibayar penuh (bobot 1.0 default).');
+                $sheet->setCellValue('A5', 'H Hadir, T Telat, S Sakit, S* Sakit bersurat, I Izin, C Cuti, A Alpa jadwal/kantor, P Pilihan hari kantor (kuota belum penuh), B Bebas (kuota penuh), L Libur. Alpa Kuota Mingguan dihitung setelah minggu penuh berakhir, tanpa menetapkan tanggal pilihan.');
                 $sheet->getStyle('A5')->getFont()->setSize(9)->setColor(new Color('FF6B7280'));
                 $sheet->getStyle('A5')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
 
@@ -475,7 +457,7 @@ class LaporanRekapKehadiranHarianExport implements FromCollection, ShouldAutoSiz
                         $present = 0;
                         foreach ($rekap as $d) {
                             $letter = $d['cells'][$ds] ?? '-';
-                            if ($letter === '-' || $letter === 'L') {
+                            if (in_array($letter, ['-', 'L', 'P', 'B'], true)) {
                                 continue;
                             }
                             $terekam++;
