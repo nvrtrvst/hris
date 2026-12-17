@@ -64,6 +64,7 @@ class Jadwal extends Model
             $q->where(function (Builder $q2) use ($date) {
                 $q2->where('jenis_jadwal', 'pengawas_ujian')
                     ->whereHas('pekanUjian', fn (Builder $p) => $p
+                        ->where('jenis_kegiatan', 'uas')
                         ->whereDate('tanggal_mulai', '<=', $date)
                         ->whereDate('tanggal_selesai', '>=', $date));
             })->orWhere(function (Builder $q2) use ($date) {

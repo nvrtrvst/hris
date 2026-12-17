@@ -61,7 +61,7 @@ class PulangAwalDetector
 
             $normal = $this->shiftMinutes($jadwal->jam_selesai, -$menit);
         } else {
-            $normal = $unit->jam_pulang_kantor ? $this->shiftMinutes($unit->jam_pulang_kantor, 0) : null;
+            $normal = OfficeWorkHours::forDate($unit, $presensi->tanggal)['selesai'];
         }
 
         if (! $normal) {

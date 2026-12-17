@@ -16,7 +16,7 @@ import { useGeolocation } from '@/Hooks/useGeolocation';
 import { useMotionSamples } from '@/Hooks/useMotionSamples';
 import { Camera, RefreshCw, MapPin, CheckCircle, AlertCircle, Loader2, LocateFixed, ShieldCheck, ClipboardCheck, Lock, Clock } from 'lucide-react';
 
-export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeAttendance = false, kuotaMinggu = null, izinHariIni = null, jamIzinPulangCepat = null, alasanLibur = null, uasKantor = false, piketGate = null, lemburWindow = null }) {
+export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeAttendance = false, jamKerjaKegiatan = null, kuotaMinggu = null, izinHariIni = null, jamIzinPulangCepat = null, alasanLibur = null, uasKantor = false, piketGate = null, lemburWindow = null }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState(null);
     const [errorAction, setErrorAction] = useState(null);
@@ -35,6 +35,7 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
     const renderIzinBlock = () => (
         <MobileLayout user={auth.user}>
             <Head title="Presensi" />
+                {jamKerjaKegiatan?.nama && <div role="status" className="mb-4 rounded-xl bg-sky-50 p-4 text-sm text-sky-900"><strong>{jamKerjaKegiatan.nama}</strong><p>Jam kantor hari ini: {jamKerjaKegiatan.mulai?.slice(0, 5)}–{jamKerjaKegiatan.selesai?.slice(0, 5)}</p></div>}
             <div className="mb-5">
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">Presensi harian</p>
                 <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">Verifikasi kehadiran</h1>
@@ -488,12 +489,14 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
         return (
             <MobileLayout user={auth.user}>
                 <Head title="Presensi" />
+                {jamKerjaKegiatan?.nama && <div role="status" className="mb-4 rounded-xl bg-sky-50 p-4 text-sm text-sky-900"><strong>{jamKerjaKegiatan.nama}</strong><p>Jam kantor hari ini: {jamKerjaKegiatan.mulai?.slice(0, 5)}–{jamKerjaKegiatan.selesai?.slice(0, 5)}</p></div>}
                 <div className="mb-5">
                     <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">Presensi harian</p>
                     <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">Verifikasi kehadiran</h1>
                     <p className="mt-1 text-sm leading-relaxed text-slate-600">Presensi pagi & sore, slide kehadiran per jadwal.</p>
                 </div>
                 <TetapPresensi
+                    jamKerjaKegiatan={jamKerjaKegiatan}
                     pegawai={pegawai}
                     jadwals={jadwals}
                     presensiHariIni={presensiHariIni}
@@ -512,6 +515,7 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
     return (
         <MobileLayout user={auth.user}>
             <Head title="Presensi" />
+                {jamKerjaKegiatan?.nama && <div role="status" className="mb-4 rounded-xl bg-sky-50 p-4 text-sm text-sky-900"><strong>{jamKerjaKegiatan.nama}</strong><p>Jam kantor hari ini: {jamKerjaKegiatan.mulai?.slice(0, 5)}–{jamKerjaKegiatan.selesai?.slice(0, 5)}</p></div>}
 
             <div className="mb-5">
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">Presensi harian</p>
@@ -722,13 +726,18 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
             {!lemburAktif && !isTugasLuar && officeAttendance && (
                 <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                     <p className="text-sm font-bold text-emerald-900">Kehadiran kantor</p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-emerald-800">Tidak ada jadwal mengajar hari ini. Presensi memakai unit primer dan jam masuk kantor.</p>
+                    <p className="mt-0.5 text-sm leading-relaxed text-emerald-800">Tidak ada jadwal mengajar hari ini. Gunakan lokasi unit utama dan ikuti jam masuk kantor.</p>
                     {kuotaMinggu?.aktif && (
-                        <p className={`mt-2 text-xs font-semibold ${kuotaMinggu.kurang > 0 ? 'text-emerald-800' : 'text-amber-800'}`}>
+                        <div className="mt-3 border-t border-emerald-200 pt-3 text-sm text-emerald-900" role="status">
+                        <p className="font-semibold">
                             {kuotaMinggu.kurang > 0
-                                ? `Kuota minggu ini ${kuotaMinggu.terpenuhi}/${kuotaMinggu.target} hari · kurang ${kuotaMinggu.kurang} hari`
-                                : `Kuota minggu ini terpenuhi (${kuotaMinggu.terpenuhi}/${kuotaMinggu.target} hari)`}
+                                ? `Target minggu ini: ${kuotaMinggu.terpenuhi} dari ${kuotaMinggu.target} hari terpenuhi`
+                                : `Target minggu ini sudah terpenuhi (${kuotaMinggu.terpenuhi} dari ${kuotaMinggu.target} hari)`}
                         </p>
+                        <p className="mt-1 leading-relaxed">{kuotaMinggu.kurang > 0
+                            ? `Masih perlu ${kuotaMinggu.kurang} hari. Hari kantor tambahan boleh dipilih pada hari kerja tanpa jadwal mengajar dalam minggu yang sama.`
+                            : 'Tetap ikuti jadwal mengajar yang masih ada minggu ini.'}</p>
+                        </div>
                     )}
                 </div>
             )}

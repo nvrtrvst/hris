@@ -1688,6 +1688,9 @@ class PresensiController extends Controller
         ]);
 
         $jadwal = Jadwal::with(['unitSekolah', 'unitLokasi'])->findOrFail($request->jadwal_id);
+        if ((int) $jadwal->pegawai_id !== (int) $request->pegawai_id) {
+            throw ValidationException::withMessages(['jadwal_id' => 'Jadwal ini bukan milik pegawai yang dipilih.']);
+        }
         $unit = $jadwal->unitLokasi ?? $jadwal->unitSekolah;
 
         // Admin boleh input/ralat presensi di hari apa pun (termasuk Minggu /
@@ -1705,14 +1708,22 @@ class PresensiController extends Controller
         if ($user && $user->unit_sekolah_id && ! $user->can('view_all_units') && ! $pegawai->belongsToUnit($user->unit_sekolah_id)) {
             abort(403, 'Akses ditolak.');
         }
+        if ($user && $user->unit_sekolah_id && ! $user->can('view_all_units') && (int) $jadwal->unit_sekolah_id !== (int) $user->unit_sekolah_id) {
+            abort(403, 'Akses ditolak.');
+        }
 
         $tempName = Str::uuid()->toString().'.jpg';
         $tempPath = 'temp/'.$tempName;
         $base64Data = $request->foto;
-        Storage::disk('local')->put($tempPath, base64_decode(explode(',', $base64Data, 2)[1] ?? ''));
+        try {
+            $decoded = app(ImageUploadService::class)->validatedBytes($base64Data);
+        } catch (\InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['foto' => $e->getMessage()]);
+        }
+        Storage::disk('local')->put($tempPath, $decoded);
 
         try {
-            $presensi = DB::transaction(function () use ($request, $distance) {
+            DB::transaction(function () use ($request, $distance, $tempPath, $pegawai) {
                 $presensi = Presensi::where('pegawai_id', $request->pegawai_id)
                     ->where('jadwal_id', $request->jadwal_id)
                     ->where('tanggal', Carbon::today()->toDateString())
@@ -1758,7 +1769,10 @@ class PresensiController extends Controller
 
                 $presensi->save();
 
-                return $presensi;
+                Bus::dispatchSync(new ProcessPresensiFoto(
+                    $presensi->id, $request->tipe, $tempPath, 'presensi', null,
+                    ['id' => $pegawai->id, 'nama' => $pegawai->nama_lengkap]
+                ));
             });
         } catch (\Throwable $e) {
             // Jangan tinggalkan sampah temp foto saat transaksi/validasi gagal.
@@ -1768,15 +1782,6 @@ class PresensiController extends Controller
 
             throw $e;
         }
-
-        Bus::dispatchSync(new ProcessPresensiFoto(
-            $presensi->id,
-            $request->tipe,
-            $tempPath,
-            'presensi',
-            null,
-            ['id' => $pegawai->id, 'nama' => $pegawai->nama_lengkap]
-        ));
 
         return redirect()->route('presensi.index')->with('message', 'Presensi berhasil dicatat.');
     }

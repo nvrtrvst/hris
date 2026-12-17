@@ -13,6 +13,8 @@ use App\Models\Presensi;
 use App\Models\UnitPresensiModeHistory;
 use App\Models\UnitSekolah;
 use App\Models\User;
+use App\Services\OfficeWorkHours;
+use App\Support\HariKerja;
 use Carbon\Carbon;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -42,6 +44,30 @@ class PekanUjianTest extends TestCase
             'durasi_jp' => 45,
         ]);
         $this->guru = $this->makePegawai('Guru UAS');
+    }
+
+    public function test_periode_remedial_memakai_jam_khusus_dan_target_mingguan(): void
+    {
+        $this->unit->update(['jam_masuk_kantor' => '07:00', 'jam_pulang_kantor' => '14:00', 'min_hari_minggu' => 4, 'min_hari_berlaku_mulai' => '2026-12-01']);
+        UnitPresensiModeHistory::create(['unit_sekolah_id' => $this->unit->id, 'mode' => 'hanya_jadwal', 'berlaku_mulai' => '2026-12-01']);
+        $this->jadwal('Senin', '08:00:00', '09:30:00', 'mengajar');
+        PekanUjian::create(['unit_sekolah_id' => $this->unit->id, 'nama' => 'Remedial', 'jenis_kegiatan' => 'kantor', 'tanggal_mulai' => '2026-12-14', 'tanggal_selesai' => '2026-12-19', 'jam_masuk' => '07:00', 'jam_pulang' => '12:00']);
+        $this->assertSame('12:00', substr(OfficeWorkHours::forDate($this->unit, '2026-12-14')['selesai'], 0, 5));
+        $this->assertSame('14:00', substr(OfficeWorkHours::forDate($this->unit, '2026-12-21')['selesai'], 0, 5));
+        $this->assertSame(0, Jadwal::where('pegawai_id', $this->guru->id)->efektifPada('2026-12-14')->count());
+        $weeks = HariKerja::mingguKerjaGuru($this->guru->fresh(), $this->unit, Carbon::parse('2026-12-14'), Carbon::parse('2026-12-20'), []);
+        $this->assertSame([], $weeks[0]['segments'][0]['scheduled_dates']);
+        $this->assertSame(4, $weeks[0]['target']);
+    }
+
+    public function test_periode_kantor_menolak_jam_pulang_sebelum_jam_masuk(): void
+    {
+        $admin = User::factory()->create(['unit_sekolah_id' => $this->unit->id]);
+        $admin->assignRole('admin_unit');
+        $this->actingAs($admin, 'web_admin')->post(route('pekan-ujian.store'), [
+            'unit_sekolah_id' => $this->unit->id, 'nama' => 'Remedial', 'jenis_kegiatan' => 'kantor',
+            'tanggal_mulai' => '2027-01-04', 'tanggal_selesai' => '2027-01-08', 'jam_masuk' => '12:00', 'jam_pulang' => '07:00',
+        ])->assertSessionHasErrors('jam_pulang');
     }
 
     public function test_akses_pekan_ujian_mengikuti_manage_jadwal_bukan_master_data(): void

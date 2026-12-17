@@ -27,7 +27,9 @@ use App\Models\UnitLokasi;
 use App\Services\AbsenSiswaService;
 use App\Services\AttestationService;
 use App\Services\GeocodingService;
+use App\Services\ImageUploadService;
 use App\Services\KeuanganClient;
+use App\Services\OfficeWorkHours;
 use App\Services\PiketPresensiService;
 use App\Services\PiketService;
 use App\Services\PiketSiswaTerlambatService;
@@ -566,6 +568,7 @@ class MobileController extends Controller
             'jadwals' => $jadwalHariIni,
             'uasKantor' => $uasKantor && $kantorAktif,
             'pekanUjianAktif' => array_values($pekanUjianAktif),
+            'jamKerjaKegiatan' => $pegawai->unitUtama() ? OfficeWorkHours::forDate($pegawai->unitUtama(), $today) : null,
             'presensiHariIni' => $presensiHariIni,
             'izinHariIni' => $izinHariIni,
             'piketGate' => [
@@ -710,7 +713,7 @@ class MobileController extends Controller
                 throw ValidationException::withMessages(['jadwal_id' => PresensiMessages::PIKET_TANPA_SLIDE]);
             }
             $this->assertJadwalAktifPada($jadwal);
-            $geo = $this->resolveGeofenceLocation($pegawai);
+            $geo = $this->resolveJadwalGeofenceLocation($pegawai, $jadwal);
             if (! $geo['unit']) {
                 $message = PresensiMessages::PEGAWAI_TIDAK_PUNYA_UNIT;
 
@@ -866,29 +869,35 @@ class MobileController extends Controller
         $tempPath = 'temp/'.$tempName;
         $base64Data = $request->foto;
         $disk = Storage::disk('local');
-        $decoded = base64_decode(explode(',', $base64Data, 2)[1] ?? '');
+        try {
+            $decoded = app(ImageUploadService::class)->validatedBytes($base64Data);
+        } catch (\InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['foto' => $e->getMessage()]);
+        }
         $disk->put($tempPath, $decoded);
 
         try {
-            $presensi = $this->storeAbsenTransaction($request, $pegawai, $jadwal, $unit, $distance, $isLembur, $accuracy, $speed, $capturedAt, $lokasiPerluReview, $posisiMencurigakan, $tipePresensi, $hariIni, $spoofData, $isTugasLuar, $unitSekolah ?? null);
+            $presensi = DB::transaction(function () use ($request, $pegawai, $jadwal, $unit, $distance, $isLembur, $accuracy, $speed, $capturedAt, $lokasiPerluReview, $posisiMencurigakan, $tipePresensi, $hariIni, $spoofData, $isTugasLuar, $unitSekolah, $tempPath, $overlayData) {
+                $presensi = $this->storeAbsenTransaction($request, $pegawai, $jadwal, $unit, $distance, $isLembur, $accuracy, $speed, $capturedAt, $lokasiPerluReview, $posisiMencurigakan, $tipePresensi, $hariIni, $spoofData, $isTugasLuar, $unitSekolah ?? null);
+                Bus::dispatchSync(new ProcessPresensiFoto(
+                    $presensi->id,
+                    $request->tipe,
+                    $tempPath,
+                    $isTugasLuar ? 'presensi/tugas-luar' : ($isLembur ? 'presensi/lembur' : 'presensi'),
+                    $overlayData,
+                    ['id' => $pegawai->id, 'nama' => $pegawai->nama_lengkap, 'latitude' => $request->latitude, 'longitude' => $request->longitude]
+                ));
+
+                return $presensi;
+            });
         } catch (\Throwable $e) {
-            // Jangan tinggalkan sampah temp foto saat transaksi/validasi gagal
-            // (job ProcessPresensiFoto tidak pernah di-dispatch di jalur ini).
+            // Jangan tinggalkan temp foto saat transaksi atau pemrosesan gagal.
             if ($disk->exists($tempPath)) {
                 $disk->delete($tempPath);
             }
 
             throw $e;
         }
-
-        Bus::dispatchSync(new ProcessPresensiFoto(
-            $presensi->id,
-            $request->tipe,
-            $tempPath,
-            $isTugasLuar ? 'presensi/tugas-luar' : ($isLembur ? 'presensi/lembur' : 'presensi'),
-            $overlayData,
-            ['id' => $pegawai->id, 'nama' => $pegawai->nama_lengkap, 'latitude' => $request->latitude, 'longitude' => $request->longitude]
-        ));
 
         $successMessage = $request->tipe === 'masuk'
             ? sprintf($isLembur ? PresensiMessages::LEMBUR_MASUK_SUCCESS : PresensiMessages::ABSEN_MASUK_SUCCESS, $distance)
@@ -1049,7 +1058,7 @@ class MobileController extends Controller
                         $jamHariIni = Carbon::now()->isSaturday()
                             ? $timeUnit->jam_kerja_sabtu_mulai
                             : (Carbon::now()->isSunday() ? $timeUnit->jam_kerja_minggu_mulai : null);
-                        $jamMulai = $jamHariIni ?: $timeUnit->jam_masuk_kantor;
+                        $jamMulai = OfficeWorkHours::forDate($timeUnit, $tanggal)['mulai'];
                     } else {
                         $jamMulai = $jadwal->jam_mulai;
                     }
@@ -1064,17 +1073,7 @@ class MobileController extends Controller
                 // (untuk status hadir/telat); JP sebelumnya yang alpa/izin tidak
                 // dihitung hadir → JP ini menjadi "pertama" (jam aktual user).
                 if ($jadwal && ! $isLembur && ! $isTugasLuar && $jadwal->jenis_jadwal === 'mengajar') {
-                    $isJpContinuation = Presensi::where('pegawai_id', $pegawai->id)
-                        ->where('tanggal', $tanggal)
-                        ->whereNotNull('jadwal_id')
-                        ->whereNotNull('jam_masuk')
-                        ->where('tipe_presensi', 'mengajar')
-                        ->whereHas('jadwal', function ($q) use ($jadwal) {
-                            $q->where('pegawai_mapel_id', $jadwal->pegawai_mapel_id)
-                                ->where('kelas_label', $jadwal->kelas_label)
-                                ->where('unit_sekolah_id', $jadwal->unit_sekolah_id);
-                        })
-                        ->exists();
+                    $isJpContinuation = $this->hasPreviousJpAttendanceInSession($pegawai, $jadwal, $tanggal);
 
                     if ($isJpContinuation) {
                         $presensi->jam_masuk = $jadwal->jam_mulai;
@@ -1152,9 +1151,7 @@ class MobileController extends Controller
                         }
                     }
                 } elseif (! $isLembur && $tipePresensi === 'kantor') {
-                    $jamPulang = Carbon::now()->isSaturday() && $unit->jam_kerja_sabtu_selesai
-                        ? $unit->jam_kerja_sabtu_selesai
-                        : $unit->jam_pulang_kantor;
+                    $jamPulang = OfficeWorkHours::forDate($unit, $tanggal)['selesai'];
                     // Izin Pulang Cepat yang disetujui membuka gate lebih awal, tapi
                     // batasnya jam yang diminta (bukan bebas sepanjang hari) dan tidak
                     // pernah lebih ketat dari jam pulang kantor. Detektor (observer)
@@ -1296,6 +1293,39 @@ class MobileController extends Controller
             'unit' => $unitSekolah,
             'unitSekolah' => $unitSekolah,
             'locations' => collect(),
+        ];
+    }
+
+    /** Limit a scheduled attendance check to the schedule's school unit. */
+    private function resolveJadwalGeofenceLocation(Pegawai $pegawai, Jadwal $jadwal): array
+    {
+        $unitSekolah = $jadwal->unitSekolah;
+        if (! $unitSekolah || ! $pegawai->units()->where('unit_sekolah.id', $unitSekolah->id)->exists()) {
+            throw ValidationException::withMessages(['jadwal_id' => 'Jadwal bukan milik unit pegawai.']);
+        }
+
+        $locations = $pegawai->lokasis()
+            ->where('is_active', true)
+            ->where('unit_sekolah_id', $unitSekolah->id)
+            ->get();
+
+        if ($jadwal->unit_lokasi_id) {
+            $locations = $locations->where('id', $jadwal->unit_lokasi_id)->values();
+            if ($locations->isEmpty() && $jadwal->unitLokasi?->is_active
+                && (int) $jadwal->unitLokasi->unit_sekolah_id === (int) $unitSekolah->id) {
+                $locations->push($jadwal->unitLokasi);
+            }
+            if ($locations->isEmpty()) {
+                throw ValidationException::withMessages(['jadwal_id' => 'Lokasi pada jadwal tidak aktif. Hubungi admin.']);
+            }
+        } elseif ($pegawai->use_primary_location || $locations->isEmpty()) {
+            $locations->prepend($unitSekolah);
+        }
+
+        return [
+            'unit' => $locations->first() ?? $unitSekolah,
+            'unitSekolah' => $unitSekolah,
+            'locations' => $locations,
         ];
     }
 
@@ -1501,28 +1531,28 @@ class MobileController extends Controller
         $tempPath = 'temp/'.$tempName;
         $base64Data = $request->foto;
         $disk = Storage::disk('local');
-        $decoded = base64_decode(explode(',', $base64Data, 2)[1] ?? '');
+        try {
+            $decoded = app(ImageUploadService::class)->validatedBytes($base64Data);
+        } catch (\InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['foto' => $e->getMessage()]);
+        }
         $disk->put($tempPath, $decoded);
 
         try {
-            $presensi = $this->storeAbsenTransaction(
-                $request,
-                $pegawai,
-                null, // $jadwal — presensi kantor tanpa jadwal
-                $unit,
-                $distance,
-                $isLembur,
-                $accuracy,
-                $speed,
-                $capturedAt,
-                $lokasiPerluReview,
-                $posisiMencurigakan,
-                $isLembur ? 'lembur' : ($isTugasLuar ? 'tugas_luar' : 'kantor'),
-                '',
-                $spoofData,
-                $isTugasLuar,
-                $unitSekolah,
-            );
+            $presensi = DB::transaction(function () use ($request, $pegawai, $unit, $distance, $isLembur, $accuracy, $speed, $capturedAt, $lokasiPerluReview, $posisiMencurigakan, $isTugasLuar, $spoofData, $unitSekolah, $tempPath, $overlayData) {
+                $presensi = $this->storeAbsenTransaction(
+                    $request, $pegawai, null, $unit, $distance, $isLembur, $accuracy,
+                    $speed, $capturedAt, $lokasiPerluReview, $posisiMencurigakan,
+                    $isLembur ? 'lembur' : ($isTugasLuar ? 'tugas_luar' : 'kantor'),
+                    '', $spoofData, $isTugasLuar, $unitSekolah,
+                );
+                Bus::dispatchSync(new ProcessPresensiFoto(
+                    $presensi->id, $request->tipe, $tempPath, 'presensi', $overlayData,
+                    ['id' => $pegawai->id, 'nama' => $pegawai->nama_lengkap, 'latitude' => $request->latitude, 'longitude' => $request->longitude],
+                ));
+
+                return $presensi;
+            });
         } catch (\Throwable $e) {
             // Jangan tinggalkan sampah temp foto saat transaksi/validasi gagal.
             if ($disk->exists($tempPath)) {
@@ -1531,15 +1561,6 @@ class MobileController extends Controller
 
             throw $e;
         }
-
-        Bus::dispatchSync(new ProcessPresensiFoto(
-            $presensi->id,
-            $request->tipe,
-            $tempPath,
-            'presensi',
-            $overlayData,
-            ['id' => $pegawai->id, 'nama' => $pegawai->nama_lengkap, 'latitude' => $request->latitude, 'longitude' => $request->longitude],
-        ));
 
         $successMessage = $request->tipe === 'masuk'
             ? sprintf(PresensiMessages::ABSEN_MASUK_SUCCESS, $distance)
@@ -1659,8 +1680,8 @@ class MobileController extends Controller
             ], 422);
         }
 
-        // Geofence multi-lokasi: cek terhadap semua assigned lokasi pegawai (primary + lokasis).
-        $geoData = $this->resolveGeofenceLocation($pegawai);
+        // Geofence hanya memakai lokasi unit pada jadwal.
+        $geoData = $this->resolveJadwalGeofenceLocation($pegawai, $jadwal);
         $geofence = $this->checkMultiLocationGeofence((float) $request->latitude, (float) $request->longitude, $geoData['locations'], $geoData['unitSekolah'] ?? $lokasiUnit);
         if (! $geofence['inside']) {
             $radius = $geofence['matchedUnit']?->radius_meter ?? $geoData['locations']->first()?->radius_meter ?? $lokasiUnit->radius_meter;
@@ -1866,6 +1887,38 @@ class MobileController extends Controller
         $parts = explode(':', $hms);
 
         return ((int) ($parts[0] ?? 0)) * 60 + ((int) ($parts[1] ?? 0));
+    }
+
+    /** Previous attended JP must be adjacent within the same session. */
+    private function hasPreviousJpAttendanceInSession(Pegawai $pegawai, Jadwal $jadwal, string $tanggal): bool
+    {
+        $previous = Jadwal::query()
+            ->where('pegawai_id', $pegawai->id)
+            ->where('hari', $jadwal->hari)
+            ->where('jenis_jadwal', 'mengajar')
+            ->where('unit_sekolah_id', $jadwal->unit_sekolah_id)
+            ->where('kelas_label', $jadwal->kelas_label)
+            ->where('pegawai_mapel_id', $jadwal->pegawai_mapel_id)
+            ->where('jam_mulai', '<', $jadwal->jam_mulai)
+            ->orderByDesc('jam_mulai')
+            ->first();
+
+        if (! $previous) {
+            return false;
+        }
+
+        $gap = $this->toMinutes($jadwal->jam_mulai) - $this->toMinutes($previous->jam_selesai);
+        $gapMax = (int) ($jadwal->unitSekolah?->max_jeda_sesi_menit ?? PresensiMessages::GAP_SESI_MENIT);
+        if ($gap < 0 || $gap > $gapMax) {
+            return false;
+        }
+
+        return Presensi::where('pegawai_id', $pegawai->id)
+            ->where('tanggal', $tanggal)
+            ->where('jadwal_id', $previous->id)
+            ->whereNotNull('jam_masuk')
+            ->whereIn('status', ['hadir', 'telat'])
+            ->exists();
     }
 
     /**
@@ -3210,7 +3263,7 @@ class MobileController extends Controller
         $isPendidik = $pegawai?->isPendidik() ?? false;
         $pekan = PekanUjian::aktifPada((int) $jadwal->unit_sekolah_id, Carbon::today());
 
-        if ($jadwal->jenis_jadwal === 'pengawas_ujian' && ! $pekan) {
+        if ($jadwal->jenis_jadwal === 'pengawas_ujian' && (! $pekan || $pekan->jenis_kegiatan !== 'uas')) {
             throw ValidationException::withMessages([
                 'jadwal_id' => 'Jadwal pengawas hanya aktif pada pekan UAS.',
             ]);

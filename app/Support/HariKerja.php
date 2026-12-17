@@ -267,6 +267,7 @@ class HariKerja
                 $segmentEnd = Carbon::parse($segment['to'])->startOfDay();
                 $mode = $segment['mode'];
                 $scheduledDates = self::scheduledDates($segmentStart, $segmentEnd, $scheduledDays, $unit, $holidayMap);
+                $scheduledDates = array_values(array_filter($scheduledDates, fn ($date) => ($uasForUnit[$date] ?? null) !== UasDutyCalendar::KANTOR_PILIHAN));
                 $workDates = self::workDates($segmentStart, $segmentEnd, $unit, $holidayMap);
                 $uasKantorInSegment = array_values(array_intersect($workDates, $uasKantorDates));
                 $uasDutyInSegment = array_values(array_filter(

@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Http\Controllers\PenggajianController;
 use App\Models\Jabatan;
 use App\Models\Pegawai;
+use App\Models\Presensi;
 use App\Models\UnitPresensiModeHistory;
 use App\Models\UnitSekolah;
 use App\Services\PresensiAggregator;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Tests\TestCase;
 
 class PayrollModeHistoryTest extends TestCase
@@ -91,7 +93,88 @@ class PayrollModeHistoryTest extends TestCase
         $this->assertSame(5, $counts['alpa']);
     }
 
-    private function counts(Pegawai $pegawai, string $start, string $end): array
+    public function test_payroll_menunggu_minggu_selesai_sebelum_menetapkan_alpa_kuota(): void
+    {
+        Carbon::setTestNow('2026-11-05 07:00:00');
+        $this->unit->update(['min_hari_minggu' => 4, 'min_hari_berlaku_mulai' => '2026-11-02']);
+        UnitPresensiModeHistory::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'mode' => UnitPresensiModeHistory::MODE_HANYA_JADWAL,
+            'berlaku_mulai' => '2026-11-01',
+        ]);
+        $pegawai = $this->pegawai('Guru Payroll Kuota');
+        foreach (['Senin', 'Selasa', 'Rabu'] as $hari) {
+            $pegawai->jadwals()->create([
+                'unit_sekolah_id' => $this->unit->id,
+                'hari' => $hari,
+                'jam_mulai' => '07:00:00',
+                'jam_selesai' => '07:45:00',
+                'jenis_jadwal' => 'mengajar',
+                'tahun_ajaran' => '2026/2027',
+                'semester' => 1,
+            ]);
+        }
+        foreach (['2026-11-02', '2026-11-03', '2026-11-04'] as $date) {
+            Presensi::forceCreate([
+                'pegawai_id' => $pegawai->id,
+                'unit_sekolah_id' => $this->unit->id,
+                'tanggal' => $date,
+                'status' => 'hadir',
+                'is_lembur' => false,
+            ]);
+        }
+        $attendance = collect([$pegawai->id => collect([(object) ['status' => 'hadir', 'total' => 3]])]);
+
+        $current = $this->counts($pegawai, '2026-11-02', '2026-11-05', $attendance);
+        $this->assertSame(3, $current['working_days']);
+        $this->assertSame(0, $current['alpa']);
+
+        Carbon::setTestNow('2026-11-09 07:00:00');
+        $closed = $this->counts($pegawai, '2026-11-02', '2026-11-08', $attendance);
+        $this->assertSame(4, $closed['working_days']);
+        $this->assertSame(1, $closed['alpa']);
+        Carbon::setTestNow();
+    }
+
+    public function test_payroll_menghitung_hari_pilihan_di_bulan_sebelumnya(): void
+    {
+        Carbon::setTestNow('2026-12-07 07:00:00');
+        $this->unit->update(['min_hari_minggu' => 4, 'min_hari_berlaku_mulai' => '2026-11-02']);
+        UnitPresensiModeHistory::create([
+            'unit_sekolah_id' => $this->unit->id,
+            'mode' => UnitPresensiModeHistory::MODE_HANYA_JADWAL,
+            'berlaku_mulai' => '2026-11-01',
+        ]);
+        $pegawai = $this->pegawai('Guru Payroll Lintas Bulan');
+        foreach (['Selasa', 'Rabu', 'Kamis'] as $hari) {
+            $pegawai->jadwals()->create([
+                'unit_sekolah_id' => $this->unit->id,
+                'hari' => $hari,
+                'jam_mulai' => '07:00:00',
+                'jam_selesai' => '07:45:00',
+                'jenis_jadwal' => 'mengajar',
+                'tahun_ajaran' => '2026/2027',
+                'semester' => 1,
+            ]);
+        }
+        foreach (['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'] as $date) {
+            Presensi::forceCreate([
+                'pegawai_id' => $pegawai->id,
+                'unit_sekolah_id' => $this->unit->id,
+                'tanggal' => $date,
+                'status' => 'hadir',
+                'is_lembur' => false,
+            ]);
+        }
+        $attendance = collect([$pegawai->id => collect([(object) ['status' => 'hadir', 'total' => 3]])]);
+
+        $counts = $this->counts($pegawai, '2026-12-01', '2026-12-06', $attendance);
+        $this->assertSame(3, $counts['working_days']);
+        $this->assertSame(0, $counts['alpa']);
+        Carbon::setTestNow();
+    }
+
+    private function counts(Pegawai $pegawai, string $start, string $end, ?Collection $attendance = null): array
     {
         $controller = new class(app(PresensiAggregator::class)) extends PenggajianController
         {
@@ -109,7 +192,7 @@ class PayrollModeHistoryTest extends TestCase
 
         return $controller->counts(
             $pegawai,
-            collect(),
+            $attendance ?? collect(),
             Carbon::parse($start),
             Carbon::parse($end),
         );

@@ -17,6 +17,9 @@ class PekanUjian extends Model
     protected $fillable = [
         'unit_sekolah_id',
         'nama',
+        'jenis_kegiatan',
+        'jam_masuk',
+        'jam_pulang',
         'tanggal_mulai',
         'tanggal_selesai',
         'keterangan',

@@ -21,6 +21,49 @@ class ImageUploadService
      */
     public function storeBase64(string $base64, string $folder = 'presensi', ?array $overlayData = null, int $maxBytes = PresensiMessages::MAX_FOTO_BYTES, ?array $pegawai = null): string
     {
+        $decoded = $this->validatedBytes($base64, $maxBytes);
+
+        if ($overlayData !== null) {
+            $decoded = app(PhotoOverlayService::class)->applyToImage($decoded, $overlayData);
+        } else {
+            // Resize→WebP hanya kalau GD bisa decode gambar.
+            $img = @imagecreatefromstring($decoded);
+            if ($img !== false) {
+                $img = $this->resize($img, 640);
+                ob_start();
+                imagewebp($img, null, 60);
+                $reencoded = ob_get_clean();
+                imagedestroy($img);
+                if ($reencoded !== false && strlen($reencoded) > 0) {
+                    $decoded = $reencoded;
+                } else {
+                    Log::warning('image-webp-failed', ['fallback' => 'original-bytes']);
+                }
+            } else {
+                Log::warning('image-decode-failed', ['fallback' => 'original-bytes']);
+            }
+        }
+
+        $disk = config('filesystems.presensi_disk', 'presensi');
+
+        if ($pegawai) {
+            $sub = $pegawai['id'].'_'.Str::slug($pegawai['nama'], '_');
+            $actualFolder = $folder.'/'.$sub;
+            $fileName = $actualFolder.'/'.Str::uuid().'.webp';
+        } else {
+            $fileName = $folder.'/'.Str::uuid().'.webp';
+        }
+
+        if (! Storage::disk($disk)->put($fileName, $decoded)) {
+            throw new \RuntimeException('Gagal menyimpan foto presensi.');
+        }
+
+        return $fileName;
+    }
+
+    /** Validate the uploaded image before creating an attendance record. */
+    public function validatedBytes(string $base64, int $maxBytes = PresensiMessages::MAX_FOTO_BYTES): string
+    {
         if (! preg_match('/^data:image\/(\w+);base64,/', $base64, $matches)) {
             throw new \InvalidArgumentException('Format gambar base64 tidak valid.');
         }
@@ -46,44 +89,7 @@ class ImageUploadService
             throw new \InvalidArgumentException('Konten bukan gambar yang valid.');
         }
 
-        if ($overlayData !== null) {
-            $decoded = app(PhotoOverlayService::class)->applyToImage($decoded, $overlayData);
-        } else {
-            // Resize→WebP hanya kalau GD bisa decode gambar. Kalau gagal (HEIC dari iPhone,
-            // gambar corrupt, memory limit), JANGAN timpa $decoded dengan string kosong —
-            // simpan bytes asli yang sudah lolos validasi MIME agar file tidak 0-byte.
-            $img = @imagecreatefromstring($decoded);
-            if ($img !== false) {
-                $img = $this->resize($img, 640);
-                ob_start();
-                imagewebp($img, null, 60);
-                $reencoded = ob_get_clean();
-                imagedestroy($img);
-                if ($reencoded !== false && strlen($reencoded) > 0) {
-                    $decoded = $reencoded;
-                } else {
-                    Log::warning('image-webp-failed', ['fallback' => 'original-bytes']);
-                }
-            } else {
-                Log::warning('image-decode-failed', ['fallback' => 'original-bytes']);
-            }
-        }
-
-        $disk = config('filesystems.presensi_disk', 'presensi');
-
-        if ($pegawai) {
-            $sub = $pegawai['id'].'_'.Str::slug($pegawai['nama'], '_');
-            $actualFolder = $folder.'/'.$sub;
-            // UUID, bukan timestamp: absen masuk & keluar dalam detik yang sama
-            // bisa menghasilkan nama file identik dan saling menimpa.
-            $fileName = $actualFolder.'/'.Str::uuid().'.webp';
-        } else {
-            $fileName = $folder.'/'.Str::uuid().'.webp';
-        }
-
-        Storage::disk($disk)->put($fileName, $decoded);
-
-        return $fileName;
+        return $decoded;
     }
 
     private function resize($img, int $maxDim)

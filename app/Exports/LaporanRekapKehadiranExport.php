@@ -9,6 +9,7 @@ use App\Models\Presensi;
 use App\Models\UnitPresensiModeHistory;
 use App\Models\UnitSekolah;
 use App\Services\LaporanPdfService;
+use App\Services\WeeklyQuotaAttendance;
 use App\Support\HariKerja;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -110,6 +111,15 @@ class LaporanRekapKehadiranExport implements FromCollection, ShouldAutoSize, Wit
             ->with(['jabatans', 'mapels', 'jadwals', 'units.presensiModeHistories'])
             ->get()
             ->keyBy('id');
+        $quotaStart = $start->copy()->startOfWeek(Carbon::MONDAY);
+        $quotaEnd = $end->copy()->endOfWeek(Carbon::SUNDAY);
+        $quotaByPegawai = Presensi::whereIn('pegawai_id', $pegawaiIds)
+            ->whereBetween('tanggal', [$quotaStart->toDateString(), $quotaEnd->toDateString()])
+            ->where('is_lembur', false)
+            ->get(['pegawai_id', 'tanggal', 'status', 'jadwal_id'])
+            ->groupBy('pegawai_id')
+            ->map(fn ($pegawaiRows) => self::dedupStatusPerTanggal($pegawaiRows)
+                ->mapWithKeys(fn ($row) => [Carbon::parse($row->tanggal)->toDateString() => $row->status])->all());
 
         // 4. Build holiday map for working days.
         $unitIds = array_unique(array_merge(
@@ -117,7 +127,7 @@ class LaporanRekapKehadiranExport implements FromCollection, ShouldAutoSize, Wit
             $rows->pluck('unit_sekolah_id')->filter()->unique()->all(),
             $pegawaiMap->flatMap(fn ($pegawai) => $pegawai->units->pluck('id'))->unique()->all(),
         ));
-        $holidayMap = self::buildHolidayWeekdayMap($unitIds, $start, $end);
+        $holidayMap = self::buildHolidayWeekdayMap($unitIds, $quotaStart, $quotaEnd);
 
         // Status akhir pekan di luar hari kerja unit tidak dihitung. Record
         // pada hari libur tetap terlihat; hari libur dikeluarkan dari denominator.
@@ -145,7 +155,7 @@ class LaporanRekapKehadiranExport implements FromCollection, ShouldAutoSize, Wit
         $sakitRanges = BobotKehadiran::sakitRanges($byPegawai->keys()->all(), $start, $end);
 
         // 6. Assemble final rekap.
-        $this->rekap = $byPegawai->map(function ($deduped, $pegawaiId) use ($pegawaiMap, $start, $end, $holidayMap, $sakitRanges) {
+        $this->rekap = $byPegawai->map(function ($deduped, $pegawaiId) use ($pegawaiMap, $start, $end, $quotaStart, $quotaEnd, $quotaByPegawai, $holidayMap, $sakitRanges) {
             $counts = $deduped->groupBy('status')->map(fn ($g) => $g->count())->all();
             $hadir = $counts['hadir'] ?? 0;
             $telat = $counts['telat'] ?? 0;
@@ -169,6 +179,17 @@ class LaporanRekapKehadiranExport implements FromCollection, ShouldAutoSize, Wit
                     $unit?->id ? (int) $unit->id : null,
                     $unit ? Pegawai::hariKerjaUnit($unit) : null,
                 );
+            $statusesByDate = $quotaByPegawai->get($pegawaiId, []);
+            $quotaSummary = $pegawai && $unit
+                ? WeeklyQuotaAttendance::summarize(
+                    HariKerja::mingguKerjaGuru($pegawai, $unit, $quotaStart, $quotaEnd, $holidayMap),
+                    $statusesByDate,
+                    null,
+                    $start,
+                    $end,
+                )
+                : ['alpa_kuota' => 0, 'alpa_jadwal' => 0, 'extra_hari_kerja' => 0, 'weeks' => []];
+            $hariKerja += $quotaSummary['extra_hari_kerja'];
             $bobot = $unit?->bobotHadiran() ?? BobotKehadiran::DEFAULTS;
             $hadirEq = BobotKehadiran::hadirEq($hadir, $telat, $split['surat'], $split['tanpa'], $izin, 0, $cuti, $bobot);
 
@@ -183,7 +204,9 @@ class LaporanRekapKehadiranExport implements FromCollection, ShouldAutoSize, Wit
                 'cuti' => $cuti,
                 // Alpa = hari kerja tanpa record (sama dengan rumus payroll):
                 // termasuk pegawai yang tidak absen sama sekali, bukan hanya status alpa manual.
-                'alpa' => max(0, $hariKerja - $hadir - $telat - $sakit - $izin - $cuti),
+                'alpa' => max(0, $hariKerja - $hadir - $telat - $sakit - $izin - $cuti, $quotaSummary['alpa_jadwal'] + $quotaSummary['alpa_kuota']),
+                'alpa_kuota' => $quotaSummary['alpa_kuota'],
+                'quota_weeks' => $quotaSummary['weeks'],
                 'hariKerja' => $hariKerja,
                 'persen' => BobotKehadiran::persenBerbobot($hadirEq, $hariKerja),
             ];
@@ -338,6 +361,7 @@ class LaporanRekapKehadiranExport implements FromCollection, ShouldAutoSize, Wit
         return [
             'totalPegawai' => $total,
             'avgKehadiran' => $avgPersen,
+            'alpaKuota' => $rekap->sum('alpa_kuota'),
         ];
     }
 
@@ -359,6 +383,7 @@ class LaporanRekapKehadiranExport implements FromCollection, ShouldAutoSize, Wit
             $d['izin'],
             $d['cuti'],
             $d['alpa'],
+            $d['alpa_kuota'],
             $hariKerja,
             $persen.'%',
         ]);
@@ -377,6 +402,7 @@ class LaporanRekapKehadiranExport implements FromCollection, ShouldAutoSize, Wit
             'Izin',
             'Cuti',
             'Alpa',
+            'Alpa Kuota Mingguan',
             'Hari Kerja',
             '% Kehadiran',
         ];
@@ -392,7 +418,7 @@ class LaporanRekapKehadiranExport implements FromCollection, ShouldAutoSize, Wit
         return [
             AfterSheet::class => function (AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
-                $lastCol = 'L';
+                $lastCol = 'M';
 
                 $kopUnit = $this->unit_id ? UnitSekolah::find($this->unit_id) : UnitSekolah::where('nama', 'like', 'Yayasan%')->first();
                 $namaUnit = $kopUnit?->nama ?? 'Semua Unit Sekolah';
@@ -419,7 +445,7 @@ class LaporanRekapKehadiranExport implements FromCollection, ShouldAutoSize, Wit
                 $sheet->getStyle('A4')->getFont()->setSize(9)->setColor(new Color('FF6B7280'));
 
                 $sheet->mergeCells("A5:{$lastCol}5");
-                $sheet->setCellValue('A5', '% Kehadiran berbobot = (Hadir + Telat + Sakit/Izin/Cuti berbobot per unit) / Hari Kerja × 100 — Sakit dengan surat dokter dibayar penuh (bobot 1.0 default); Alpa = Hari Kerja − (Hadir + Telat + Sakit + Izin + Cuti), termasuk hari tanpa record.');
+                $sheet->setCellValue('A5', '% Kehadiran berbobot = hari hadir berbobot / Hari Kerja × 100. Alpa Kuota Mingguan adalah bagian dari Alpa yang berasal dari kekurangan target hari kantor pilihan setelah minggu penuh berakhir; tidak ditetapkan ke tanggal tertentu.');
                 $sheet->getStyle('A5')->getFont()->setItalic(true)->setSize(9)->setColor(new Color('FF6B7280'));
                 $sheet->getStyle('A5')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
 

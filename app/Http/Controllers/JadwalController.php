@@ -1127,7 +1127,7 @@ class JadwalController extends Controller
         }
 
         $pekan = PekanUjian::find($validated['pekan_ujian_id'] ?? null);
-        if (! $pekan || (int) $pekan->unit_sekolah_id !== (int) $validated['unit_sekolah_id']) {
+        if (! $pekan || $pekan->jenis_kegiatan !== 'uas' || (int) $pekan->unit_sekolah_id !== (int) $validated['unit_sekolah_id']) {
             throw ValidationException::withMessages([
                 'pekan_ujian_id' => 'Pekan UAS wajib dipilih dan harus milik unit yang sama.',
             ]);

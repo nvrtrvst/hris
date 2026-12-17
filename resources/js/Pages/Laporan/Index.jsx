@@ -104,6 +104,7 @@ const LETTER_STYLES = {
     I: 'bg-info-light text-info',
     C: 'bg-info-light text-info',
     A: 'bg-danger-light text-danger',
+    P: 'bg-sky-50 text-sky-700',
     B: 'bg-slate-100 text-text-muted',
     L: 'bg-border/50 text-text-muted',
 };
@@ -873,11 +874,12 @@ export default function LaporanIndex({ auth, units }) {
                                     const dt = new Date(ds + 'T00:00:00');
                                     return dt.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
                                 };
-                                const LETTER_NAMES = { H: 'Hadir', T: 'Telat', S: 'Sakit', I: 'Izin', C: 'Cuti', A: 'Alpa / Tidak Hadir', B: 'Bebas (kuota mingguan terpenuhi)', L: 'Libur (Akhir Pekan / Hari Libur)' };
+                                const LETTER_NAMES = { H: 'Hadir', T: 'Telat', S: 'Sakit', I: 'Izin', C: 'Cuti', A: 'Alpa pada jadwal atau hari kantor wajib', P: 'Hari kantor pilihan; tidak otomatis ALPA pada tanggal ini', B: 'Bebas; kuota minggu ini terpenuhi', L: 'Libur (akhir pekan atau hari libur)' };
                                 return (
                                     <div className="overflow-x-auto">
                                         <div className="px-4 py-2 text-xs text-text-muted bg-surface border-b border-border italic">
-                                            % Kehadiran berbobot = (Hadir + Telat + Sakit/Izin/Cuti berbobot per unit) / Hari Kerja &times; 100. Sakit lengkap (surat + tugas, bila diwajibkan unit) memakai bobot sakit lengkap. 1 sel = 1 status per tanggal.
+                                            Hari kantor tambahan bebas dipilih dalam minggu. P menunjukkan hari yang bisa dipilih, bukan alpa pada tanggal itu. Kekurangan target dihitung sebagai ALPA setelah minggu selesai. Untuk minggu yang melewati dua bulan, kekurangannya masuk ke bulan tempat hari Minggu berada.
+                                            {previewData.summary?.alpaKuota > 0 && <span className="ml-2 font-semibold text-danger">Total ALPA karena target mingguan: {previewData.summary.alpaKuota} hari.</span>}
                                         </div>
                                         <table className="min-w-full divide-y divide-border">
                                             <thead className="bg-surface">
@@ -909,11 +911,17 @@ export default function LaporanIndex({ auth, units }) {
                                                             ) : (
                                                                 r.nama
                                                             )}
+                                                            {r.alpa_kuota > 0 && (
+                                                                <div className="mt-0.5 text-xs font-semibold text-danger">
+                                                                    ALPA karena target mingguan: {r.alpa_kuota} hari
+                                                                    <span className="block font-normal">{r.quota_weeks?.filter((week) => week.alpa_kuota > 0).map((week) => `${dateLabel(week.from)}–${dateLabel(week.to)}: ${week.alpa_kuota}`).join(', ')}</span>
+                                                                </div>
+                                                            )}
                                                         </td>
                                                         {mx.dates.map((ds) => {
                                                             const letter = r.cells[ds];
                                                             return (
-                                                                <td key={ds} className="px-1 py-1.5 text-center" title={letter && LETTER_NAMES[letter] ? LETTER_NAMES[letter] : 'Tanpa record'}>
+                                                                <td key={ds} className="px-1 py-1.5 text-center" title={letter && LETTER_NAMES[letter] ? LETTER_NAMES[letter] : 'Belum ada catatan presensi'}>
                                                                     <span className={`inline-flex min-w-[2.2rem] items-center justify-center rounded-lg px-1.5 py-1 text-xs font-bold ${LETTER_STYLES[letter] || 'bg-border/40 text-text-muted'}`}>
                                                                         {letter || '—'}
                                                                     </span>
@@ -938,6 +946,7 @@ export default function LaporanIndex({ auth, units }) {
                                             <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-info" /> I Izin</span>
                                             <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-info" /> C Cuti</span>
                                             <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-danger" /> A Alpa / Tidak Hadir</span>
+                                            <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-sky-50 ring-1 ring-sky-200" /> P Hari kantor pilihan</span>
                                             <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-slate-100" /> B Bebas (kuota terpenuhi)</span>
                                             <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-border/50" /> L Libur</span>
                                         </div>

@@ -39,7 +39,7 @@ class PayrollPreparationController extends Controller
         $employee = isset($filters['pegawai']) ? $employees->firstWhere('id', (int) $filters['pegawai']) : null;
         abort_if(isset($filters['pegawai']) && ! $employee, 404);
         $sources = $employee ? $this->sources($unitId, $employee, $period, $filters) : null;
-        $latestIds = PayrollPreparation::where('unit_sekolah_id', $unitId)->where('period', $period.'-01')
+        $latestIds = PayrollPreparation::where('unit_sekolah_id', $unitId)->whereDate('period', $period.'-01')
             ->selectRaw('MAX(id)')->groupBy('pegawai_id');
         $worksheet = PayrollPreparation::whereIn('id', $latestIds)->orderBy('pegawai_id')->get();
         $identities = Pegawai::whereIn('id', $worksheet->pluck('pegawai_id'))
@@ -56,7 +56,7 @@ class PayrollPreparationController extends Controller
             'filters' => array_merge($filters, ['unit' => $unitId, 'period' => $period]),
             'sources' => $sources,
             'worksheet' => $worksheet,
-            'preparations' => PayrollPreparation::where('unit_sekolah_id', $unitId)->where('period', $period.'-01')->latest('id')->paginate(20)->withQueryString(),
+            'preparations' => PayrollPreparation::where('unit_sekolah_id', $unitId)->whereDate('period', $period.'-01')->latest('id')->paginate(20)->withQueryString(),
         ]);
     }
 
@@ -109,7 +109,7 @@ class PayrollPreparationController extends Controller
     {
         $input = $request->validate(['unit' => ['required', 'integer', 'exists:unit_sekolah,id'], 'period' => ['required', 'date_format:Y-m']]);
         $this->assertUnit($request, (int) $input['unit']);
-        $ids = PayrollPreparation::where('unit_sekolah_id', $input['unit'])->where('period', $input['period'].'-01')->selectRaw('MAX(id)')->groupBy('pegawai_id');
+        $ids = PayrollPreparation::where('unit_sekolah_id', $input['unit'])->whereDate('period', $input['period'].'-01')->selectRaw('MAX(id)')->groupBy('pegawai_id');
         $rows = PayrollPreparation::whereIn('id', $ids)->orderBy('pegawai_id')->get();
 
         return Excel::download(new PayrollPreparationWorksheetExport($rows, $input['period']), 'Simulasi_Payroll_Gabungan_'.$input['period'].'.xlsx');

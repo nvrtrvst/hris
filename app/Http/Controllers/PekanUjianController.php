@@ -24,6 +24,9 @@ class PekanUjianController extends Controller
             ->map(fn (PekanUjian $pekan) => [
                 'id' => $pekan->id,
                 'nama' => $pekan->nama,
+                'jenis_kegiatan' => $pekan->jenis_kegiatan,
+                'jam_masuk' => substr((string) $pekan->jam_masuk, 0, 5),
+                'jam_pulang' => substr((string) $pekan->jam_pulang, 0, 5),
                 'tanggal_mulai' => $pekan->tanggal_mulai->toDateString(),
                 'tanggal_selesai' => $pekan->tanggal_selesai->toDateString(),
                 'keterangan' => $pekan->keterangan,
@@ -95,6 +98,9 @@ class PekanUjianController extends Controller
         $pekan = PekanUjian::create([
             'unit_sekolah_id' => $unitId,
             'nama' => $validated['nama'],
+            'jenis_kegiatan' => $validated['jenis_kegiatan'] ?? 'uas',
+            'jam_masuk' => $validated['jam_masuk'] ?? null,
+            'jam_pulang' => $validated['jam_pulang'] ?? null,
             'tanggal_mulai' => $validated['tanggal_mulai'],
             'tanggal_selesai' => $validated['tanggal_selesai'],
             'keterangan' => $validated['keterangan'] ?? null,
@@ -102,7 +108,7 @@ class PekanUjianController extends Controller
 
         $pekan->forgetJadwalCache();
 
-        return back()->with('message', 'Pekan UAS berhasil dibuat.');
+        return back()->with('message', 'Periode kegiatan berhasil dibuat.');
     }
 
     public function update(Request $request, PekanUjian $pekan_ujian)
@@ -112,7 +118,7 @@ class PekanUjianController extends Controller
         $this->authorizeUnit($user, $pekan_ujian);
 
         if ($pekan_ujian->statusPada() === 'selesai') {
-            return back()->withErrors(['nama' => 'Pekan UAS yang sudah selesai tidak dapat diubah.']);
+            return back()->withErrors(['nama' => 'Periode kegiatan yang sudah selesai tidak dapat diubah.']);
         }
 
         $validated = $this->validatePeriod($request);
@@ -134,6 +140,9 @@ class PekanUjianController extends Controller
         $pekan_ujian->update([
             'unit_sekolah_id' => $unitId,
             'nama' => $validated['nama'],
+            'jenis_kegiatan' => $validated['jenis_kegiatan'] ?? 'uas',
+            'jam_masuk' => $validated['jam_masuk'] ?? null,
+            'jam_pulang' => $validated['jam_pulang'] ?? null,
             'tanggal_mulai' => $validated['tanggal_mulai'],
             'tanggal_selesai' => $validated['tanggal_selesai'],
             'keterangan' => $validated['keterangan'] ?? null,
@@ -144,7 +153,7 @@ class PekanUjianController extends Controller
         }
         $pekan_ujian->forgetJadwalCache();
 
-        return back()->with('message', 'Pekan UAS berhasil diperbarui.');
+        return back()->with('message', 'Periode kegiatan berhasil diperbarui.');
     }
 
     public function destroy(PekanUjian $pekan_ujian)
@@ -154,14 +163,14 @@ class PekanUjianController extends Controller
         $this->authorizeUnit($user, $pekan_ujian);
 
         if ($pekan_ujian->statusPada() !== 'akan_datang') {
-            return back()->withErrors(['nama' => 'Hanya pekan UAS yang belum dimulai yang dapat dihapus.']);
+            return back()->withErrors(['nama' => 'Hanya periode kegiatan yang belum dimulai yang dapat dihapus.']);
         }
 
         $pekan_ujian->jadwals()->delete();
         $pekan_ujian->delete();
         $pekan_ujian->forgetJadwalCache();
 
-        return back()->with('message', 'Pekan UAS berhasil dihapus.');
+        return back()->with('message', 'Periode kegiatan berhasil dihapus.');
     }
 
     private function validatePeriod(Request $request): array
@@ -169,6 +178,9 @@ class PekanUjianController extends Controller
         return $request->validate([
             'unit_sekolah_id' => ['required', 'exists:unit_sekolah,id'],
             'nama' => ['required', 'string', 'max:191'],
+            'jenis_kegiatan' => ['sometimes', 'in:uas,kantor'],
+            'jam_masuk' => ['nullable', 'required_if:jenis_kegiatan,kantor', 'required_with:jam_pulang', 'date_format:H:i'],
+            'jam_pulang' => ['nullable', 'required_if:jenis_kegiatan,kantor', 'required_with:jam_masuk', 'date_format:H:i', 'after:jam_masuk'],
             'tanggal_mulai' => ['required', 'date'],
             'tanggal_selesai' => ['required', 'date', 'after_or_equal:tanggal_mulai'],
             'keterangan' => ['nullable', 'string', 'max:500'],
