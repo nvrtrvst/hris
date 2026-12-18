@@ -76,26 +76,6 @@ export function LemburStatusBadge({ status, className }) {
     );
 }
 
-export function FAB({ onClick, href, icon: Icon, label }) {
-    const inner = (
-        <span className="flex h-14 w-14 items-center justify-center rounded-xl bg-primary text-white shadow-[0_8px_18px_-8px_rgba(15,61,62,0.65)] transition-transform active:scale-95">
-            <Icon className="h-6 w-6" />
-        </span>
-    );
-    if (href) {
-        return (
-            <a href={href} className="fixed bottom-24 right-5 z-30 block" aria-label={label}>
-                {inner}
-            </a>
-        );
-    }
-    return (
-        <button type="button" onClick={onClick} className="fixed bottom-24 right-5 z-30 block" aria-label={label}>
-            {inner}
-        </button>
-    );
-}
-
 export function Toggle({ checked, onChange, tone = 'indigo', disabled = false, ...props }) {
     const on = tone === 'amber' ? 'bg-amber-500' : tone === 'sky' ? 'bg-sky-500' : 'bg-emerald-500';
     return (

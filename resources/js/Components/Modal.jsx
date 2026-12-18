@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
     Dialog,
@@ -17,8 +17,14 @@ export default function Modal({
     sheet,
     closeable = true,
     ariaLabel,
+    fitVisualViewport = false,
     onClose = () => {},
 }) {
+    const panelRef = useRef(null);
+    const [viewport, setViewport] = useState(null);
+    const viewportHeight = viewport?.height;
+    const compactViewport = fitVisualViewport && viewportHeight != null && viewportHeight < 360;
+
     const close = () => {
         if (closeable) {
             onClose();
@@ -55,6 +61,42 @@ export default function Modal({
         };
     }, [show]);
 
+    useEffect(() => {
+        const visual = window.visualViewport;
+        if (!show || !fitVisualViewport || !visual) return;
+
+        const syncViewport = () => {
+            // Leave pinch zoom to the browser. At normal zoom, Safari can resize
+            // and move the visible viewport without resizing fixed elements.
+            const height = Math.floor(visual.height);
+            const top = Math.round(visual.offsetTop);
+            setViewport((current) => {
+                if (visual.scale !== 1 || height <= 0) return null;
+                return current?.height === height && current?.top === top ? current : { height, top };
+            });
+        };
+
+        syncViewport();
+        visual.addEventListener('resize', syncViewport);
+        visual.addEventListener('scroll', syncViewport);
+        return () => {
+            visual.removeEventListener('resize', syncViewport);
+            visual.removeEventListener('scroll', syncViewport);
+        };
+    }, [show, fitVisualViewport]);
+
+    useEffect(() => {
+        if (!show || !fitVisualViewport || viewportHeight == null) return;
+
+        const frame = requestAnimationFrame(() => {
+            const field = document.activeElement;
+            if (panelRef.current?.contains(field) && field.matches('textarea, input, select')) {
+                field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+            }
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [show, fitVisualViewport, viewportHeight]);
+
     if (typeof document === 'undefined') return null;
 
     return createPortal((
@@ -62,10 +104,12 @@ export default function Modal({
             <Dialog
                 as="div"
                 id="modal"
-                className={`fixed inset-0 z-[100] flex transform justify-center overflow-hidden overscroll-contain p-0 transition-all sm:items-center sm:px-4 sm:py-6 ${
+                className={`group/viewport fixed inset-0 z-[100] flex transform justify-center overflow-hidden overscroll-contain p-0 sm:items-center sm:px-4 sm:py-6 ${
                     sheetOnMobile ? 'items-end' : 'items-center px-4 py-6'
-                }`}
+                } ${compactViewport ? 'sm:!py-0' : ''} ${fitVisualViewport ? '' : 'transition-all'}`}
                 aria-label={ariaLabel}
+                data-compact-viewport={compactViewport || undefined}
+                style={fitVisualViewport && viewport ? { top: viewport.top, height: viewport.height, bottom: 'auto' } : undefined}
                 onClose={close}
             >
                 <TransitionChild
@@ -88,11 +132,13 @@ export default function Modal({
                     leaveTo="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
                 >
                     <DialogPanel
-                        className={`relative flex w-full transform flex-col overflow-hidden bg-white shadow-elevated transition-all ${
+                        ref={panelRef}
+                        style={fitVisualViewport && viewport ? { maxHeight: '100%' } : undefined}
+                        className={`relative flex w-full transform flex-col bg-white shadow-elevated transition-all ${
                             sheetOnMobile
                                 ? `rounded-t-2xl pb-[env(safe-area-inset-bottom)] sm:rounded-2xl sm:pb-0 ${panelHeightClass}`
                                 : `rounded-2xl ${panelHeightClass}`
-                        } ${sheetOnMobile ? 'sm:mb-0' : ''} ${maxWidthClass}`}
+                        } ${sheetOnMobile ? 'sm:mb-0' : ''} ${maxWidthClass} ${compactViewport ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden'}`}
                     >
                         {children}
                     </DialogPanel>

@@ -851,6 +851,7 @@ class LaporanController extends Controller
                     'block_reason' => $lap->status === LaporanPiket::STATUS_DRAFT ? PiketService::sessionBlockReason($lap) : null,
                     'perlu_cek' => $lap->perluCekCount(),
                     'submitted_at' => $lap->submitted_at?->format('Y-m-d H:i'),
+                    'unlocked_at' => $lap->unlocked_at?->format('Y-m-d H:i'),
                     'items' => $lap->items ?? [],
                     'legacy' => $lap->sesi_id === null,
                 ];
@@ -941,7 +942,7 @@ class LaporanController extends Controller
         }
 
         $areas = PiketArea::query()
-            ->when($unitId, fn ($q) => $q->where('unit_sekolah_id', $unitId))
+            ->whereIn('unit_sekolah_id', $units->pluck('id'))
             ->orderBy('urutan')
             ->get(['id', 'nama', 'unit_sekolah_id']);
 

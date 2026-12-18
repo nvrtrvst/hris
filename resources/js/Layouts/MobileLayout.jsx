@@ -34,7 +34,7 @@ const navItems = [
     { route: 'presensi.profile.edit', label: 'Profil', match: () => route().current('presensi.profile.*'), icon: User },
 ];
 
-export default function MobileLayout({ user, header, children }) {
+export default function MobileLayout({ user, header, children, adaptToKeyboard = false }) {
     const { url, props } = usePage();
     const auth = props.auth;
     const primaryUnit = user?.pegawai?.units?.find((unit) => unit.pivot?.is_primary) ?? user?.pegawai?.units?.[0];
@@ -49,8 +49,47 @@ export default function MobileLayout({ user, header, children }) {
     const [notificationLoading, setNotificationLoading] = useState(false);
     const [notificationError, setNotificationError] = useState('');
     const [markingAllRead, setMarkingAllRead] = useState(false);
+    const [keyboardInset, setKeyboardInset] = useState(0);
     const notificationPanelRef = useRef(null);
     const notificationButtonRef = useRef(null);
+
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        if (!adaptToKeyboard || !viewport) return;
+
+        const updateKeyboardInset = () => {
+            const editing = document.activeElement?.matches('.mobile-root textarea');
+            const inset = Math.round(window.innerHeight - viewport.height);
+            // Safari shrinks the visual viewport while keeping fixed elements in the layout viewport.
+            setKeyboardInset(editing && viewport.scale === 1 && inset > 100 ? inset : 0);
+        };
+
+        viewport.addEventListener('resize', updateKeyboardInset);
+        document.addEventListener('focusin', updateKeyboardInset);
+        return () => {
+            viewport.removeEventListener('resize', updateKeyboardInset);
+            document.removeEventListener('focusin', updateKeyboardInset);
+        };
+    }, [adaptToKeyboard]);
+
+    useEffect(() => {
+        if (!keyboardInset) return;
+
+        const frame = requestAnimationFrame(() => {
+            const viewport = window.visualViewport;
+            const field = document.activeElement;
+            if (!viewport || !field?.matches('.mobile-root textarea')) return;
+
+            const { top, bottom } = field.getBoundingClientRect();
+            const visibleTop = viewport.offsetTop;
+            const visibleBottom = visibleTop + viewport.height;
+            if (top < visibleTop || bottom > visibleBottom) {
+                window.scrollBy({ top: top - visibleTop - 12, behavior: 'instant' });
+            }
+        });
+
+        return () => cancelAnimationFrame(frame);
+    }, [keyboardInset]);
 
     // Auto-subscribe: bila izin sudah 'granted' langsung subscribe; bila 'default'
     // minta izin saat buka pertama, lalu subscribe bila diberikan.
@@ -164,16 +203,16 @@ export default function MobileLayout({ user, header, children }) {
 
     return (
         <div className="mobile-root mx-auto max-w-md bg-[#f4f7f5] font-sans font-antialiased text-slate-900 shadow-[0_0_0_1px_rgba(15,23,42,0.04)]">
-            <header className="sticky top-0 z-20 border-b border-emerald-950/10 bg-primary px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
+            <header className={`${keyboardInset ? 'relative' : 'sticky top-0'} z-20 border-b border-emerald-950/10 bg-primary px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white`}>
                 <div className="flex min-h-11 items-center justify-between">
-                    <div className="flex min-w-0 flex-1 items-center space-x-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
                         <ApplicationLogo src={primaryUnit?.logo_url || '/logo.png'} alt={`Logo ${primaryUnit?.nama || 'Yayasan'}`} width="44" height="44" className="h-11 w-11 shrink-0 text-white" />
                         <div className="min-w-0">
                             <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-100">Portal Pegawai</p>
-                            <p className="truncate text-sm font-bold leading-tight">Presensi {unitLabel}</p>
+                            <p className="line-clamp-2 break-words text-sm font-bold leading-tight">Presensi {unitLabel}</p>
                         </div>
                     </div>
-                    <div className="ml-3 flex shrink-0 items-center gap-2">
+                    <div className="ml-2 flex shrink-0 items-center gap-1">
                         <Link href={route('presensi.pengumuman')} className="relative flex min-h-11 min-w-11 items-center justify-center rounded-xl text-white/80 hover:text-white" aria-label="Pengumuman">
                             <Megaphone className="h-5 w-5" />
                             {auth?.announcement_count > 0 && (
@@ -182,7 +221,7 @@ export default function MobileLayout({ user, header, children }) {
                                 </span>
                             )}
                         </Link>
-                        <div ref={notificationPanelRef} className="relative">
+                        <div ref={notificationPanelRef}>
                         <button ref={notificationButtonRef} type="button" onClick={() => setNotificationOpen((open) => !open)} className="relative flex min-h-11 min-w-11 items-center justify-center rounded-xl text-white/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" aria-label={`Notifikasi${(notificationPreview?.unread_count ?? auth?.unread_notifications) > 0 ? `, ${notificationPreview?.unread_count ?? auth?.unread_notifications} belum dibaca` : ''}`} aria-expanded={notificationOpen} aria-controls="mobile-notification-panel">
                             <Bell className="h-5 w-5" />
                             {(notificationPreview?.unread_count ?? auth?.unread_notifications) > 0 && (
@@ -191,12 +230,12 @@ export default function MobileLayout({ user, header, children }) {
                                 </span>
                             )}
                         </button>
-                        {notificationOpen && <section id="mobile-notification-panel" aria-label="Notifikasi terbaru" className="absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl">
-                            <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+                        {notificationOpen && <section id="mobile-notification-panel" aria-label="Notifikasi terbaru" className="absolute inset-x-4 top-full z-50 ml-auto mt-2 max-h-[min(28rem,calc(100dvh-11rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] max-w-[22rem] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
                                 <div><h2 className="text-sm font-bold">Notifikasi</h2><p className="mt-0.5 text-xs text-slate-600">{notificationPreview?.unread_count ?? auth?.unread_notifications ?? 0} belum dibaca</p></div>
                                 <button type="button" onClick={markAllNotificationsRead} disabled={markingAllRead || notificationLoading || !(notificationPreview?.unread_count)} className="flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"><CheckCheck className="h-4 w-4" />{markingAllRead ? 'Memproses…' : 'Baca semua'}</button>
                             </div>
-                            <div className="max-h-[min(55vh,24rem)] overflow-y-auto overscroll-contain">
+                            <div>
                                 {notificationLoading ? <p role="status" className="flex min-h-24 items-center justify-center gap-2 px-4 py-6 text-sm text-slate-600"><LoaderCircle className="h-4 w-4 animate-spin" /> Memuat notifikasi…</p>
                                     : notificationError ? <p role="alert" className="px-4 py-6 text-center text-sm text-rose-700">{notificationError}</p>
                                         : (notificationPreview?.notifications ?? []).length === 0 ? <p className="px-4 py-8 text-center text-sm text-slate-600">Belum ada notifikasi.</p>
@@ -288,11 +327,11 @@ export default function MobileLayout({ user, header, children }) {
                 </div>
             )}
 
-            <main className="px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5">
+            <main className="px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5" style={keyboardInset ? { paddingBottom: keyboardInset + 16 } : undefined}>
                 {children}
             </main>
 
-            <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]" aria-label="Navigasi utama">
+            <nav className={`${keyboardInset ? 'hidden' : 'fixed'} bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]`} aria-label="Navigasi utama">
                 <div className="mx-auto flex h-16 max-w-md items-stretch justify-between px-1">
                     {navItems.map((item) => {
                         const active = item.match(url);

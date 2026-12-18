@@ -62,6 +62,14 @@ const getPos = () =>
 
 const inputCls = 'block min-w-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base focus:border-emerald-500 focus:ring-emerald-500';
 const labelCls = 'mb-1 block text-sm font-semibold text-slate-700';
+const TASK_TARGETS = {
+    gerbang: 'piket-gerbang',
+    cek_absen: 'piket-cek-absen',
+    absen_siswa: 'absen-siswa',
+    kelas_kosong: 'piket-kelas-kosong',
+    buku: 'piket-buku',
+    insiden: 'piket-insiden',
+};
 const EMPTY_KK_FORM = {
     slot_jadwal_id: '',
     kelas: '',
@@ -120,9 +128,15 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
     const [cariSiswa, setCariSiswa] = useState('');
     const [lastSaved, setLastSaved] = useState(null);
     const [konfirmasi, setKonfirmasi] = useState(null);
+    const [dirty, setDirty] = useState(false);
+    const reviewHeading = useRef(null);
     const [alasan, setAlasan] = useState('');
     const [sumberTersedia, setSumberTersedia] = useState(tersedia);
     const [sumberMasalah, setSumberMasalah] = useState('');
+
+    useEffect(() => {
+        if (konfirmasi) reviewHeading.current?.focus();
+    }, [konfirmasi]);
 
     const muatKelas = (force = false) => {
         if (!tersedia || (!sumberTersedia && !force)) return;
@@ -166,6 +180,7 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
         const tersimpan = sesiTersimpan.find((s) => String(s.class_id) === String(c.id));
         setLastSaved(tersimpan ?? null);
         setKonfirmasi(null);
+        setDirty(false);
         setAlasan('');
         setCariSiswa('');
         const sebelumnya = new Map((tersimpan?.details ?? []).map((d) => [d.nis, d]));
@@ -196,16 +211,29 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
     };
 
     const ubahStatus = (nis, status) => {
+        setDirty(true);
         setSiswa((prev) => prev.map((s) => (s.nis === nis ? { ...s, status } : s)));
     };
 
     const ubahKeterangan = (nis, keterangan) => {
+        setDirty(true);
         setSiswa((prev) => prev.map((s) => (s.nis === nis ? { ...s, keterangan } : s)));
     };
 
     const semuaHadir = () => {
-        if (siswa.some((s) => s.status !== 'hadir') && !window.confirm('Ubah semua status menjadi Hadir? Status dan keterangan yang sudah dipilih akan dihapus.')) return;
+        if (!siswa.some((s) => s.status !== 'hadir' || s.keterangan)) return;
+        if (!window.confirm('Ubah semua status menjadi Hadir? Status dan keterangan yang sudah dipilih akan dihapus.')) return;
+        setDirty(true);
         setSiswa((prev) => prev.map((s) => ({ ...s, status: 'hadir', keterangan: '' })));
+    };
+
+    const gantiKelas = () => {
+        if (dirty && !window.confirm('Buang perubahan absen yang belum disimpan?')) return;
+        setSelected(null);
+        setSiswa([]);
+        setErr('');
+        setKonfirmasi(null);
+        setDirty(false);
     };
 
     const hitung = () => siswa.reduce((acc, s) => {
@@ -229,24 +257,21 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
         }
 
         setErr('');
-        setKonfirmasi(hitung());
+        setKonfirmasi({ counts: statusCounts, siswa, alasan: alasan.trim(), kelas: selected });
     };
 
     const kirim = async () => {
-        if (lastSaved && alasan.trim().length < 5) {
-            setErr('Isi alasan perubahan (min. 5 karakter) karena kelas sudah pernah diisi.');
-            return;
-        }
+        if (!konfirmasi || saving) return;
 
         setErr('');
         setSaving(true);
         try {
             const pos = await getPos();
             const payload = {
-                class_id: String(selected.id),
-                class_label: labelKelas(selected),
-                alasan: alasan || null,
-                siswa: siswa.map((s) => ({ nis: s.nis, nama: s.nama, status: s.status, keterangan: s.keterangan })),
+                class_id: String(konfirmasi.kelas.id),
+                class_label: labelKelas(konfirmasi.kelas),
+                alasan: konfirmasi.alasan || null,
+                siswa: konfirmasi.siswa,
                 ...pos,
             };
             router.post(route('presensi.piket.absen-siswa'), payload, {
@@ -255,6 +280,7 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
                     setSelected(null);
                     setSiswa([]);
                     setKonfirmasi(null);
+                    setDirty(false);
                     setLastSaved(null);
                     setAlasan('');
                 },
@@ -284,7 +310,7 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
     };
 
     return (
-        <div id="absen-siswa" className="scroll-mt-24 border-t border-slate-100 pt-3">
+        <div id="absen-siswa" className="scroll-mt-24 border-t border-slate-100 pt-3" tabIndex={-1}>
             <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-bold text-slate-800">Absen siswa</p>
                 {doneItem && <Badge tone="emerald" icon={CheckCircle2}>{doneItem.done_at?.substring(0, 5)}</Badge>}
@@ -310,7 +336,9 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
             {banner && (
                 <div role="status" aria-live="polite" className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
                     <span className="min-w-0">Pembagian kelas diperbarui. Muat ulang tugas untuk melihat kelas terbaru.</span>
-                    <button type="button" onClick={onReload} className="min-h-11 shrink-0 rounded-lg bg-white px-2.5 font-bold text-primary ring-1 ring-sky-200 active:scale-95">
+                    <button type="button" disabled={saving} onClick={() => {
+                        if (!dirty || window.confirm('Buang perubahan absen yang belum disimpan dan muat ulang tugas?')) onReload();
+                    }} className="min-h-11 shrink-0 rounded-lg bg-white px-2.5 font-bold text-primary ring-1 ring-sky-200 active:scale-95 disabled:opacity-50">
                         Muat ulang tugas
                     </button>
                 </div>
@@ -334,6 +362,7 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
                                     {!submitted && (
                                         <button
                                             type="button"
+                                            disabled={Boolean(selected) || saving}
                                             onClick={() => {
                                                 muatKelas();
                                                 setSelected({ id: s.class_id, name: s.class_label, grade: '', section: '' });
@@ -342,8 +371,9 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
                                                 setErr('');
                                                 setAlasan('');
                                                 setKonfirmasi(null);
+                                                setDirty(false);
                                             }}
-                                            className="shrink-0 rounded-lg bg-white px-2 py-1 font-bold text-primary ring-1 ring-slate-200 active:scale-95"
+                                            className="min-h-11 shrink-0 rounded-lg bg-white px-3 font-bold text-primary ring-1 ring-slate-200 active:scale-95 disabled:opacity-50"
                                         >
                                             Koreksi
                                         </button>
@@ -357,7 +387,7 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
             )}
 
             {err && (
-                        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                        <div role="alert" className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
                             <span className="min-w-0">{err}</span>
                             {!selected && <button type="button" onClick={() => muatKelas(true)} className="shrink-0 rounded-lg bg-white px-2 py-1 font-bold text-rose-700 ring-1 ring-rose-200">Coba lagi</button>}
                         </div>
@@ -411,13 +441,14 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
 
             {!submitted && boleh && selected && (
                 <div className="mt-2 space-y-2">
+                    <fieldset aria-label="Status siswa" disabled={Boolean(konfirmasi) || saving} className={konfirmasi ? 'hidden' : 'min-w-0 space-y-2'}>
                     <div className="space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                                 <p className="text-sm font-bold text-slate-900">{labelKelas(selected)}</p>
                                 <p className="mt-0.5 text-xs text-slate-600">Tandai status setiap siswa, lalu periksa ringkasan.</p>
                             </div>
-                            <button type="button" onClick={() => { setSelected(null); setSiswa([]); setErr(''); setKonfirmasi(null); }} className="min-h-11 rounded-lg bg-white px-3 text-xs font-bold text-slate-600 ring-1 ring-slate-200 active:scale-95">Ganti kelas</button>
+                            <button type="button" onClick={gantiKelas} className="min-h-11 shrink-0 rounded-lg bg-white px-3 text-xs font-bold text-slate-600 ring-1 ring-slate-200 active:scale-95">Ganti kelas</button>
                         </div>
                         {lastSaved && (
                             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
@@ -431,7 +462,7 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
                                 <input
                                     id="alasan-koreksi"
                                     value={alasan}
-                                    onChange={(e) => setAlasan(e.target.value)}
+                                    onChange={(e) => { setAlasan(e.target.value); setDirty(true); }}
                                     placeholder="Contoh: koreksi status setelah surat dokter"
                                     className="input-field mt-1 h-11 w-full text-xs"
                                     maxLength={255}
@@ -465,7 +496,7 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
                                         <p className="break-words text-sm font-bold leading-snug text-slate-900">{s.nama}</p>
                                         <p className="break-words text-xs text-slate-700">NIS {s.nis}</p>
                                     </div>
-                                    <div className="mt-2 grid grid-cols-5 gap-1.5">
+                                    <div className="mt-2 grid grid-cols-3 gap-2 min-[400px]:grid-cols-5">
                                         {URUT_STATUS.map((st) => (
                                             <button
                                                 key={st}
@@ -496,20 +527,21 @@ function AbsenSiswaCard({ jadwalId, sesiTersimpan = [], doneItem, boleh, submitt
                     {!loadingSiswa && siswa.length > 0 && siswaTampil.length === 0 && (
                         <p className="rounded-xl bg-slate-50 px-3 py-3 text-center text-sm text-slate-700">Nama atau NIS tidak ditemukan. Periksa kata pencarian.</p>
                     )}
+                    </fieldset>
 
                     {konfirmasi ? (
                         <div className="rounded-xl border border-slate-200 bg-white p-3">
-                            <p className="text-xs font-bold text-slate-800">Ringkasan {labelKelas(selected)}</p>
-                            <p className="mt-1 text-xs text-slate-600">
-                                Hadir {konfirmasi.hadir} · Telat {konfirmasi.telat} · Izin {konfirmasi.izin} · Sakit {konfirmasi.sakit} · Alpa {konfirmasi.alpa}
+                            <h3 ref={reviewHeading} tabIndex={-1} className="scroll-mt-24 text-sm font-bold text-slate-800">Ringkasan {labelKelas(konfirmasi.kelas)}</h3>
+                            <p className="mt-1 text-sm text-slate-600">
+                                Hadir {konfirmasi.counts.hadir} · Telat {konfirmasi.counts.telat} · Izin {konfirmasi.counts.izin} · Sakit {konfirmasi.counts.sakit} · Alpa {konfirmasi.counts.alpa}
                             </p>
-                            {konfirmasi.alpa > 0 && <p className="mt-1 text-xs font-semibold text-rose-600">Ada {konfirmasi.alpa} siswa alpa. Periksa kembali.</p>}
+                            {konfirmasi.counts.alpa > 0 && <p className="mt-1 text-xs font-semibold text-rose-600">Ada {konfirmasi.counts.alpa} siswa alpa. Periksa kembali.</p>}
                             {lastSaved && (
-                                <p className="mt-1 text-xs text-amber-800">Alasan koreksi: {alasan || '-'}</p>
+                                <p className="mt-1 text-xs text-amber-800">Alasan koreksi: {konfirmasi.alasan}</p>
                             )}
-                            <div className="mt-2 flex gap-2">
-                                <button type="button" onClick={() => setKonfirmasi(null)} className="btn-secondary min-h-11 flex-1">Periksa lagi</button>
-                                <button type="button" disabled={saving || (lastSaved && alasan.trim().length < 5)} onClick={kirim} className="btn-primary min-h-11 flex-1">
+                            <div className="mt-2 grid gap-2 min-[360px]:grid-cols-2">
+                                <button type="button" disabled={saving} onClick={() => setKonfirmasi(null)} className="btn-secondary min-h-11">Periksa lagi</button>
+                                <button type="button" disabled={saving} onClick={kirim} className="btn-primary min-h-11">
                                     {saving ? 'Menyimpan...' : (lastSaved ? 'Simpan koreksi' : 'Simpan')}
                                 </button>
                             </div>
@@ -784,8 +816,8 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                 </div>
             )}
 
-            <Modal show={open} onClose={() => setOpen(false)} maxWidth="2xl">
-                <div className="flex max-h-[90dvh] flex-col">
+            <Modal show={open} onClose={() => setOpen(false)} maxWidth="2xl" ariaLabel="Tambah siswa terlambat">
+                <div className="min-h-0 overflow-y-auto overscroll-contain">
                     <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
                         <div>
                             <h3 className="text-base font-bold text-slate-800">Tambah siswa terlambat</h3>
@@ -796,7 +828,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                         </button>
                     </div>
 
-                    <div className="space-y-3 overflow-y-auto px-5 py-4">
+                    <div className="space-y-3 px-5 py-4">
                         {loadingKelas ? (
                             <p className="py-4 text-center text-sm text-slate-600">Memuat kelas...</p>
                         ) : classes.length === 0 ? (
@@ -834,7 +866,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
 
                                 {classId && (
                                     <div className="space-y-3">
-                                        <div className="sticky top-0 z-10 bg-white pb-2">
+                                        <div className="bg-white pb-2">
                                             <label htmlFor="late-cari" className="form-label">Cari siswa</label>
                                             <input
                                                 id="late-cari"
@@ -866,7 +898,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                                                 {students.length === 0 ? 'Belum ada siswa di kelas ini.' : 'Nama atau NIS tidak ditemukan.'}
                                             </p>
                                         ) : (
-                                            <ul className="max-h-[40dvh] space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+                                            <ul className="space-y-1.5">
                                                 {filtered.map((row) => {
                                                     const sudah = recorded.has(String(row.nis));
                                                     const dipilih = selectedNis.has(String(row.nis));
@@ -958,7 +990,7 @@ function RoundCard({ round, hhmm, sending, onDone }) {
     );
 }
 
-function PosItem({ pos, log, sending, onSave }) {
+function PosItem({ pos, log, submitted, sending, onSave }) {
     const [nihil, setNihil] = useState(false);
     const [jumlah, setJumlah] = useState('');
     const [catatan, setCatatan] = useState('');
@@ -977,6 +1009,10 @@ function PosItem({ pos, log, sending, onSave }) {
         );
     }
 
+    if (submitted) {
+        return <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">{pos.nama} · Belum tercatat</p>;
+    }
+
     return (
         <div className="rounded-xl border border-slate-200 px-3 py-2">
             <p className="text-sm font-bold text-slate-800">
@@ -988,10 +1024,14 @@ function PosItem({ pos, log, sending, onSave }) {
                 <input type="checkbox" checked={nihil} onChange={(e) => setNihil(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary" />
                 Nihil (tidak ada temuan)
             </label>
-            <div className="mt-2 flex gap-2">
-                <input type="number" min="0" value={jumlah} onChange={(e) => setJumlah(e.target.value)} placeholder="Jumlah" className="input-field h-11 w-24" disabled={nihil} />
-                <input type="text" value={catatan} onChange={(e) => setCatatan(e.target.value)} placeholder="Catatan (opsional)" className="input-field h-11 flex-1" />
-                <button type="button" disabled={sending} onClick={() => onSave(pos.id, { nihil, jumlah: jumlah === '' ? null : Number(jumlah), catatan: catatan || null })} className="min-h-11 shrink-0 rounded-xl bg-white px-4 text-sm font-bold text-primary ring-1 ring-primary/25 disabled:opacity-50">
+            <div className="mt-2 grid gap-2 min-[390px]:grid-cols-[6rem_minmax(0,1fr)]">
+                <label className="text-sm font-medium text-slate-700">Jumlah
+                    <input type="number" min="0" value={jumlah} onChange={(e) => setJumlah(e.target.value)} className="input-field mt-1 min-h-11 min-w-0" disabled={nihil} />
+                </label>
+                <label className="min-w-0 text-sm font-medium text-slate-700">Catatan (opsional)
+                    <input type="text" value={catatan} onChange={(e) => setCatatan(e.target.value)} className="input-field mt-1 min-h-11 min-w-0" />
+                </label>
+                <button type="button" disabled={sending} onClick={() => onSave(pos.id, { nihil, jumlah: jumlah === '' ? null : Number(jumlah), catatan: catatan || null })} className="min-h-11 rounded-xl bg-white px-4 text-sm font-bold text-primary ring-1 ring-primary/25 disabled:opacity-50 min-[390px]:col-span-2">
                     Catat
                 </button>
             </div>
@@ -1019,6 +1059,13 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
     const [insidenForm, setInsidenForm] = useState({ jenis_insiden: '', tindakan: '' });
     const [assignmentVersion, setAssignmentVersion] = useState(piket?.assignment_version ?? 1);
     const [assignmentBanner, setAssignmentBanner] = useState(false);
+    const submitErrMsg = submitErr || errors.laporan || errors.round;
+
+    useEffect(() => {
+        if (submitErrMsg && submitErrRef.current) {
+            submitErrRef.current.scrollIntoView({ block: 'center' });
+        }
+    }, [submitErrMsg]);
 
     useEffect(() => {
         if (piket?.assignment_version) {
@@ -1139,16 +1186,30 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
     const pendingRounds = blockers.rounds ?? [];
     const pendingPos = blockers.pos ?? [];
     const hasBlockers = missingItems.length > 0 || missingAbsen.length > 0 || pendingRounds.length > 0 || pendingPos.length > 0;
-    const blockerTarget = missingItems.some((item) => item.kode === 'absen_siswa') || missingAbsen.length > 0
-        ? 'absen-siswa'
-        : pendingRounds.length > 0
-            ? 'fase-area'
-            : pendingPos.length > 0
-                ? 'pos-gerbang'
-                : null;
-    const lihatYangBelum = () => {
-        if (blockerTarget) document.getElementById(blockerTarget)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
+    const linkForTask = (kode) => kode === 'gerbang' && v2
+        ? (posList.length ? 'pos-gerbang' : null)
+        : TASK_TARGETS[kode];
+    const pendingTasks = [
+        ...missingItems.map(({ kode, label }) => ({
+            key: kode,
+            label,
+            target: linkForTask(kode),
+        })),
+        ...(missingAbsen.length ? [{ key: 'kelas', label: `Kelas belum diabsen: ${missingAbsen.join(', ')}`, target: tplAktif('absen_siswa') ? 'absen-siswa' : null }] : []),
+        ...pendingRounds.map((round) => ({
+            key: `fase-${round.id}`,
+            label: `Fase ${round.putaran} · ${round.jendela_mulai}–${round.jendela_selesai}`,
+            target: areaRounds.some((item) => item.id === round.id) ? `piket-fase-${round.id}` : null,
+        })),
+        ...pendingPos.map((nama) => {
+            const pos = posList.find((item) => item.nama === nama);
+            return {
+                key: `pos-${nama}`,
+                label: pos ? nama : `${nama} · koordinasikan dengan petugas pos atau admin`,
+                target: pos ? `piket-pos-${pos.id}` : null,
+            };
+        }),
+    ];
     const submitted = laporan?.status === 'submitted';
     const inWin = (w) => hhmm >= w[0] && hhmm <= w[1];
     // Jalur remedial: admin bisa membuka seksi Pagi di luar jendelanya.
@@ -1162,7 +1223,6 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
         : hasBlockers || blockReason
             ? 'Selesaikan tugas yang belum'
             : 'Kirim laporan piket';
-    const submitErrMsg = submitErr || errors.laporan || errors.round;
     const errMsg = locErr
         || errors.geofence
         || errors.presensi
@@ -1173,11 +1233,6 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
         || errors.terlambat
         || Object.values(errors || {})[0];
 
-    useEffect(() => {
-        if (submitErrMsg && submitErrRef.current) {
-            submitErrRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-    }, [submitErrMsg]);
 
     const kirim = async (payload, { geo = true, onSuccess } = {}) => {
         setLocErr(null);
@@ -1287,7 +1342,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                     <ArrowLeft className="mr-1 h-4 w-4" /> Beranda
                 </Link>
                 <div className="flex items-start justify-between gap-3">
-                    <div>
+                    <div className="min-w-0 break-words">
                         <h1 className="text-2xl font-bold tracking-tight text-slate-950">Laporan piket</h1>
                         <p className="mt-0.5 text-sm text-slate-600">
                             {format(new Date(), 'EEEE, d MMMM yyyy', { locale: id })} ({slot.jam_mulai}-{slot.jam_selesai}){area ? ` · ${area.nama}` : ''}
@@ -1314,37 +1369,10 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                 <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Progres checklist piket" aria-valuemin={0} aria-valuemax={wajib.length} aria-valuenow={doneCount} aria-valuetext={`${doneCount} dari ${wajib.length} selesai`}>
                     <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progressPercent}%` }} />
                 </div>
-                {hasBlockers && (
-                    <div className="mt-3 space-y-2 border-t border-border pt-3 text-sm leading-snug text-slate-700">
-                        <p className="font-bold text-slate-900">Masih ada tugas yang perlu diselesaikan</p>
-                        {missingItems.length > 0 && (
-                            <div>
-                                <p className="font-bold text-text-primary">Belum selesai</p>
-                                <ul className="mt-0.5 space-y-0.5">
-                                    {missingItems.map((item) => (
-                                        <li key={item.kode} className="break-words">
-                                            • {item.label}
-                                            {item.kode === 'absen_siswa' && missingAbsen.length > 0 && `, ${missingAbsen.length} kelas belum`}
-                                        </li>
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
-                        {missingAbsen.length > 0 && (
-                            <p className="break-words"><span className="font-bold text-text-primary">Kelas belum diabsen:</span> {missingAbsen.join(', ')}</p>
-                        )}
-                        {pendingRounds.length > 0 && (
-                            <p className="break-words"><span className="font-bold text-text-primary">Perlu diselesaikan:</span> {pendingRounds.map((r) => `Fase ${r.putaran} (${r.jendela_mulai}-${r.jendela_selesai})`).join(', ')} belum selesai</p>
-                        )}
-                        {pendingPos.length > 0 && (
-                            <p className="break-words"><span className="font-bold text-text-primary">Pos belum:</span> {pendingPos.join(', ')}</p>
-                        )}
-                        {blockerTarget && (
-                            <button type="button" onClick={lihatYangBelum} className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-white px-3 text-sm font-bold text-primary ring-1 ring-slate-200 transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20">
-                                Lihat tugas yang belum selesai
-                            </button>
-                        )}
-                    </div>
+                {!submitted && hasBlockers && (
+                    <a href="#tugas-belum-selesai" className="mt-3 flex min-h-11 items-center text-sm font-bold text-primary underline underline-offset-2">
+                        Lihat tugas yang belum selesai
+                    </a>
                 )}
             </Card>
 
@@ -1382,13 +1410,13 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
             {v2 && posList.length > 0 && (
                 <Card id="pos-gerbang" className="mb-4 scroll-mt-24 space-y-2">
                     <p className="text-sm font-bold text-slate-800">Pos & gerbang</p>
-                    {posList.map((pos) => {
-                        if (gatePos && pos.id === gatePos.id) {
-                            return <SiswaTerlambatCard key={pos.id} slotId={slot.id} lateStudents={lateStudents} submitted={submitted} doneAt={posLogs[pos.id]?.done_at || null} tersedia={siswaTersedia} />;
-                        }
-
-                        return <PosItem key={pos.id} pos={pos} log={posLogs[pos.id]} sending={sending} onSave={kirimPos} />;
-                    })}
+                    {posList.map((pos) => (
+                        <div key={pos.id} id={`piket-pos-${pos.id}`} className="scroll-mt-24" tabIndex={-1}>
+                            {pos.id === gatePos?.id
+                                ? <SiswaTerlambatCard slotId={slot.id} lateStudents={lateStudents} submitted={submitted} doneAt={posLogs[pos.id]?.done_at || null} tersedia={siswaTersedia} />
+                                : <PosItem pos={pos} log={posLogs[pos.id]} submitted={submitted} sending={sending} onSave={kirimPos} />}
+                        </div>
+                    ))}
                 </Card>
             )}
 
@@ -1415,11 +1443,13 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                         )}
                         <Card className="space-y-4">
                             {!v2 && (
-                                <SiswaTerlambatCard slotId={slot.id} lateStudents={lateStudents} submitted={submitted} doneAt={items.gerbang?.done_at ? items.gerbang.done_at.substring(0, 5) : null} tersedia={siswaTersedia} />
+                                <div id="piket-gerbang" className="scroll-mt-24" tabIndex={-1}>
+                                    <SiswaTerlambatCard slotId={slot.id} lateStudents={lateStudents} submitted={submitted} doneAt={items.gerbang?.done_at ? items.gerbang.done_at.substring(0, 5) : null} tersedia={siswaTersedia} />
+                                </div>
                             )}
 
                             {tplAktif('cek_absen') && (
-                            <div className="border-t border-slate-100 pt-3">
+                            <div id="piket-cek-absen" className="scroll-mt-24 border-t border-slate-100 pt-3" tabIndex={-1}>
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <p className="text-sm font-bold text-slate-800">Catatan keberadaan guru</p>
                                     {(items.cek_absen?.entries ?? []).length > 0 && (
@@ -1559,11 +1589,13 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                 <div id="fase-area" className="scroll-mt-24 space-y-2 border-b border-slate-100 pb-3">
                                     <p className="text-sm font-bold text-slate-800">Putaran keliling area</p>
                                     {areaRounds.map((r) => (
-                                        <RoundCard key={r.id} round={r} hhmm={hhmm} sending={sending} onDone={kirimRound} />
+                                        <div key={r.id} id={`piket-fase-${r.id}`} className="scroll-mt-24" tabIndex={-1}>
+                                            <RoundCard round={r} hhmm={hhmm} sending={sending} onDone={kirimRound} />
+                                        </div>
                                     ))}
                                 </div>
                             )}
-                            <div>
+                            <div id="piket-kelas-kosong" className="scroll-mt-24" tabIndex={-1}>
                                 <p className="text-sm font-bold text-slate-800">Isi kelas kosong</p>
                                 {!submitted && kbmMulai && !kkNihil && kkEntries.length > 0 && !kkFormOpen && (
                                     <button
@@ -1687,7 +1719,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                 {items.kelas_kosong?.nihil && <p className="mt-1 text-xs font-semibold text-emerald-700">Nihil ({items.kelas_kosong.done_at?.substring(0, 5)}).</p>}
                             </div>
 
-                            <div className="border-t border-slate-100 pt-3">
+                            <div id="piket-buku" className="scroll-mt-24 border-t border-slate-100 pt-3" tabIndex={-1}>
                                 <div className="flex items-center justify-between gap-3">
                                     <p className="text-sm font-bold text-slate-800">Buku piket terisi</p>
                                     {done('buku') ? <Badge tone="emerald" icon={CheckCircle2}>{items.buku.done_at?.substring(0, 5)}</Badge> : (
@@ -1698,7 +1730,7 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                                 </div>
                             </div>
 
-                            <div className="border-t border-slate-100 pt-3">
+                            <div id="piket-insiden" className="scroll-mt-24 border-t border-slate-100 pt-3" tabIndex={-1}>
                                 <p className="text-sm font-bold text-slate-800">Insiden</p>
                                 {!done('insiden') && kbmMulai && (
                                     <div className="mt-2 space-y-2">
@@ -1745,12 +1777,21 @@ export default function Piket({ piket, pegawai = null, butuhMasuk = false, jadwa
                             </div>
                         )}
                         {blockReason && !hasBlockers && !submitErrMsg && <p className="mb-2 break-words rounded-xl bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{blockReason}</p>}
-                        {hasBlockers && blockerTarget && (
-                            <button type="button" onClick={lihatYangBelum} className="mb-2 min-h-11 w-full rounded-xl bg-white px-3 text-sm font-bold text-primary ring-1 ring-slate-200 active:scale-95">
-                                Lihat tugas yang belum selesai
-                            </button>
+                        {hasBlockers && (
+                            <section id="tugas-belum-selesai" tabIndex={-1} className="mb-3 scroll-mt-24 rounded-xl border border-slate-200 bg-white p-3">
+                                <h3 className="text-sm font-bold text-slate-900">Tugas yang belum selesai</h3>
+                                <ul className="mt-1 divide-y divide-slate-100 text-sm">
+                                    {pendingTasks.map((task) => (
+                                        <li key={task.key} className="break-words">
+                                            {task.target
+                                                ? <a href={`#${task.target}`} className="flex min-h-11 items-center py-2 font-semibold text-primary underline underline-offset-2">{task.label}</a>
+                                                : <p className="py-2 text-slate-700">{task.label}</p>}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
                         )}
-                        <button type="button" disabled={!soreMulai || sending || doneCount < wajib.length || Boolean(blockReason)} onClick={submit} className="min-h-14 w-full rounded-xl bg-primary px-4 py-4 text-sm font-bold text-white transition-transform active:scale-[0.99] disabled:opacity-50">
+                        <button type="button" disabled={!soreMulai || sending || hasBlockers || Boolean(blockReason)} onClick={submit} className="min-h-14 w-full rounded-xl bg-primary px-4 py-4 text-sm font-bold text-white transition-transform active:scale-[0.99] disabled:opacity-50">
                             {sending ? 'Mengirim...' : submitLabel}
                         </button>
                         {!soreMulai && <p className="mt-1 flex items-center gap-1 text-xs text-slate-600"><Clock3 className="h-3.5 w-3.5" /> Pengiriman dibuka {submitAfter}.</p>}

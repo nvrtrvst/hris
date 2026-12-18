@@ -51,29 +51,38 @@ class PiketService
             ['status' => 'open'],
         );
 
-        if (self::isAreaMode($slot->unitSekolah)) {
-            $penugasan = PiketPenugasan::with('pegawai')
+        $modeArea = self::isAreaMode($slot->unitSekolah);
+        $penugasan = $modeArea
+            ? PiketPenugasan::with('pegawai')
                 ->where('unit_sekolah_id', $slot->unit_sekolah_id)
                 ->where('aktif', true)
                 ->where(fn ($q) => $q->whereNull('tahun_ajaran')->orWhere('tahun_ajaran', $slot->tahun_ajaran))
                 ->where(fn ($q) => $q->whereNull('semester')->orWhere('semester', (string) $slot->semester))
-                ->get();
+                ->get()
+            : collect();
 
-            if ($penugasan->isEmpty()) {
-                // Fallback: semua baris jadwal piket pada jam yang sama.
-                $jadwalPetugas = Jadwal::where('unit_sekolah_id', $slot->unit_sekolah_id)
-                    ->where('jenis_jadwal', 'piket')
-                    ->where('hari', $slot->hari)
-                    ->where('jam_mulai', $slot->jam_mulai)
-                    ->pluck('pegawai_id');
+        if ($penugasan->isEmpty()) {
+            $jadwalPetugas = Jadwal::where('unit_sekolah_id', $slot->unit_sekolah_id)
+                ->where('jenis_jadwal', 'piket')
+                ->where('hari', $slot->hari)
+                ->where('jam_mulai', $slot->jam_mulai)
+                ->where('jam_selesai', $slot->jam_selesai)
+                ->distinct()
+                ->pluck('pegawai_id');
 
-                foreach ($jadwalPetugas as $pegawaiId) {
+            foreach ($jadwalPetugas as $pegawaiId) {
+                if ($modeArea) {
                     self::linkPetugas($sesi, (int) $pegawaiId, null, null, 'area');
+                } else {
+                    PiketPetugas::firstOrCreate(
+                        ['sesi_id' => $sesi->id, 'pegawai_id' => $pegawaiId],
+                        ['peran' => 'area'],
+                    );
                 }
-            } else {
-                foreach ($penugasan as $row) {
-                    self::linkPetugas($sesi, (int) $row->pegawai_id, $row->area_id, $row->pos_id, $row->peran ?: 'area');
-                }
+            }
+        } else {
+            foreach ($penugasan as $row) {
+                self::linkPetugas($sesi, (int) $row->pegawai_id, $row->area_id, $row->pos_id, $row->peran ?: 'area');
             }
         }
 
@@ -524,6 +533,14 @@ class PiketService
             ->first();
     }
 
+    public static function pendingReportCount(PiketSesi $sesi): int
+    {
+        return $sesi->petugas()
+            ->where('status', '!=', 'tidak_hadir')
+            ->whereDoesntHave('laporan', fn ($query) => $query->where('status', LaporanPiket::STATUS_SUBMITTED))
+            ->count();
+    }
+
     /** @return array<int, array<string, mixed>> */
     public static function activeTemplates(?UnitSekolah $unit, ?PiketPetugas $petugas): array
     {
@@ -850,11 +867,7 @@ class PiketService
         }
 
         $petugas = PiketPetugas::where('sesi_id', $sesi->id)->where('status', '!=', 'tidak_hadir')->count();
-        $terkirim = LaporanPiket::where('sesi_id', $sesi->id)
-            ->where('status', LaporanPiket::STATUS_SUBMITTED)
-            ->count();
-
-        if ($petugas > 0 && $terkirim >= $petugas && self::unservedRequiredPos($sesi) === []) {
+        if ($petugas > 0 && self::pendingReportCount($sesi) === 0 && self::unservedRequiredPos($sesi) === []) {
             $sesi->forceFill([
                 'status' => 'complete',
                 'ditutup_oleh' => $userId,

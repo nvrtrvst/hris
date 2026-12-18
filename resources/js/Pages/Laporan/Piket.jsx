@@ -4,12 +4,19 @@ import { Head, Link, router } from '@inertiajs/react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, Input, Label, PageHeader, Select } from '@/Components/AdminUI';
 import Modal from '@/Components/Modal';
-import { CheckCircle2, Download, Printer, X } from 'lucide-react';
+import { Download, Printer, X } from 'lucide-react';
 
 const STATUS_BADGE = {
     submitted: 'bg-emerald-50 text-emerald-700',
     draft: 'bg-amber-50 text-amber-700',
 };
+
+const SESSION_LABEL = {
+    open: 'Sesi berjalan',
+    incomplete: 'Sesi belum lengkap',
+    complete: 'Sesi selesai',
+};
+const FILTER_CONTROL = 'min-h-11 min-w-0 max-w-full text-base sm:text-sm';
 
 const IZIN_BADGE = {
     pending: 'bg-amber-50 text-amber-700',
@@ -55,7 +62,7 @@ const EMPTY_IZIN = {
 
 const qualityText = (lap) => {
     if ((lap.pos_belum?.length ?? 0) > 0) return 'Pos belum';
-    if ((lap.rounds ?? []).some((r) => !r.selesai_at)) return 'Fase lewat';
+    if ((lap.rounds ?? []).some((r) => !r.selesai_at)) return 'Fase belum selesai';
     if (lap.perlu_cek > 0) return 'Perlu cek';
 
     return '-';
@@ -67,7 +74,7 @@ function IzinBadge({ izin }) {
     return (
         <Link
             href={route('pengajuan-izin.index')}
-            className={`inline-flex rounded-full px-2 py-1 text-xs font-bold ${IZIN_BADGE[izin.status] || 'bg-slate-100 text-slate-700'}`}
+            className={`inline-flex min-h-11 items-center rounded-full px-3 text-xs font-bold ${IZIN_BADGE[izin.status] || 'bg-slate-100 text-slate-700'}`}
         >
             {IZIN_LABEL[izin.status] || 'Pengajuan izin'}
         </Link>
@@ -79,17 +86,17 @@ function LaporanMobileCard({ lap, canUnlock, onOpen, onUnlock }) {
 
     return (
         <div className="p-4">
-            <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1 basis-40 [overflow-wrap:anywhere]">
                     <p className="font-mono text-sm font-bold text-text-primary">{lap.tanggal}</p>
-                    <p className="truncate text-sm font-semibold text-text-primary">{lap.pegawai?.nama_lengkap || '-'}</p>
-                    <p className="truncate text-xs text-text-secondary">{lap.unit || '-'}{lap.area ? ` / ${lap.area}` : ''}</p>
+                    <p className="text-sm font-semibold text-text-primary">{lap.pegawai?.nama_lengkap || '-'}</p>
+                    <p className="text-xs text-text-secondary">{lap.unit || '-'}{lap.area ? ` / ${lap.area}` : ''}</p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                     <span className={`inline-flex rounded-full px-2 py-1 text-xs font-bold ${STATUS_BADGE[lap.status] || STATUS_BADGE.draft}`}>
                         {lap.status === 'submitted' ? 'Terkirim' : 'Belum lengkap'}
                     </span>
-                    {lap.unlocked_at && <span className="text-xs font-bold text-sky-700">Telat dibuka</span>}
+                    {lap.status !== 'submitted' && lap.unlocked_at && <span className="text-xs font-bold text-sky-700">Jalur telat dibuka</span>}
                 </div>
             </div>
 
@@ -97,7 +104,7 @@ function LaporanMobileCard({ lap, canUnlock, onOpen, onUnlock }) {
                 <span>Item {progress.item_done ?? lap.done}/{progress.item_total ?? lap.total}</span>
                 <span>Pos {progress.pos_done ?? 0}/{progress.pos_total ?? 0}</span>
                 <span>Fase {progress.round_done ?? 0}/{progress.round_total ?? 0}</span>
-                <span>{qualityText(lap)}</span>
+                {qualityText(lap) !== '-' && <span>{qualityText(lap)}</span>}
             </div>
 
             <div className="mt-3 flex flex-col gap-2">
@@ -220,7 +227,7 @@ function LaporanDetail({ lap, label, canConvert = false, onConvert = () => {} })
         <div className="space-y-4 p-4 text-sm sm:p-6">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-slate-50 px-4 py-3 text-xs text-text-secondary">
                 <span className="font-bold text-text-primary">{lap.sesi?.jam || '-'}</span>
-                <span>{lap.sesi?.status === 'open' ? 'Sesi berjalan' : lap.sesi?.status || 'Status sesi tidak tersedia'}</span>
+                <span>{SESSION_LABEL[lap.sesi?.status] ?? 'Status sesi tidak tersedia'}</span>
                 {lap.area && <span>{lap.area}</span>}
                 {lap.peran && <span className="uppercase">{lap.peran}</span>}
                 {lap.sesi?.petugas?.length > 0 && (
@@ -374,7 +381,7 @@ function LaporanDetail({ lap, label, canConvert = false, onConvert = () => {} })
                             </li>
                         ))}
                     </ul>
-                    <Link href={route('laporan.absen-siswa', { mode: 'daily', tanggal: lap.tanggal, unit_id: lap.unit_id })} className="mt-2 inline-flex text-xs font-bold text-primary underline-offset-2 hover:underline">
+                    <Link href={route('laporan.absen-siswa', { mode: 'daily', tanggal: lap.tanggal, unit_id: lap.unit_id })} className="mt-2 inline-flex min-h-11 items-center text-xs font-bold text-primary underline underline-offset-2">
                         Lihat rekap absen
                     </Link>
                 </section>
@@ -389,7 +396,7 @@ function LaporanDetail({ lap, label, canConvert = false, onConvert = () => {} })
     );
 }
 
-export default function Piket({ auth, filters, units = [], areas = [], laporan = [], belum = [], ketidakhadiran = { rows: [], alpa: 0, terlambat: 0 }, label = {} }) {
+export default function Piket({ auth, filters, units = [], areas = [], laporan = [], belum = [], ketidakhadiran = { rows: [], alpa: 0, terlambat: 0 }, label = {}, errors = {} }) {
     const [form, setForm] = useState({
         start_date: filters.start_date,
         end_date: filters.end_date,
@@ -401,17 +408,20 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
     const [detailId, setDetailId] = useState(null);
     const [unlockingId, setUnlockingId] = useState(null);
     const [konfirmasi, setKonfirmasi] = useState(null);
+    const [unlockError, setUnlockError] = useState('');
     const [izinEntry, setIzinEntry] = useState(null);
     const [izinForm, setIzinForm] = useState(EMPTY_IZIN);
     const [izinError, setIzinError] = useState('');
     const [izinSending, setIzinSending] = useState(false);
 
     const canConvert = auth?.permissions?.includes('create_izin_from_piket');
-    const canUnlock = auth?.permissions?.includes('view_presensi');
+    const canUnlock = (lap) => auth?.permissions?.includes('view_presensi') && (
+        auth.permissions.includes('manage_master_data') || Number(auth.user?.unit_sekolah_id) === Number(lap.unit_id)
+    );
     const detailLap = laporan.find((lap) => lap.id === detailId) ?? null;
+    const areaOptions = areas.filter((area) => !form.unit_sekolah_id || String(area.unit_sekolah_id) === String(form.unit_sekolah_id));
 
     const openIzin = (lap, index, entry) => {
-        setDetailId(null);
         setIzinError('');
         setIzinForm({
             ...EMPTY_IZIN,
@@ -481,12 +491,19 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
     };
 
     const bukaJalur = (lap) => {
+        setUnlockError('');
         setUnlockingId(lap.id);
         router.post(route('laporan.piket.unlock', lap.id), {}, {
             preserveScroll: true,
             onSuccess: () => setKonfirmasi(null),
+            onError: (errors) => setUnlockError(errors.laporan || 'Jalur telat gagal dibuka. Coba lagi.'),
             onFinish: () => setUnlockingId(null),
         });
+    };
+
+    const konfirmasiBukaJalur = (lap) => {
+        setUnlockError('');
+        setKonfirmasi(lap);
     };
 
     const tampilkan = (e) => {
@@ -494,7 +511,17 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
         const params = { start_date: form.start_date, end_date: form.end_date, status: form.status, kualitas: form.kualitas };
         if (form.unit_sekolah_id) params.unit_sekolah_id = form.unit_sekolah_id;
         if (form.area_id) params.area_id = form.area_id;
-        router.get(route('laporan.piket'), params);
+        const target = form.status === 'belum'
+            ? 'piket-belum-melapor'
+            : ['alpa_piket', 'terlambat_lapor'].includes(form.status) ? 'piket-ketidakhadiran' : 'piket-laporan-masuk';
+        router.get(route('laporan.piket'), params, {
+            onSuccess: () => requestAnimationFrame(() => {
+                if (!window.matchMedia('(max-width: 1023px)').matches) return;
+                const heading = document.getElementById(target) || document.getElementById('piket-laporan-masuk');
+                heading?.focus({ preventScroll: true });
+                heading?.scrollIntoView({ block: 'start' });
+            }),
+        });
     };
 
     const paramsExport = () => {
@@ -520,21 +547,21 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                     description="Pantau laporan piket, kualitas pengisian, dan ketidakhadiran petugas."
                 />
 
-                <Card className="p-5">
+                <Card className="p-4 sm:p-5">
                     <form onSubmit={tampilkan}>
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                            <div>
+                        <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 lg:grid-cols-4">
+                            <div className="min-w-0">
                                 <Label htmlFor="f-start">Dari tanggal</Label>
-                                <Input id="f-start" type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} required />
+                                <Input id="f-start" type="date" className={FILTER_CONTROL} value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} required />
                             </div>
-                            <div>
+                            <div className="min-w-0">
                                 <Label htmlFor="f-end">Sampai tanggal</Label>
-                                <Input id="f-end" type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} required />
+                                <Input id="f-end" type="date" className={FILTER_CONTROL} min={form.start_date || undefined} value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} required />
                             </div>
                             {units.length > 1 && (
                                 <div>
                                     <Label htmlFor="f-unit">Unit</Label>
-                                    <Select id="f-unit" value={form.unit_sekolah_id} onChange={(e) => setForm({ ...form, unit_sekolah_id: e.target.value })}>
+                                    <Select id="f-unit" className={FILTER_CONTROL} value={form.unit_sekolah_id} onChange={(e) => setForm({ ...form, unit_sekolah_id: e.target.value, area_id: '' })}>
                                         <option value="">Semua unit</option>
                                         {units.map((u) => <option key={u.id} value={u.id}>{u.nama}</option>)}
                                     </Select>
@@ -542,7 +569,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                             )}
                             <div>
                                 <Label htmlFor="f-status">Status</Label>
-                                <Select id="f-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                                <Select id="f-status" className={FILTER_CONTROL} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                                     <option value="semua">Semua</option>
                                     <option value="draft">Belum lengkap</option>
                                     <option value="submitted">Terkirim</option>
@@ -552,34 +579,36 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                     <option value="terlambat_lapor">Terlambat lapor</option>
                                 </Select>
                             </div>
-                            {areas.length > 0 && (
+                            {areaOptions.length > 0 && (
                                 <div>
                                     <Label htmlFor="f-area">Area</Label>
-                                    <Select id="f-area" value={form.area_id} onChange={(e) => setForm({ ...form, area_id: e.target.value })}>
+                                    <Select id="f-area" className={FILTER_CONTROL} value={form.area_id} onChange={(e) => setForm({ ...form, area_id: e.target.value })}>
                                         <option value="">Semua area</option>
-                                        {areas.map((a) => <option key={a.id} value={a.id}>{a.nama}</option>)}
+                                        {areaOptions.map((a) => <option key={a.id} value={a.id}>{a.nama}</option>)}
                                     </Select>
                                 </div>
                             )}
                             <div>
                                 <Label htmlFor="f-kualitas">Kualitas</Label>
-                                <Select id="f-kualitas" value={form.kualitas} onChange={(e) => setForm({ ...form, kualitas: e.target.value })}>
+                                <Select id="f-kualitas" className={FILTER_CONTROL} value={form.kualitas} onChange={(e) => setForm({ ...form, kualitas: e.target.value })}>
                                     <option value="semua">Semua</option>
                                     <option value="pos_belum">Pos belum</option>
-                                    <option value="fase_terlewat">Fase terlewat</option>
+                                    <option value="fase_terlewat">Fase belum selesai</option>
                                     <option value="perlu_cek">Perlu cek</option>
                                 </Select>
                             </div>
                             <div className="flex items-end">
-                                <Button type="submit" className="w-full">Tampilkan</Button>
+                                <Button type="submit" className="min-h-11 w-full">Tampilkan</Button>
                             </div>
                         </div>
-                        <p className="mt-2 text-[10px] leading-relaxed text-text-muted">Maksimal 31 hari per tampil.</p>
-                        <div className="mt-2 flex flex-wrap justify-end gap-2">
-                            <a href={route('laporan.piket.alpa.excel', paramsExport())} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
+                        <p className="mt-2 text-xs leading-relaxed text-text-secondary">Maksimal 31 hari per tampilan.</p>
+                        {(errors.start_date || errors.end_date || errors.periode) && <p role="alert" className="mt-2 text-sm text-rose-700">{errors.start_date || errors.end_date || errors.periode}</p>}
+                        <div className="mt-3 flex flex-wrap items-center gap-2 sm:justify-end">
+                            <span className="w-full text-xs font-semibold text-text-secondary sm:w-auto">Ekspor ketidakhadiran</span>
+                            <a href={route('laporan.piket.alpa.excel', paramsExport())} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary sm:flex-none">
                                 <Download className="h-3.5 w-3.5" /> Export Excel
                             </a>
-                            <a href={route('laporan.piket.alpa.pdf', paramsExport())} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
+                            <a href={route('laporan.piket.alpa.pdf', paramsExport())} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary sm:flex-none">
                                 <Printer className="h-3.5 w-3.5" /> Export PDF
                             </a>
                         </div>
@@ -626,7 +655,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                                     {(lap.pos_belum?.length ?? 0) > 0 && `Pos belum: ${lap.pos_belum.join(', ')} `}
 
 
-                                                    {(lap.rounds ?? []).some((r) => !r.selesai_at) && 'Fase terlewat '}
+                                                    {(lap.rounds ?? []).some((r) => !r.selesai_at) && 'Fase belum selesai '}
 
 
                                                     {lap.perlu_cek > 0 && 'Perlu cek'}
@@ -638,7 +667,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                             </span>
 
 
-                                            <button type="button" onClick={() => setDetailId(lap.id)} className="btn-secondary btn-sm shrink-0">Lihat detail</button>
+                                            <button type="button" onClick={() => setDetailId(lap.id)} className="btn-secondary min-h-11 shrink-0 px-3 text-xs">Lihat detail</button>
 
 
                                         </li>
@@ -662,7 +691,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
 
                     <div className="page-card card-table">
                         <div className="px-5 py-4 border-b border-border">
-                            <h3 className="section-title">Laporan masuk ({laporan.length})</h3>
+                            <h3 id="piket-laporan-masuk" tabIndex={-1} className="section-title scroll-mt-20">Laporan masuk ({laporan.length})</h3>
                             {laporan.length > 0 && (
                                 <p className="mt-0.5 text-xs font-semibold text-text-secondary">
                                     Terkirim {laporan.filter((lap) => lap.status === 'submitted').length}
@@ -681,8 +710,8 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                             key={lap.id}
                                             lap={lap}
                                             onOpen={(selectedLap) => setDetailId(selectedLap.id)}
-                                            canUnlock={canUnlock}
-                                            onUnlock={setKonfirmasi}
+                                            canUnlock={canUnlock(lap)}
+                                            onUnlock={konfirmasiBukaJalur}
                                         />
                                     ))}
                                 </div>
@@ -738,10 +767,10 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                                             >
                                                                 Lihat detail
                                                             </button>
-                                                            {lap.status !== 'submitted' && auth?.permissions?.includes('view_presensi') && !lap.unlocked_at && (
+                                                            {lap.status !== 'submitted' && canUnlock(lap) && !lap.unlocked_at && (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => setKonfirmasi(lap)}
+                                                                    onClick={() => konfirmasiBukaJalur(lap)}
                                                                     disabled={unlockingId === lap.id}
                                                                     aria-label={`Buka jalur telat laporan piket ${lap.pegawai?.nama_lengkap || lap.tanggal}`}
                                                                     className="rounded-lg bg-white px-2 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-200 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40 disabled:opacity-50"
@@ -764,7 +793,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                     {belum.length > 0 && (
                         <div className="page-card card-table">
                             <div className="px-5 py-4 border-b border-border">
-                                <h3 className="section-title">Belum melapor ({belum.length})</h3>
+                                <h3 id="piket-belum-melapor" tabIndex={-1} className="section-title scroll-mt-20">Belum melapor ({belum.length})</h3>
                             </div>
                             <div className="divide-y divide-border lg:hidden">
                                 {belum.map((b, i) => (
@@ -772,8 +801,8 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                         <div className="flex items-start justify-between gap-3">
                                             <div className="min-w-0">
                                                 <p className="font-mono text-sm font-bold text-text-primary">{b.tanggal}</p>
-                                                <p className="truncate text-sm font-semibold text-text-primary">{b.pegawai?.nama_lengkap || '-'}</p>
-                                                <p className="truncate text-xs text-text-secondary">{b.unit || '-'}</p>
+                                                <p className="text-sm font-semibold text-text-primary [overflow-wrap:anywhere]">{b.pegawai?.nama_lengkap || '-'}</p>
+                                                <p className="text-xs text-text-secondary [overflow-wrap:anywhere]">{b.unit || '-'}</p>
                                             </div>
                                             <p className="shrink-0 font-mono text-xs font-bold text-text-secondary">{b.jam}</p>
                                         </div>
@@ -808,7 +837,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                     {tampilKetidakhadiran && (
                         <div className="page-card card-table">
                             <div className="px-5 py-4 border-b border-border">
-                                <h3 className="section-title">Ketidakhadiran piket ({ket.rows.length})</h3>
+                                <h3 id="piket-ketidakhadiran" tabIndex={-1} className="section-title scroll-mt-20">Ketidakhadiran piket ({ket.rows.length})</h3>
                                 <p className="mt-1 text-xs text-text-secondary">
                                     Alpa piket {ket.alpa} &middot; Terlambat lapor {ket.terlambat}. Alpa = presensi hadir/telat tanpa laporan terkirim setelah jam piket selesai.
                                     Terlambat lapor = laporan terkirim setelah jam piket selesai (informasi).
@@ -828,8 +857,8 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                                 <div className="flex items-start justify-between gap-3">
                                                     <div className="min-w-0">
                                                         <p className="font-mono text-sm font-bold text-text-primary">{row.tanggal}</p>
-                                                        <p className="truncate text-sm font-semibold text-text-primary">{row.pegawai?.nama_lengkap || '-'}</p>
-                                                        <p className="truncate text-xs text-text-secondary">{row.unit || '-'} &middot; {row.area || row.peran || '-'}</p>
+                                                        <p className="text-sm font-semibold text-text-primary [overflow-wrap:anywhere]">{row.pegawai?.nama_lengkap || '-'}</p>
+                                                        <p className="text-xs text-text-secondary [overflow-wrap:anywhere]">{row.unit || '-'} &middot; {row.area || row.peran || '-'}</p>
                                                     </div>
                                                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${KET_BADGE[row.kategori] || KET_BADGE.alpa_piket}`}>
                                                         {KET_LABEL[row.kategori] || row.kategori}
@@ -885,24 +914,28 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                         </div>
                     )}
 
-                    <p className="text-xs text-text-secondary flex items-center gap-1.5">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Checklist wajib: jaga gerbang, cek guru absen, kelas kosong, buku piket, insiden.
-                    </p>
             </div>
 
-            <Modal show={detailLap !== null} onClose={() => setDetailId(null)} maxWidth="4xl" scrollable ariaLabel="Rincian laporan piket">
-                {detailLap && (
-                    <div className="flex h-full min-h-0 flex-col">
+            <Modal
+                show={detailLap !== null || izinEntry !== null}
+                onClose={izinEntry ? closeIzin : () => setDetailId(null)}
+                maxWidth={izinEntry ? '2xl' : '4xl'}
+                scrollable
+                fitVisualViewport
+                closeable={!izinEntry || !izinSending}
+                ariaLabel={izinEntry ? 'Buat pengajuan izin' : 'Rincian laporan piket'}
+            >
+                {detailLap && !izinEntry && (
+                    <div className="flex h-full min-h-0 flex-col group-data-[compact-viewport=true]/viewport:h-auto group-data-[compact-viewport=true]/viewport:shrink-0">
                         <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-6">
                             <div className="min-w-0">
                                 <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">Rincian laporan piket</p>
                                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                    <h2 className="text-lg font-bold text-text-primary">{detailLap.pegawai?.nama_lengkap || 'Petugas piket'}</h2>
+                                    <h2 className="min-w-0 text-base font-bold leading-tight text-text-primary [overflow-wrap:anywhere] sm:text-lg">{detailLap.pegawai?.nama_lengkap || 'Petugas piket'}</h2>
                                     <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${STATUS_BADGE[detailLap.status] || STATUS_BADGE.draft}`}>
                                         {detailLap.status === 'submitted' ? 'Terkirim' : 'Belum lengkap'}
                                     </span>
-                                    {detailLap.unlocked_at && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700">Akses terlambat dibuka</span>}
+                                    {detailLap.status !== 'submitted' && detailLap.unlocked_at && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700">Jalur telat dibuka</span>}
                                 </div>
                                 <p className="mt-1 break-words text-sm text-text-secondary">{detailLap.tanggal} · {detailLap.unit || 'Unit tidak diketahui'}{detailLap.area ? ` · ${detailLap.area}` : ''}</p>
                             </div>
@@ -910,22 +943,19 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                 <X className="h-5 w-5" />
                             </button>
                         </header>
-                        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-wrap:anywhere] group-data-[compact-viewport=true]/viewport:flex-none group-data-[compact-viewport=true]/viewport:overflow-visible">
                             <LaporanDetail lap={detailLap} label={label} canConvert={canConvert} onConvert={openIzin} />
                         </div>
-                        <footer className="flex flex-col-reverse gap-2 border-t border-border px-4 py-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] sm:flex-row sm:justify-between sm:px-6 sm:pb-3">
+                        <footer className="flex shrink-0 flex-col gap-2 border-t border-border px-4 py-2 sm:flex-row sm:justify-between sm:px-6 sm:py-3">
                             <Link href={route('piket.index', { tanggal: detailLap.tanggal })} className="btn-secondary inline-flex min-h-11 items-center justify-center">
                                 Buka monitoring piket
                             </Link>
-                            <button type="button" onClick={() => setDetailId(null)} className="btn-primary min-h-11">Tutup detail</button>
+                            <button type="button" onClick={() => setDetailId(null)} className="btn-primary hidden min-h-11 sm:inline-flex">Tutup detail</button>
                         </footer>
                     </div>
                 )}
-            </Modal>
-
-            <Modal show={izinEntry !== null} onClose={closeIzin} maxWidth="2xl" closeable={!izinSending}>
                 {izinEntry && (
-                    <form onSubmit={simpanIzin} className="flex max-h-[90dvh] flex-col">
+                    <form onSubmit={simpanIzin} className="flex h-full min-h-0 flex-col group-data-[compact-viewport=true]/viewport:h-auto group-data-[compact-viewport=true]/viewport:shrink-0">
                         <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
                             <div className="min-w-0">
                                 <h3 className="text-base font-bold text-text-primary">Buat pengajuan izin</h3>
@@ -944,7 +974,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                             </button>
                         </div>
 
-                        <div className="space-y-4 overflow-y-auto px-5 py-4">
+                        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 [overflow-wrap:anywhere] sm:px-5 group-data-[compact-viewport=true]/viewport:flex-none group-data-[compact-viewport=true]/viewport:overflow-visible">
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div className="sm:col-span-2">
                                     <label htmlFor="izin-jenis" className="form-label">Jenis izin</label>
@@ -952,7 +982,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                         id="izin-jenis"
                                         value={izinForm.jenis_izin}
                                         onChange={(e) => setIzinForm({ ...izinForm, jenis_izin: e.target.value })}
-                                        className="select-field min-h-11 text-base sm:text-sm"
+                                        className="select-field min-h-11 text-base"
                                     >
                                         <option value="izin">Izin</option>
                                         <option value="sakit">Sakit</option>
@@ -966,7 +996,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                         type="date"
                                         value={izinForm.tanggal_mulai}
                                         onChange={(e) => setIzinForm({ ...izinForm, tanggal_mulai: e.target.value })}
-                                        className="input-field min-h-11 text-base sm:text-sm"
+                                        className="input-field min-h-11 text-base"
                                         required
                                     />
                                 </div>
@@ -977,7 +1007,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                         type="date"
                                         value={izinForm.tanggal_selesai}
                                         onChange={(e) => setIzinForm({ ...izinForm, tanggal_selesai: e.target.value })}
-                                        className="input-field min-h-11 text-base sm:text-sm"
+                                        className="input-field min-h-11 text-base"
                                         required
                                     />
                                 </div>
@@ -990,7 +1020,7 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                     rows={3}
                                     value={izinForm.alasan}
                                     onChange={(e) => setIzinForm({ ...izinForm, alasan: e.target.value })}
-                                    className="input-field min-h-24 text-base sm:text-sm"
+                                    className="input-field min-h-24 text-base"
                                     maxLength={500}
                                     required
                                 />
@@ -1033,8 +1063,8 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                             {izinError && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{izinError}</p>}
                         </div>
 
-                        <div className="flex flex-col-reverse gap-2 border-t border-border px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:pb-4">
-                            <button type="button" onClick={closeIzin} disabled={izinSending} className="btn-secondary min-h-11 w-full sm:w-auto">
+                        <div className="flex shrink-0 flex-col gap-2 border-t border-border px-4 py-2 sm:flex-row sm:justify-end sm:px-5 sm:py-4">
+                            <button type="button" onClick={closeIzin} disabled={izinSending} className="btn-secondary hidden min-h-11 sm:inline-flex">
                                 Batal
                             </button>
                             <button type="submit" disabled={izinSending} className="btn-primary min-h-11 w-full sm:w-auto">
@@ -1045,9 +1075,9 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                 )}
             </Modal>
 
-            <Modal show={konfirmasi !== null} onClose={() => setKonfirmasi(null)} maxWidth="lg">
+            <Modal show={konfirmasi !== null} onClose={() => setKonfirmasi(null)} maxWidth="lg" closeable={unlockingId === null} ariaLabel="Konfirmasi buka jalur telat">
                 {konfirmasi && (
-                    <div className="p-6">
+                    <div className="min-h-0 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:p-6">
                         <div className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning-light px-4 py-3">
                             <div>
                                 <p className="font-bold text-text-primary">Buka jalur telat?</p>
@@ -1056,9 +1086,10 @@ export default function Piket({ auth, filters, units = [], areas = [], laporan =
                                 </p>
                             </div>
                         </div>
-                        <div className="mt-4 flex justify-end gap-2">
-                            <button type="button" onClick={() => setKonfirmasi(null)} className="btn-secondary">Batal</button>
-                            <button type="button" disabled={unlockingId === konfirmasi.id} onClick={() => bukaJalur(konfirmasi)} className="btn-primary disabled:opacity-50">
+                        {unlockError && <p role="alert" className="mt-3 text-sm text-rose-700">{unlockError}</p>}
+                        <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+                            <button type="button" disabled={unlockingId !== null} onClick={() => setKonfirmasi(null)} className="btn-secondary min-h-11">Batal</button>
+                            <button type="button" disabled={unlockingId !== null} onClick={() => bukaJalur(konfirmasi)} className="btn-primary min-h-11 px-2 disabled:opacity-50">
                                 {unlockingId === konfirmasi.id ? 'Membuka…' : 'Buka jalur telat'}
                             </button>
                         </div>

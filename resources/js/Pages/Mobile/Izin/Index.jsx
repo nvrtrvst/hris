@@ -1,7 +1,7 @@
 import React from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import MobileLayout from '@/Layouts/MobileLayout';
-import { Card, Badge, Empty, FAB, MobilePageHeader } from '@/Components/MobileUI';
+import { Card, Badge, Empty, MobilePageHeader } from '@/Components/MobileUI';
 import { format, parseISO } from 'date-fns';
 import { id } from 'date-fns/locale';
 import { FileText, Plus, Clock, CheckCircle, XCircle, Ban, ChevronRight, ChevronDown } from 'lucide-react';
@@ -59,7 +59,12 @@ export default function Index({ auth, pengajuan, filters = {}, stats = {}, pegaw
             <Head title="Pengajuan Izin & Cuti" />
 
             <MobilePageHeader title="Izin & cuti" description="Ajukan izin, sakit, atau cuti dan pantau persetujuannya."
-                action={pegawai?.sisa_cuti != null ? <span className="rounded-xl bg-emerald-50 px-3 py-2 text-center text-xs font-bold leading-tight text-emerald-800"><span className="block font-mono text-base tabular-nums">{pegawai.sisa_cuti}</span>sisa cuti</span> : null} />
+                action={pegawai?.sisa_cuti != null ? <span className="block rounded-xl bg-emerald-50 px-3 py-2 text-center text-xs font-bold leading-tight text-emerald-800"><span className="block font-mono text-base tabular-nums">{pegawai.sisa_cuti}</span>sisa cuti</span> : null} />
+
+            <Link href={route('presensi.izin.create')} className="mb-3 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-center text-sm font-bold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />
+                Buat pengajuan
+            </Link>
 
             <Link href={route('presensi.pulang-cepat.index')} className="mb-4 flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                 <Clock className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -67,7 +72,7 @@ export default function Index({ auth, pengajuan, filters = {}, stats = {}, pegaw
                 <ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />
             </Link>
 
-            <div className="mb-3 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter status pengajuan">
+            <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Filter status pengajuan">
                 {chips.map((c) => {
                     const active = filters.status === c.value;
                     return (
@@ -223,7 +228,6 @@ export default function Index({ auth, pengajuan, filters = {}, stats = {}, pegaw
                 </Link>
             )}
 
-            <FAB href={route('presensi.izin.create')} icon={Plus} label="Buat Pengajuan" />
         </MobileLayout>
     );
 }
