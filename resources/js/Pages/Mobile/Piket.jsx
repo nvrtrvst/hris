@@ -572,7 +572,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
     const [savingBatch, setSavingBatch] = useState(false);
     const [deletingId, setDeletingId] = useState(null);
     const [err, setErr] = useState('');
-    const [sumberTersedia, setSumberTersedia] = useState(tersedia);
+    const [studentLoadFailed, setStudentLoadFailed] = useState(false);
 
     const grades = [...new Set(classes.map((c) => String(c.grade ?? '')).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -602,7 +602,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
     });
 
     const muatKelas = () => {
-        if (! sumberTersedia) return;
+        if (!tersedia) return;
         if (loadingKelas) return;
         setLoadingKelas(true);
         setErr('');
@@ -612,9 +612,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                 const rows = d.kelas || [];
                 setClasses(rows);
                 if (rows.length === 0) {
-                    setSumberTersedia(false);
-                    setOpen(false);
-
+                    setErr('Belum ada kelas yang tersedia untuk jadwal piket ini. Hubungi admin jika kelas belum muncul.');
                     return;
                 }
                 if (rows.length === 1) {
@@ -622,15 +620,12 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                     setJurusan(String(rows[0].major_name ?? ''));
                 }
             })
-            .catch(() => {
-                setSumberTersedia(false);
-                setOpen(false);
-            })
+            .catch((error) => setErr(error.message === 'Failed to fetch' ? 'Koneksi terputus. Coba muat kelas lagi.' : error.message))
             .finally(() => setLoadingKelas(false));
     };
 
     const buka = () => {
-        if (! sumberTersedia) return;
+        if (!tersedia) return;
         setErr('');
         setSearch('');
         setKeterangan('');
@@ -640,6 +635,8 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
     };
 
     const pilihKelas = (id) => {
+        setErr('');
+        setStudentLoadFailed(false);
         setClassId(id);
         setStudents([]);
         setSelectedNis(new Set());
@@ -648,7 +645,6 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
         if (!c) return;
 
         setLoadingSiswa(true);
-        setErr('');
         const params = new URLSearchParams({
             jadwal_id: String(slotId),
             tingkat: String(c.grade ?? ''),
@@ -661,17 +657,10 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
             .then((r) => bacaJson(r, 'Gagal memuat siswa. Coba lagi.'))
             .then((d) => {
                 const rows = d.siswa || [];
-                if (rows.length === 0) {
-                    setSumberTersedia(false);
-                    setOpen(false);
-
-                    return;
-                }
                 setStudents(rows);
             })
             .catch(() => {
-                setSumberTersedia(false);
-                setOpen(false);
+                setStudentLoadFailed(true);
             })
             .finally(() => setLoadingSiswa(false));
     };
@@ -790,7 +779,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
 
             {!submitted && (
                 <div className="mt-2 space-y-2">
-                    {sumberTersedia ? (
+                    {tersedia ? (
                         <div className="flex flex-col gap-2 sm:flex-row">
                             <button type="button" onClick={buka} className="btn-primary min-h-11 flex-1">
                                 Tambah siswa terlambat
@@ -816,7 +805,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                 </div>
             )}
 
-            <Modal show={open} onClose={() => setOpen(false)} maxWidth="2xl" ariaLabel="Tambah siswa terlambat">
+            <Modal show={open} onClose={() => setOpen(false)} maxWidth="2xl" fitVisualViewport ariaLabel="Tambah siswa terlambat">
                 <div className="min-h-0 overflow-y-auto overscroll-contain">
                     <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
                         <div>
@@ -833,7 +822,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                             <p className="py-4 text-center text-sm text-slate-600">Memuat kelas...</p>
                         ) : classes.length === 0 ? (
                             <div className="space-y-2 py-4 text-center">
-                                <p className="text-sm text-slate-600">{err || 'Data kelas belum tersedia.'}</p>
+                                <p role="status" className="text-sm text-slate-600">{err || 'Data kelas belum tersedia.'}</p>
                                 <button type="button" onClick={muatKelas} className="btn-secondary min-h-11">Coba lagi</button>
                             </div>
                         ) : (
@@ -841,7 +830,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                     <div>
                                         <label htmlFor="late-tingkat" className="form-label">Tingkat</label>
-                                        <select id="late-tingkat" value={tingkat} onChange={(e) => { setTingkat(e.target.value); setJurusan(''); setClassId(''); setStudents([]); }} className="select-field min-h-11 text-base sm:text-sm">
+                                            <select id="late-tingkat" value={tingkat} disabled={loadingSiswa || savingBatch} onChange={(e) => { setTingkat(e.target.value); setJurusan(''); pilihKelas(''); }} className="select-field min-h-11 text-base">
                                             <option value="">Pilih tingkat</option>
                                             {grades.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
                                         </select>
@@ -849,7 +838,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                                     {majors.length > 0 && (
                                         <div>
                                             <label htmlFor="late-jurusan" className="form-label">Jurusan</label>
-                                            <select id="late-jurusan" value={jurusan} onChange={(e) => { setJurusan(e.target.value); setClassId(''); setStudents([]); }} className="select-field min-h-11 text-base sm:text-sm">
+                                            <select id="late-jurusan" value={jurusan} disabled={loadingSiswa || savingBatch} onChange={(e) => { setJurusan(e.target.value); pilihKelas(''); }} className="select-field min-h-11 text-base">
                                                 <option value="">Semua jurusan</option>
                                                 {majors.map((major) => <option key={major} value={major}>{major}</option>)}
                                             </select>
@@ -857,7 +846,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                                     )}
                                     <div className={majors.length > 0 ? 'sm:col-span-2' : ''}>
                                         <label htmlFor="late-kelas" className="form-label">Kelas</label>
-                                        <select id="late-kelas" value={classId} onChange={(e) => pilihKelas(e.target.value)} disabled={!tingkat} className="select-field min-h-11 text-base sm:text-sm disabled:opacity-50">
+                                        <select id="late-kelas" value={classId} onChange={(e) => pilihKelas(e.target.value)} disabled={!tingkat || loadingSiswa || savingBatch} className="select-field min-h-11 text-base disabled:opacity-50">
                                             <option value="">Pilih kelas</option>
                                             {classOptions.map((c) => <option key={c.id} value={c.id}>{labelKelas(c)}</option>)}
                                         </select>
@@ -893,6 +882,11 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
 
                                         {loadingSiswa ? (
                                             <p className="py-4 text-center text-sm text-slate-600">Memuat siswa...</p>
+                                        ) : studentLoadFailed ? (
+                                            <div className="space-y-2 text-center">
+                                                <p role="alert" className="text-sm text-rose-700">Daftar siswa gagal dimuat.</p>
+                                                <button type="button" onClick={() => pilihKelas(classId)} className="btn-secondary min-h-11">Coba lagi</button>
+                                            </div>
                                         ) : filtered.length === 0 ? (
                                             <p className="py-4 text-center text-sm text-slate-600">
                                                 {students.length === 0 ? 'Belum ada siswa di kelas ini.' : 'Nama atau NIS tidak ditemukan.'}
@@ -929,7 +923,7 @@ function SiswaTerlambatCard({ slotId, lateStudents = [], submitted = false, done
                             </>
                         )}
 
-                        {err && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{err}</p>}
+                        {err && classes.length > 0 && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{err}</p>}
                     </div>
 
                     {classId && (
