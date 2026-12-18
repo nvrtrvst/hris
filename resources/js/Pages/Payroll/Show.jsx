@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, PageHeader } from '@/Components/AdminUI';
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, CheckCircle2, Printer } from 'lucide-react';
 import { formatRupiah } from '@/Utils/format';
-import { PAYROLL_STATUS } from '@/Constants';
+import { PAYROLL_STATUS, PAYROLL_STATUS_LABEL } from '@/Constants';
 
-export default function Show({ auth, penggajian }) {
+export default function Show({ auth, penggajian, canMarkPaid = false, errors = {} }) {
+    const [markingPaid, setMarkingPaid] = useState(false);
     const pendapatan = penggajian.details.filter(d => d.tipe === 'pendapatan');
     const potongan = penggajian.details.filter(d => d.tipe === 'potongan');
 
@@ -31,20 +32,27 @@ export default function Show({ auth, penggajian }) {
                             <Button variant="secondary" onClick={() => window.print()}>
                                 <Printer className="h-4 w-4" /> Cetak Slip
                             </Button>
-                            {penggajian.status === PAYROLL_STATUS.FINALIZED && (
+                            {canMarkPaid && penggajian.status === PAYROLL_STATUS.FINALIZED && (
                                 <Button
+                                    disabled={markingPaid}
+                                    className="min-h-11"
                                     onClick={() => {
                                         if (confirm('Tandai slip gaji ini sudah DIBAYAR?')) {
-                                            router.post(route('penggajian.mark_paid', penggajian.id));
+                                            setMarkingPaid(true);
+                                            router.post(route('penggajian.mark_paid', penggajian.id), {}, {
+                                                preserveScroll: true,
+                                                onFinish: () => setMarkingPaid(false),
+                                            });
                                         }
                                     }}
                                 >
-                                    <CheckCircle2 className="h-4 w-4" /> Tandai Dibayar
+                                    <CheckCircle2 className="h-4 w-4" /> {markingPaid ? 'Menyimpan…' : 'Tandai dibayar'}
                                 </Button>
                             )}
                         </>
                     }
                 />
+                {errors.error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{errors.error}</p>}
 
                     <div className="card p-6 sm:p-10 print:shadow-none print:border-none">
                         <div className="mb-8 flex flex-col gap-3 border-b-2 border-primary/30 pb-6 sm:flex-row sm:items-end sm:justify-between">
@@ -55,6 +63,7 @@ export default function Show({ auth, penggajian }) {
                             <div className="text-right">
                                 <h2 className="text-2xl font-bold text-primary uppercase tracking-widest">SLIP GAJI</h2>
                                 <p className="text-text-secondary font-medium mt-1">Periode: {penggajian.periode_bulan}</p>
+                                <p className="mt-1 text-sm font-semibold text-text-primary">{PAYROLL_STATUS_LABEL[penggajian.status]}</p>
                             </div>
                         </div>
 

@@ -8,6 +8,8 @@ class Penggajian extends Model
 {
     protected $table = 'penggajian';
 
+    public const SLIP_EMPLOYEE_COLUMNS = 'id,nama_lengkap,nuptk,status_kepegawaian';
+
     protected $fillable = [
         'pegawai_id',
         'periode_bulan',

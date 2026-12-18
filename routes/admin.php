@@ -495,6 +495,10 @@ Route::middleware('auth:web_admin')->group(function () {
     // Rute slip gaji ditempatkan setelah rute admin agar tidak tabrakan dengan /penggajian/run.
     // whereNumber: cegah shadowing — '/penggajian/export-bank' tidak boleh masuk ke {id}.
     Route::get('penggajian/{id}', [PenggajianController::class, 'show'])->whereNumber('id')->name('penggajian.show');
+    Route::post('penggajian/{id}/mark-paid', [PenggajianController::class, 'markPaid'])
+        ->whereNumber('id')
+        ->middleware('throttle:30,1')
+        ->name('penggajian.mark_paid');
 
     Route::middleware('can:manage_users')->group(function () {
         Route::get('/users', [UserManagementController::class, 'index'])->name('users.index');

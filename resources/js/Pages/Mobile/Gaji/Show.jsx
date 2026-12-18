@@ -1,4 +1,5 @@
 import React from 'react';
+import { PAYROLL_STATUS_LABEL } from '@/Constants';
 import { Head, Link } from '@inertiajs/react';
 import MobileLayout from '@/Layouts/MobileLayout';
 import { Card } from '@/Components/MobileUI';
@@ -26,7 +27,7 @@ export default function GajiShow({ auth, penggajian }) {
                     <div className="flex items-center gap-2"><User className="h-4 w-4 text-white/60" /> {pegawai?.nama_lengkap || '-'}</div>
                     <div className="flex items-center gap-2"><Building2 className="h-4 w-4 text-white/60" /> {primaryUnit?.nama || '-'}</div>
                     <div className="flex items-center gap-2"><Hash className="h-4 w-4 text-white/60" /> {pegawai?.statusRef?.label || pegawai?.status_kepegawaian || '-'}</div>
-                    <div className="flex items-center gap-2"><BadgeCheck className="h-4 w-4 text-white/60" /> {p.status}</div>
+                    <div className="flex items-center gap-2"><BadgeCheck className="h-4 w-4 text-white/60" /> {PAYROLL_STATUS_LABEL[p.status] ?? p.status}</div>
                 </div>
             </Card>
 

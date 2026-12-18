@@ -2,6 +2,7 @@ import React from 'react';
 import { Head, Link } from '@inertiajs/react';
 import MobileLayout from '@/Layouts/MobileLayout';
 import { Card, Empty } from '@/Components/MobileUI';
+import { PAYROLL_STATUS_LABEL } from '@/Constants';
 import { Receipt, ChevronRight, Download } from 'lucide-react';
 
 const statusCls = {
@@ -21,7 +22,7 @@ export default function GajiIndex({ auth, pegawai, penggajians }) {
             </div>
 
             {penggajians.length === 0 ? (
-                <Empty icon={Receipt} title="Belum ada slip gaji" subtitle="Slip gaji akan muncul setelah payroll di-finalize." />
+                <Empty icon={Receipt} title="Belum ada slip gaji" subtitle="Slip gaji akan muncul setelah payroll dikunci." />
             ) : (
                 <div className="space-y-2.5">
                     {penggajians.map((p) => (
@@ -33,7 +34,7 @@ export default function GajiIndex({ auth, pegawai, penggajians }) {
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${statusCls[p.status] || statusCls.draft}`}>
-                                        {p.status}
+                                        {PAYROLL_STATUS_LABEL[p.status] ?? p.status}
                                     </span>
                                     <ChevronRight className="h-4 w-4 text-slate-500" />
                                 </div>

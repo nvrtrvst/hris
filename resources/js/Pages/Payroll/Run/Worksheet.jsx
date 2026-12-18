@@ -5,6 +5,7 @@ import { Button, Card, Input, Label, PageHeader } from '@/Components/AdminUI';
 import Modal from '@/Components/Modal';
 import axios from 'axios';
 import { formatRupiah } from '@/Utils/format';
+import { PAYROLL_STATUS_LABEL } from '@/Constants';
 import RupiahInput from '@/Components/RupiahInput';
 import WorksheetRowDetails from './WorksheetRowDetails';
 import PreparationWorksheet from '../Partials/PreparationWorksheet';
@@ -37,6 +38,23 @@ const STEPS = [
     { label: 'Review Worksheet', Icon: ClipboardList, active: true },
     { label: 'Finalisasi', Icon: Lock },
 ];
+
+function ComponentEditor({ details, mobile, renderComponent }) {
+    const [search, setSearch] = useState('');
+    const visible = mobile && search.trim()
+        ? details.filter((detail) => detail.nama_komponen.toLowerCase().includes(search.trim().toLowerCase()))
+        : details;
+
+    return <>
+        {mobile && details.length > 6 && <label className="mb-3 block text-sm font-semibold">
+            Cari komponen
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+                className="input-field mt-1 min-h-11 text-base" />
+        </label>}
+        {visible.length === 0 && <p role="status" className="text-sm text-slate-600">Komponen tidak ditemukan.</p>}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{visible.map(renderComponent)}</div>
+    </>;
+}
 
 /** Identitas unik kolom = tipe + nama (ad-hoc dgn nama sama + tipe sama = 1 kolom). */
 export default function RunPayrollWorksheet({ auth, month, year, periode, unit = null }) {
@@ -336,16 +354,16 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
     const SaveStateChip = ({ row }) => {
         const state = saveState[row.id];
         if (state === 'saving') {
-            return <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-bold text-info"><Loader2 className="h-2.5 w-2.5 animate-spin" /> Menyimpan…</span>;
+            return <span role="status" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-info"><Loader2 className="h-3 w-3 animate-spin" /> Menyimpan…</span>;
         }
         if (state === 'saved') {
-            return <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-bold text-emerald-600"><CheckCircle2 className="h-2.5 w-2.5" /> Tersimpan</span>;
+            return <span role="status" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-emerald-700"><CheckCircle2 className="h-3 w-3" /> Tersimpan</span>;
         }
         if (state === 'error') {
             return <div role="alert" className="mt-2 max-w-[240px] whitespace-normal text-xs text-red-800"><p>{rowErrors[row.id]}</p><button type="button" onClick={() => saveRow(row)} className="min-h-9 font-semibold underline">Coba simpan lagi</button></div>;
         }
         if (dirtyIds.has(row.id)) {
-            return <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-bold text-amber-600">Belum disimpan</span>;
+            return <span role="status" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-amber-800">Belum disimpan</span>;
         }
 
         return null;
@@ -353,7 +371,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
 
     return (
         <AdminShell user={auth.user} header={<h2 className="page-title">Worksheet Penggajian</h2>}>
-            <Head title="Draft Worksheet" />
+            <Head title="Worksheet Draf" />
 
             <div className={`${wide ? 'fixed inset-0 z-[60] overflow-auto bg-white p-4 sm:p-6' : 'mx-auto w-full max-w-[min(100%,1800px)] min-w-0'} space-y-4`} onKeyDown={(event) => { if (event.key === 'Escape') setWide(false); }}>
                 <PageHeader
@@ -389,11 +407,11 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                     <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                         <p className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
                             <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" /> Periode {periode}</span>
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">Draft</span>
-                            <span className="text-[11px] text-text-muted">{canEdit ? 'Edit sel → tersimpan otomatis saat sel ditinggalkan.' : 'Akses baca saja. Perubahan payroll dilakukan operator unit.'}</span>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-700">{PAYROLL_STATUS_LABEL.draft}</span>
+                            <span className="text-xs text-text-secondary">{canEdit ? 'Nominal tersimpan otomatis saat kolom input ditinggalkan.' : 'Akses baca saja. Perubahan payroll dilakukan operator unit.'}</span>
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
-                            <Button variant="secondary" size="sm" onClick={() => setWide(!wide)} aria-pressed={wide}><Maximize2 className="h-3.5 w-3.5" />{wide ? 'Tutup layar penuh' : 'Perbesar worksheet'}</Button>
+                            <Button variant="secondary" size="sm" className={wide ? '' : 'hidden lg:inline-flex'} onClick={() => setWide(!wide)} aria-pressed={wide}><Maximize2 className="h-3.5 w-3.5" />{wide ? 'Tutup layar penuh' : 'Perbesar worksheet'}</Button>
                             {canEdit && <Button variant="secondary" size="sm" className="border-emerald-200 text-emerald-700 hover:bg-emerald-50" onClick={() => openAdHoc('pendapatan')}>
                                 <Plus className="h-3.5 w-3.5" /> Pendapatan Khusus
                             </Button>}
@@ -405,8 +423,8 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                     <Save className="h-3.5 w-3.5" /> Simpan Semua ({dirtyCount})
                                 </Button>
                             )}
-                            {canEdit && <Button size="sm" onClick={finalize}>
-                                <Lock className="h-3.5 w-3.5" /> Finalisasi (Kunci)
+                            {canEdit && <Button size="sm" className="min-h-11" disabled={loading || Boolean(loadError) || !rows.length} onClick={finalize}>
+                                <Lock className="h-3.5 w-3.5" /> Kunci payroll
                             </Button>}
                         </div>
                     </div>
@@ -433,7 +451,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                 <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-surface">
                                     <FileText className="h-8 w-8 text-border" />
                                 </div>
-                                <p className="mt-4 text-base font-bold text-primary">Draft belum tersedia</p>
+                                <p className="mt-4 text-base font-bold text-primary">Draf belum tersedia</p>
                                 <p className="mt-1 max-w-sm text-sm text-text-secondary">
                                     Jalankan <b>Run Payroll</b> (Step 1) untuk periode {periode} terlebih dahulu.
                                 </p>
@@ -461,7 +479,7 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                         />
                                     </div>
                                 </div>
-                                <p className="border-b border-border px-4 py-2 text-xs text-slate-700">Klik nama pegawai atau Rincian hitung pada sel untuk melihat rumus dan sumber. Draft lama dapat belum memiliki rincian rumus. Ringkasan bawah mengikuti filter; finalisasi tetap mencakup seluruh draft pada unit/periode ini.</p>
+                                <p className="border-b border-border px-4 py-2 text-xs text-slate-700">Buka rincian gaji untuk memeriksa dan mengubah nominal. Ringkasan mengikuti filter. Penguncian mencakup seluruh draf di unit dan periode ini.</p>
 
                                 <div className="p-2 sm:p-4">
                                     <PreparationWorksheet
@@ -469,20 +487,19 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                         rows={matrixRows}
                                         filters={{ period: periode, unit }}
                                         renderStatus={(row) => <SaveStateChip row={row} />}
-                                        renderDetails={(row) => (
+                                        renderDetails={(row, mobile = false) => (
                                             <div className="space-y-4">
                                                 {canEdit && (
                                                     <section aria-label={`Edit komponen gaji ${row.pegawai?.nama_lengkap}`}>
                                                         <h3 className="mb-2 font-semibold">Ubah nominal komponen</h3>
-                                                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                                                            {row.details.map((detail) => {
+                                                        <ComponentEditor details={row.details} mobile={mobile} renderComponent={(detail) => {
                                                                 const key = keyOf(detail);
                                                                 const column = columns.find((item) => item.key === key);
                                                                 return (
                                                                     <div key={key} className="rounded-lg border border-slate-200 bg-white p-3">
                                                                         <label className="mb-1 block text-sm font-medium">{detail.nama_komponen}</label>
                                                                         <RupiahInput
-                                                                            className="input-field w-full"
+                                                                            className="input-field min-h-11 w-full text-base"
                                                                             value={detail.nominal}
                                                                             onChange={(value) => column && updateCell(row.id, column, value)}
                                                                             onBlur={() => saveRow(row)}
@@ -496,11 +513,20 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                                                                         )}
                                                                     </div>
                                                                 );
-                                                            })}
-                                                        </div>
+                                                        }} />
+                                                        {mobile && (
+                                                            <Button variant="secondary" className="mt-3 min-h-11 w-full"
+                                                                disabled={!dirtyIds.has(row.id) || saveState[row.id] === 'saving'}
+                                                                onClick={() => saveRow(row)}>
+                                                                {saveState[row.id] === 'saving' ? 'Menyimpan…' : 'Simpan nominal pegawai'}
+                                                            </Button>
+                                                        )}
                                                     </section>
                                                 )}
-                                                <WorksheetRowDetails row={row} contentOnly />
+                                                {mobile ? <details>
+                                                    <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-primary">Lihat dasar perhitungan</summary>
+                                                    <WorksheetRowDetails row={row} contentOnly />
+                                                </details> : <WorksheetRowDetails row={row} contentOnly />}
                                             </div>
                                         )}
                                     />
@@ -508,6 +534,11 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                             </>
                         )}
                     </Card>
+                    {canEdit && !loading && !loadError && rows.length > 0 && (
+                        <Button className="min-h-11 w-full lg:hidden" onClick={finalize}>
+                            <Lock className="h-4 w-4" /> Kunci payroll
+                        </Button>
+                    )}
                     </div>
 
                     {/* Summary footer */}
@@ -587,10 +618,10 @@ export default function RunPayrollWorksheet({ auth, month, year, periode, unit =
                     </div>
                 </form>
             </Modal>
-            <Modal show={canEdit && Boolean(confirmAction)} onClose={() => !confirmBusy && setConfirmAction(null)} maxWidth="md">
-                <div className="space-y-4 p-6">
+            <Modal show={canEdit && Boolean(confirmAction)} onClose={() => !confirmBusy && setConfirmAction(null)} maxWidth="md" ariaLabel={confirmAction?.type === 'finalize' ? 'Kunci payroll' : 'Hapus komponen khusus'} fitVisualViewport>
+                <div className="min-h-0 space-y-4 overflow-y-auto p-4 sm:p-6">
                     <h2 className="text-lg font-bold text-text-primary">
-                        {confirmAction?.type === 'finalize' ? 'Finalisasi payroll?' : 'Hapus kolom komponen khusus?'}
+                        {confirmAction?.type === 'finalize' ? 'Kunci payroll?' : 'Hapus kolom komponen khusus?'}
                     </h2>
                     {confirmAction?.type === 'finalize' ? (
                         <>

@@ -22,7 +22,7 @@ class LaporanGenerateRequest extends FormRequest
 
         $type = $this->input('type');
 
-        if (in_array($type, ['penggajian', 'lemburan'], true)) {
+        if ($this->routeIs('laporan.penggajian', 'laporan.lemburan') || in_array($type, ['penggajian', 'lemburan'], true)) {
             return $user->can('view_payroll') || $user->isPayrollOperator();
         }
 
