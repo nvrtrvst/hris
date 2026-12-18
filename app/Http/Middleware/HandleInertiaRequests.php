@@ -63,6 +63,10 @@ class HandleInertiaRequests extends Middleware
         $pegawai = $user?->pegawai;
         $pegawai?->append('is_tetap');
 
+        if ($request->routeIs('penggajian.*', 'presensi.gaji.*', 'payroll-preparation.*')) {
+            $pegawai?->makeHidden(['no_rekening', 'nama_bank', 'npwp', 'no_bpjs_kesehatan', 'no_bpjs_ketenagakerjaan']);
+        }
+
         if ($pegawai && $request->routeIs('profile.edit', 'presensi.profile.edit')) {
             $pegawai->append('nik_masked');
         }

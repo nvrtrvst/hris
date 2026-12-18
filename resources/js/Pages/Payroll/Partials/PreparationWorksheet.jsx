@@ -17,6 +17,7 @@ export default function PreparationWorksheet({ rows = [], filters, active = fals
     const [search, setSearch] = useState('');
     const [scheme, setScheme] = useState('all');
     const [expanded, setExpanded] = useState(null);
+    const [mobileExpanded, setMobileExpanded] = useState(null);
     const [wide, setWide] = useState(false);
     const filtered = useMemo(() => rows.filter((row) => (scheme === 'all' || row.scheme === scheme)
         && `${row.snapshot.employee_name} ${row.job} ${row.category}`.toLocaleLowerCase('id-ID').includes(search.toLocaleLowerCase('id-ID'))), [rows, scheme, search]);
@@ -41,7 +42,7 @@ export default function PreparationWorksheet({ rows = [], filters, active = fals
     const headers = ['Beban', 'Tarif', active ? 'Pengaruh hadir' : 'Hadir %', 'Jumlah', 'Jabatan', 'Operasional', 'Pendidikan tambahan', 'Wali kelas', 'Pendidikan (poin)', 'Masa bakti (poin)', 'Pengali', 'Jumlah', 'Hari', 'Tarif/hari', 'Jumlah', 'Potongan'];
     return <section aria-labelledby="worksheet-title" className={`${wide ? 'fixed inset-0 z-[90] overflow-auto bg-white p-4' : ''} space-y-3`} onKeyDown={(event) => { if (event.key === 'Escape') setWide(false); }}>
         <header className="flex flex-wrap items-center justify-between gap-3">
-            <div><h2 id="worksheet-title" className="text-lg font-bold">Worksheet gabungan TU / Guru</h2><p className="text-sm text-slate-700">{filtered.length} pegawai · {filters.period} · {active ? 'draft payroll aktif' : 'versi terbaru per pegawai'}. Semua nominal dalam rupiah.</p></div>
+            <div><h2 id="worksheet-title" className="text-lg font-bold">Worksheet gabungan TU / Guru</h2><p className="text-sm text-slate-700">{filtered.length} pegawai · {filters.period} · {active ? 'draf payroll aktif' : 'versi terbaru per pegawai'}. Semua nominal dalam rupiah.</p></div>
             {!active && <>
             <button type="button" onClick={() => setWide(!wide)} className="btn-secondary min-h-11 px-3" aria-pressed={wide}>{wide ? 'Tutup layar penuh' : 'Layar penuh'}</button>
             <a href={route('payroll-preparation.worksheet-export', { unit: filters.unit, period: filters.period })} className="btn-secondary inline-flex min-h-11 items-center px-3">Excel seluruh pegawai</a>
@@ -51,7 +52,30 @@ export default function PreparationWorksheet({ rows = [], filters, active = fals
             <label className="flex min-w-48 flex-1 items-center gap-2 text-sm">Cari<input className="min-h-11 w-full rounded-lg border-slate-300" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nama, jabatan, kategori…" /></label>
             <label className="flex items-center gap-2 text-sm">Skema<select className="min-h-11 rounded-lg border-slate-300" value={scheme} onChange={(event) => setScheme(event.target.value)}><option value="all">Semua</option><option value="tu">TU</option><option value="guru">Guru</option></select></label>
         </div>}
-        <div tabIndex={0} aria-label="Tabel payroll, geser untuk melihat seluruh kolom" className="max-h-[68vh] overflow-auto rounded-lg border border-slate-300 focus-visible:ring-2 focus-visible:ring-primary">
+        {active && <div className="space-y-2 lg:hidden">
+            {filtered.map((row) => {
+                const open = mobileExpanded === row.id;
+
+                return <article key={row.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h3 className="min-w-0 font-bold [overflow-wrap:anywhere]">{row.snapshot.employee_name}</h3>
+                        <p className="text-sm text-slate-700">Bersih <strong className="tabular-nums text-primary">{amount(row.snapshot.result.net)}</strong></p>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">{row.job}</p>
+                    {renderStatus?.(row.raw)}
+                    <button type="button" aria-expanded={open} aria-controls={open ? `worksheet-mobile-${row.id}` : undefined}
+                        className="btn-secondary mt-2 min-h-11 w-full"
+                        onClick={() => setMobileExpanded(open ? null : row.id)}>
+                        {open ? 'Tutup rincian' : 'Buka rincian gaji'}
+                    </button>
+                    {open && <div id={`worksheet-mobile-${row.id}`} className="mt-3 min-w-0 border-t border-slate-200 pt-3">
+                        {renderDetails?.(row.raw, true)}
+                    </div>}
+                </article>;
+            })}
+            {filtered.length === 0 && <p role="status" className="p-3 text-sm">Tidak ada pegawai sesuai filter.</p>}
+        </div>}
+        <div tabIndex={0} aria-label="Tabel payroll, geser untuk melihat seluruh kolom" className={`${active ? 'hidden lg:block' : ''} max-h-[68vh] overflow-auto rounded-lg border border-slate-300 focus-visible:ring-2 focus-visible:ring-primary`}>
             <table className="w-full min-w-[2250px] border-separate border-spacing-0 text-sm [&_th.sticky.left-0]:max-sm:min-w-[180px] [&_th.sticky.left-0]:max-sm:max-w-[180px] [&_.right-0]:max-sm:static">
                 <caption className="sr-only">{active ? 'Worksheet payroll aktif.' : 'Simulasi payroll gabungan.'} Klik nama atau jumlah untuk rincian.</caption>
                 <thead className="sticky top-0 z-30 text-xs text-slate-800">
@@ -84,6 +108,6 @@ export default function PreparationWorksheet({ rows = [], filters, active = fals
             </table>
             {filtered.length === 0 && <p role="status" className="sticky left-0 p-5 text-sm">{rows.length ? 'Tidak ada pegawai sesuai pencarian. Ubah kata pencarian atau pilih Semua.' : active ? 'Tidak ada pegawai pada draft ini.' : 'Belum ada simulasi tersimpan. Pilih pegawai, lengkapi dasar hitung, lalu simpan.'}</p>}
         </div>
-        <p className="text-xs text-slate-700">{active ? 'Belum tercatat berarti dasar hitung belum tersimpan. Belum tersimpan di kolom transport berarti komponen tidak tercatat di draft ini; mungkin belum berlaku atau draft dibuat sebelum nilai nol ikut disimpan. Kehadiran mengajar sudah tercermin pada JP yang dibayar. Nominal tetap tidak memakai persentase hadir. Klik nama atau jumlah untuk rincian dan ubah nominal. Pendapatan lain tetap masuk total.' : 'Persentase dan poin masa bakti manual. Angka nol ditulis —. Tarif, persentase, dan beban berbeda satuan tidak dijumlahkan. Buka riwayat di bawah untuk versi lama.'}</p>
+        <p className={`text-xs text-slate-700 ${active ? 'hidden lg:block' : ''}`}>{active ? 'Belum tercatat berarti dasar hitung belum tersimpan. Belum tersimpan di kolom transport berarti komponen tidak tercatat di draf ini. Kehadiran mengajar tercermin pada JP yang dibayar. Nominal tetap tidak memakai persentase hadir. Pendapatan lain tetap masuk total.' : 'Persentase dan poin masa bakti manual. Angka nol ditulis —. Tarif, persentase, dan beban berbeda satuan tidak dijumlahkan. Buka riwayat di bawah untuk versi lama.'}</p>
     </section>;
 }

@@ -5,7 +5,7 @@ export const PAYROLL_STATUS = {
 };
 
 export const PAYROLL_STATUS_LABEL = {
-    draft: 'Draft',
-    finalized: 'Finalized',
+    draft: 'Draf',
+    finalized: 'Dikunci',
     paid: 'Dibayar',
 };

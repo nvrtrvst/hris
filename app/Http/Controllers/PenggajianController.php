@@ -6,6 +6,7 @@ use App\Constants\BobotKehadiran;
 use App\Exports\TransferBankExport;
 use App\Helpers\DownloadFilename;
 use App\Http\Controllers\Concerns\ScopesPimpinan;
+use App\Models\AuditLog;
 use App\Models\EducationLevel;
 use App\Models\HariLibur;
 use App\Models\Jadwal;
@@ -89,12 +90,13 @@ class PenggajianController extends Controller
 
         $user = auth()->user();
         $isAdmin = $user && $this->isPayrollAdmin($user);
-        $query = Penggajian::with(['pegawai.units:id,singkatan,nama']);
+        $query = Penggajian::with(['pegawai:id,nama_lengkap', 'pegawai.units:id,singkatan,nama']);
 
         if ($this->isPimpinanReadOnly($user)) {
             // Pimpinan (kepsek/kepala TU/ketua yayasan): HANYA penggajian bawahan langsung.
             $this->scopePimpinanBawahan($query, $user);
         } elseif (! $isAdmin) {
+            $query->whereIn('status', ['finalized', 'paid']);
             $pegawai = Pegawai::where('user_id', auth()->id())->first();
             if ($pegawai) {
                 $query->where('pegawai_id', $pegawai->id);
@@ -455,7 +457,7 @@ class PenggajianController extends Controller
         abort_unless($this->isPayrollAdmin($user), 403, 'Akses ditolak.');
         $periode = $month.'-'.$year;
 
-        $query = Penggajian::with(['pegawai.units:id,nama,singkatan', 'pegawai.jabatans:id,nama', 'details.komponenGaji:id,jenis,kode'])
+        $query = Penggajian::with(['pegawai:'.Penggajian::SLIP_EMPLOYEE_COLUMNS, 'pegawai.units:id,nama,singkatan', 'pegawai.jabatans:id,nama', 'details.komponenGaji:id,jenis,kode'])
             ->where('periode_bulan', $periode)
             ->where('status', 'draft');
 
@@ -728,10 +730,9 @@ class PenggajianController extends Controller
             abort(403, 'Akses ditolak.');
         }
 
-        if ($penggajian->status !== 'draft') {
+        if (! Penggajian::whereKey($id)->where('status', 'draft')->delete()) {
             return redirect()->back()->withErrors(['error' => 'Hanya slip gaji berstatus DRAFT yang bisa dihapus.']);
         }
-        $penggajian->delete();
 
         return redirect()->back()->with('message', 'Draft slip gaji berhasil dihapus.');
     }
@@ -739,22 +740,21 @@ class PenggajianController extends Controller
     public function show($id)
     {
         $user = auth()->user();
-        $isSuperadmin = $user && $this->canViewAllUnits($user);
-        $isPayrollAdmin = $user && $this->isPayrollAdmin($user);
-        $penggajian = Penggajian::with(['pegawai.jabatans', 'pegawai.units', 'pegawai.statusRef', 'details'])->findOrFail($id);
+        $penggajian = Penggajian::findOrFail($id);
+        $this->authorizeSlipAccess($user, $penggajian);
 
-        if ($isPayrollAdmin && ! $isSuperadmin) {
-            if (! $this->userCanAccessPegawai($penggajian->pegawai_id)) {
-                abort(403, 'Akses ditolak.');
-            }
-        } elseif (! $isSuperadmin) {
-            $pegawai = Pegawai::where('user_id', $user->id)->first();
-            if (! $pegawai || $penggajian->pegawai_id !== $pegawai->id) {
-                abort(403, 'Akses ditolak.');
-            }
-        }
+        $penggajian->load([
+            'pegawai:'.Penggajian::SLIP_EMPLOYEE_COLUMNS,
+            'pegawai.jabatans:id,nama',
+            'pegawai.units:id,nama',
+            'pegawai.statusRef:kode,label',
+            'details',
+        ]);
 
-        return inertia('Payroll/Show', ['penggajian' => $penggajian]);
+        return inertia('Payroll/Show', [
+            'penggajian' => $penggajian,
+            'canMarkPaid' => $this->isPayrollAdmin($user) && ! $this->canViewAllUnits($user),
+        ]);
     }
 
     /**
@@ -762,29 +762,9 @@ class PenggajianController extends Controller
      */
     public function pdf($id)
     {
-        $penggajian = Penggajian::with(['pegawai.units', 'pegawai.jabatans', 'details'])->findOrFail($id);
-
-        // Verifikasi akses: hanya payroll operator/admin unit/pegawai sendiri/superadmin
-        $user = auth()->user();
-        if (! $user) {
-            abort(403);
-        }
-        if (! $this->canViewAllUnits($user)) {
-            if ($user->isPayrollOperator()) {
-                if (! $this->userCanAccessPegawai($penggajian->pegawai_id)) {
-                    abort(403);
-                }
-            } elseif ($user->unit_sekolah_id) {
-                if (! $penggajian->pegawai?->belongsToUnit($user->unit_sekolah_id)) {
-                    abort(403);
-                }
-            } else {
-                $peg = Pegawai::where('user_id', $user->id)->first();
-                if (! $peg || $penggajian->pegawai_id !== $peg->id) {
-                    abort(403);
-                }
-            }
-        }
+        $penggajian = Penggajian::findOrFail($id);
+        $this->authorizeSlipAccess(auth()->user(), $penggajian);
+        $penggajian->load(['pegawai:id,nama_lengkap,status_kepegawaian', 'pegawai.units:id,nama', 'details']);
 
         $primaryUnit = $penggajian->pegawai?->units?->first(fn ($unit) => (bool) $unit->pivot?->is_primary)
             ?? $penggajian->pegawai?->units?->first();
@@ -797,7 +777,25 @@ class PenggajianController extends Controller
 
         $filename = DownloadFilename::person('Slip_Gaji', $penggajian->pegawai, $penggajian->periode_bulan, 'pdf');
 
-        return $pdf->download($filename);
+        return $pdf->download($filename)->header('Cache-Control', 'private, no-store');
+    }
+
+    private function authorizeSlipAccess(?User $user, Penggajian $penggajian): void
+    {
+        abort_unless($user, 403, 'Akses ditolak.');
+
+        if ($this->isPayrollAdmin($user)) {
+            abort_unless($this->userCanAccessPegawai($penggajian->pegawai_id), 403, 'Akses ditolak.');
+
+            return;
+        }
+
+        abort_unless(
+            in_array($penggajian->status, ['finalized', 'paid'], true)
+                && $user->pegawai?->id === $penggajian->pegawai_id,
+            403,
+            'Akses ditolak.',
+        );
     }
 
     /**
@@ -830,11 +828,28 @@ class PenggajianController extends Controller
             abort(403, 'Akses ditolak.');
         }
 
-        if ($penggajian->status !== 'finalized') {
-            return redirect()->back()->withErrors(['error' => 'Hanya slip gaji berstatus FINALIZED yang bisa ditandai dibayar.']);
+        if ($penggajian->status === 'paid') {
+            return redirect()->back()->with('message', 'Slip gaji sudah tercatat dibayar.');
         }
 
-        $penggajian->update(['status' => 'paid']);
+        $updated = DB::transaction(function () use ($penggajian) {
+            $updated = Penggajian::whereKey($penggajian->id)->where('status', 'finalized')->update(['status' => 'paid']);
+            if ($updated) {
+                AuditLog::create([
+                    'auditable_type' => Penggajian::class,
+                    'auditable_id' => $penggajian->id,
+                    'user_id' => auth()->id(),
+                    'aksi' => 'payroll_mark_paid',
+                    'data_lama' => ['status' => 'finalized'],
+                    'data_baru' => ['status' => 'paid'],
+                ]);
+            }
+
+            return $updated;
+        });
+        if (! $updated && $penggajian->fresh()?->status !== 'paid') {
+            return redirect()->back()->withErrors(['error' => 'Hanya slip gaji berstatus FINALIZED yang bisa ditandai dibayar.']);
+        }
 
         return redirect()->back()->with('message', 'Slip gaji berhasil ditandai DIBAYAR.');
     }

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Exports\PegawaiKomponenExport;
+use App\Models\AuditLog;
 use App\Models\Jabatan;
 use App\Models\KomponenGaji;
 use App\Models\Pegawai;
@@ -152,6 +153,88 @@ class PayrollOperatorAccessTest extends TestCase
                 ->component('Payroll/Index')
                 ->has('penggajians.data', 1)
                 ->where('penggajians.data.0.pegawai.id', $this->pegawaiA->id));
+    }
+
+    public function test_ekspor_gaji_dan_lembur_memeriksa_izin_rute(): void
+    {
+        $filters = ['type' => 'presensi', 'start_date' => now()->startOfMonth()->toDateString(), 'end_date' => now()->toDateString()];
+
+        foreach (['laporan.penggajian', 'laporan.lemburan'] as $route) {
+            $this->actingAs($this->adminUnit, 'web_admin')->get(route($route, $filters))->assertForbidden();
+            $this->actingAs($this->operator, 'web_admin')
+                ->get(route($route, ['unit_sekolah_id' => $this->unitA->id] + $filters))
+                ->assertDownload();
+            $this->getJson(route($route, ['unit_sekolah_id' => $this->unitB->id] + $filters))
+                ->assertUnprocessable();
+        }
+    }
+
+    public function test_pdf_memakai_izin_yang_sama_dengan_slip_web(): void
+    {
+        $this->draftA->update(['status' => 'finalized']);
+        $this->actingAs($this->adminUnit, 'web_admin')->get(route('penggajian.pdf', $this->draftA))->assertForbidden();
+        $this->actingAs($this->operator, 'web_admin')->get(route('penggajian.pdf', $this->draftB))->assertForbidden();
+        $this->get(route('penggajian.pdf', $this->draftA))->assertDownload();
+
+        $this->actingAs($this->pegawaiB->user, 'web_admin');
+        foreach (['penggajian.show', 'penggajian.pdf'] as $route) {
+            $this->get(route($route, $this->draftA))->assertForbidden();
+            $this->get(route($route, $this->draftB))->assertForbidden();
+        }
+        $this->draftB->update(['status' => 'finalized']);
+        $this->get(route('penggajian.show', $this->draftB))->assertOk();
+        $this->get(route('penggajian.pdf', $this->draftB))->assertDownload();
+    }
+
+    public function test_payload_payroll_tidak_mengirim_data_bank_dan_identitas_sensitif(): void
+    {
+        $sensitive = [
+            'no_rekening' => '000999111',
+            'nama_bank' => 'Bank Uji',
+            'npwp' => '999111333',
+            'no_bpjs_kesehatan' => '999123',
+            'no_bpjs_ketenagakerjaan' => '999321',
+        ];
+        $this->pegawaiA->forceFill($sensitive)->save();
+        [$month, $year] = explode('-', $this->periode);
+        $this->actingAs($this->operator, 'web_admin')
+            ->getJson(route('penggajian.run.worksheet_data', [$month, $year]))
+            ->assertOk()
+            ->assertJsonMissingPath('0.pegawai.no_rekening')
+            ->assertJsonPath('0.pegawai.nama_lengkap', $this->pegawaiA->nama_lengkap);
+
+        $this->draftA->update(['status' => 'finalized']);
+        foreach (['web_admin' => 'penggajian.show', 'web_mobile' => 'presensi.gaji.show'] as $guard => $route) {
+            $this->actingAs($this->operator, $guard)->get(route($route, $this->draftA))
+                ->assertInertia(function (Assert $page) use ($sensitive) {
+                    foreach (array_keys($sensitive) as $field) {
+                        $page->missing("penggajian.pegawai.$field")->missing("auth.user.pegawai.$field");
+                    }
+                });
+        }
+        $this->get(route('presensi.gaji.show', $this->draftB))->assertNotFound();
+    }
+
+    public function test_hanya_operator_berwenang_bisa_menandai_slip_final_dibayar(): void
+    {
+        $url = route('penggajian.mark_paid', $this->draftA);
+        $this->actingAs($this->operator, 'web_admin')->post($url)->assertSessionHasErrors('error');
+        $this->assertSame('draft', $this->draftA->fresh()->status);
+        $this->draftA->update(['status' => 'finalized']);
+        $this->draftB->update(['status' => 'finalized']);
+
+        foreach ([$this->adminUnit, $this->superadmin, $this->pegawaiB->user] as $user) {
+            $this->actingAs($user, 'web_admin')->post($url)->assertForbidden();
+        }
+
+        $this->actingAs($this->operator, 'web_admin')
+            ->post(route('penggajian.mark_paid', $this->draftB))->assertForbidden();
+        $this->post($url)->assertRedirect()->assertSessionHasNoErrors();
+        $this->post($url)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('paid', $this->draftA->fresh()->status);
+        $this->assertSame('finalized', $this->draftB->fresh()->status);
+        $this->assertSame(1, AuditLog::where('aksi', 'payroll_mark_paid')->where('auditable_id', $this->draftA->id)->count());
+        $this->assertDatabaseHas('audit_logs', ['aksi' => 'payroll_mark_paid', 'user_id' => $this->operator->id]);
     }
 
     public function test_worksheet_save_preserves_original_calculation_and_ignores_browser_formula(): void

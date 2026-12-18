@@ -26,7 +26,7 @@ class MobileGajiController extends Controller
             ->get(['id', 'periode_bulan', 'total_pendapatan', 'total_potongan', 'gaji_bersih', 'status']);
 
         return inertia('Mobile/Gaji/Index', [
-            'pegawai' => $pegawai,
+            'pegawai' => $pegawai->only(['id', 'nama_lengkap']),
             'penggajians' => $penggajians,
         ]);
     }
@@ -41,7 +41,12 @@ class MobileGajiController extends Controller
             abort(403, 'Akses ditolak.');
         }
 
-        $penggajian = Penggajian::with(['details', 'pegawai.units', 'pegawai.jabatans'])
+        $penggajian = Penggajian::with([
+            'details',
+            'pegawai:'.Penggajian::SLIP_EMPLOYEE_COLUMNS,
+            'pegawai.units:id,nama',
+            'pegawai.statusRef:kode,label',
+        ])
             ->whereKey($id)
             ->where('pegawai_id', $pegawai->id)
             ->whereIn('status', ['finalized', 'paid'])

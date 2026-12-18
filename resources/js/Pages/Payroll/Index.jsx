@@ -1,4 +1,5 @@
-﻿import React, { useState, useEffect } from 'react';
+import { PAYROLL_STATUS_LABEL } from '@/Constants';
+import React, { useState, useEffect } from 'react';
 import { subscribeRouter } from '@/Utils/routerEvents';
 import AdminShell from '@/Layouts/AdminShell';
 import { Button, Card, PageHeader, Select } from '@/Components/AdminUI';
@@ -22,9 +23,9 @@ import {
 } from 'lucide-react';
 
 const STATUS_META = {
-    draft: { label: 'Draft', badge: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
-    finalized: { label: 'Finalized', badge: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
-    paid: { label: 'Dibayar', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
+    draft: { label: PAYROLL_STATUS_LABEL.draft, badge: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
+    finalized: { label: PAYROLL_STATUS_LABEL.finalized, badge: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
+    paid: { label: PAYROLL_STATUS_LABEL.paid, badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
 };
 
 const StatusBadge = ({ status }) => {
@@ -66,9 +67,9 @@ export default function Index({ auth, penggajians, stats = {}, periodeOptions = 
     const statCards = [
         { label: 'Total Slip', value: s.total, sub: 'terfilter', Icon: FileText, iconBg: 'bg-primary/10', iconCls: 'text-primary' },
         { label: 'Total Gaji Bersih', value: formatRupiah(s.total_bersih), Icon: Wallet, iconBg: 'bg-emerald-100', iconCls: 'text-emerald-600' },
-        { label: 'Draft', value: s.draft, Icon: Clock3, iconBg: 'bg-amber-100', iconCls: 'text-amber-600' },
-        { label: 'Finalized', value: s.finalized, Icon: Lock, iconBg: 'bg-blue-100', iconCls: 'text-blue-600' },
-        { label: 'Dibayar', value: s.paid, Icon: CheckCircle2, iconBg: 'bg-cyan-100', iconCls: 'text-cyan-600' },
+        { label: PAYROLL_STATUS_LABEL.draft, value: s.draft, Icon: Clock3, iconBg: 'bg-amber-100', iconCls: 'text-amber-600' },
+        { label: PAYROLL_STATUS_LABEL.finalized, value: s.finalized, Icon: Lock, iconBg: 'bg-blue-100', iconCls: 'text-blue-600' },
+        { label: PAYROLL_STATUS_LABEL.paid, value: s.paid, Icon: CheckCircle2, iconBg: 'bg-cyan-100', iconCls: 'text-cyan-600' },
     ];
 
     const filterSelect = 'h-9 text-xs';
@@ -87,7 +88,7 @@ export default function Index({ auth, penggajians, stats = {}, periodeOptions = 
                 <PageHeader
                     eyebrow="Penggajian"
                     title="Riwayat Penggajian"
-                    description="Pantau slip gaji per periode, dari draft hingga dibayar."
+                    description="Pantau slip gaji per periode, dari draf hingga dibayar."
                     actions={isAdmin ? (
                         <>
                             <Link href={route('komponen-gaji.index')} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-bold text-text-secondary transition-colors hover:border-primary/30 hover:text-primary">
@@ -156,11 +157,11 @@ export default function Index({ auth, penggajians, stats = {}, periodeOptions = 
                     {isAdmin && (
                         <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                             <div>
-                                <h4 className="text-sm font-bold text-primary">Hapus Draft</h4>
+                                <h4 className="text-sm font-bold text-primary">Hapus Draf</h4>
                                 <p className="mt-1 text-xs text-text-secondary">
                                     {filterPeriode
-                                        ? `Hapus semua draft periode ${filterPeriode} ${auth.permissions?.includes('view_all_units') ? 'di semua unit.' : 'dalam cakupan unit Anda.'}`
-                                        : 'Pilih satu periode pada filter sebelum menghapus draft.'}
+                                        ? `Hapus semua draf periode ${filterPeriode} ${auth.permissions?.includes('view_all_units') ? 'di semua unit.' : 'dalam cakupan unit Anda.'}`
+                                        : 'Pilih satu periode pada filter sebelum menghapus draf.'}
                                 </p>
                             </div>
                             <Button
@@ -168,12 +169,12 @@ export default function Index({ auth, penggajians, stats = {}, periodeOptions = 
                                 size="sm"
                                 disabled={!filterPeriode || processing}
                                 onClick={() => {
-                                    if (confirm(`Hapus semua draft payroll periode ${filterPeriode}${auth.permissions?.includes('view_all_units') ? ' di semua unit' : ' dalam cakupan unit Anda'}? Draft yang sudah final atau dibayar tetap aman.`)) {
+                                    if (confirm(`Hapus semua draf payroll periode ${filterPeriode}${auth.permissions?.includes('view_all_units') ? ' di semua unit' : ' dalam cakupan unit Anda'}? Slip yang sudah dikunci atau dibayar tetap tersimpan.`)) {
                                         router.delete(route('penggajian.destroy-period'), { data: { periode_bulan: filterPeriode }, preserveState: true, preserveScroll: true });
                                     }
                                 }}
                             >
-                                Hapus Semua Draft
+                                Hapus semua draf
                                 <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                         </Card>
@@ -252,15 +253,15 @@ export default function Index({ auth, penggajians, stats = {}, periodeOptions = 
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => {
-                                                                        if (confirm(`Hapus draft slip gaji ${nama} (${p.periode_bulan})?`)) {
+                                                                        if (confirm(`Hapus draf slip gaji ${nama} (${p.periode_bulan})?`)) {
                                                                             router.delete(route('penggajian.destroy', p.id), { preserveState: true });
                                                                         }
                                                                     }}
                                                                     className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 transition-colors hover:bg-rose-100"
-                                                                    title="Hapus draft slip gaji"
+                                                                    title="Hapus draf slip gaji"
                                                                 >
                                                                     <Trash2 className="h-3.5 w-3.5" />
-                                                                    <span className="sr-only">Hapus draft</span>
+                                                                    <span className="sr-only">Hapus draf</span>
                                                                 </button>
                                                             </>
                                                         )}
@@ -285,7 +286,7 @@ export default function Index({ auth, penggajians, stats = {}, periodeOptions = 
                                                     </div>
                                                     <p className="mt-4 text-base font-bold text-primary">Belum ada data penggajian</p>
                                                     <p className="mt-1 text-sm text-text-secondary">
-                                                        {hasFilter ? 'Coba ubah atau bersihkan filter.' : 'Jalankan Run Payroll Wizard untuk membuat draft gaji pertama.'}
+                                                        {hasFilter ? 'Coba ubah atau bersihkan filter.' : 'Jalankan Run Payroll Wizard untuk membuat draf gaji pertama.'}
                                                     </p>
                                                     {hasFilter ? (
                         <Button variant="secondary" size="sm" className="mt-4" onClick={resetFilters}>
