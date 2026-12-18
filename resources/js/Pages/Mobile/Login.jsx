@@ -1,27 +1,26 @@
 import ApplicationLogo from '@/Components/ApplicationLogo';
 import InputError from '@/Components/InputError';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { ArrowRight, Camera, Eye, EyeOff, LockKeyhole, MapPin, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowRight, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 
-function LoginField({ id, label, icon: Icon, error, suffix, ...props }) {
+function LoginField({ id, label, error, suffix, ...props }) {
     const errorId = error ? `${id}-error` : undefined;
 
     return (
         <div>
-            <label htmlFor={id} className="mb-2 block text-sm font-bold text-slate-800">
+            <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-slate-800">
                 {label}
             </label>
             <div className="relative">
-                <Icon className={`pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 ${error ? 'text-rose-500' : 'text-slate-500'}`} />
                 <input
                     id={id}
                     aria-invalid={Boolean(error)}
                     aria-describedby={errorId}
-                    className={`min-h-14 w-full rounded-xl border bg-slate-50 py-3.5 pl-12 text-[15px] font-medium text-slate-950 outline-none transition-colors placeholder:text-slate-500 focus:bg-white focus:ring-4 ${suffix ? 'pr-14' : 'pr-4'
+                    className={`min-h-12 w-full rounded-xl border bg-[#fbfdfc] py-2.5 pl-3 text-base text-slate-950 outline-none transition-colors placeholder:text-slate-600 focus:bg-white focus:ring-4 ${suffix ? 'pr-24' : 'pr-3'
                         } ${error
                             ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-100'
-                            : 'border-slate-200 focus:border-primary focus:ring-primary/10'
+                            : 'border-[#9caea7] focus:border-primary focus:ring-primary/10'
                         }`}
                     {...props}
                 />
@@ -52,24 +51,20 @@ export default function MobileLogin({ status }) {
         <main className="min-h-[100dvh] bg-[#f4f7f5] font-sans text-slate-950">
             <Head title="Login Pegawai" />
 
-            <section className="bg-primary px-5 pb-20 pt-[max(2rem,env(safe-area-inset-top))] text-white">
-                <div className="mx-auto max-w-sm">
+            <header className="bg-primary pb-20 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1.25rem,env(safe-area-inset-top))] text-white">
+                <div className="mx-auto max-w-[26rem]">
                     <div className="flex items-center gap-3">
-                        <ApplicationLogo className="h-14 w-14 shrink-0 text-white" />
+                        <ApplicationLogo className="h-12 w-12 shrink-0 rounded-xl bg-white object-contain p-1.5" />
                         <div>
-                            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-100">Yayasan Nuurul Muttaqiin</p>
-                            <p className="mt-0.5 text-base font-bold">Portal Presensi Pegawai</p>
+                            <p className="text-[13px] text-emerald-50">Yayasan Nuurul Muttaqiin</p>
+                            <p className="text-base font-bold leading-tight">Portal Presensi Pegawai</p>
                         </div>
                     </div>
 
-                    <div className="mt-8">
-                        <p className="text-sm font-semibold text-emerald-100">Selamat datang kembali</p>
-                        <p className="mt-3 max-w-sm text-sm leading-relaxed text-emerald-50/80">Akses presensi, jadwal kerja dan riwayat kehadiran.</p>
-                    </div>
                 </div>
-            </section>
+            </header>
 
-            <section className="relative z-10 mx-auto -mt-12 w-full max-w-sm px-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
+            <section className="relative mx-auto -mt-[3.75rem] w-full max-w-md px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
                 {status && (
                     <div role="status" className="mb-3 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 shadow-sm">
                         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
@@ -77,24 +72,23 @@ export default function MobileLogin({ status }) {
                     </div>
                 )}
 
-                <form onSubmit={submit} autoComplete="on" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_44px_-28px_rgba(15,23,42,0.45)] sm:p-6">
-                    <div className="mb-5">
-                        <h2 className="text-xl font-bold tracking-tight text-slate-950">Masuk ke akun</h2>
-                        <p className="mt-1 text-sm text-slate-500">Gunakan email untuk masuk.</p>
+                <form onSubmit={submit} autoComplete="on" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div className="mb-2.5 border-b border-slate-200 pb-2.5">
+                        <h1 className="text-2xl font-bold leading-tight tracking-tight text-slate-950">Masuk ke akun</h1>
+                        <p className="mt-1 text-sm text-slate-600">Gunakan email untuk masuk.</p>
                     </div>
 
-                    <div className="space-y-4">
+                    <div className="space-y-2.5">
                         <LoginField
                             id="email"
                             name="email"
                             label="Email"
-                            icon={UserRound}
                             type="email"
                             inputMode="email"
                             autoComplete="email"
                             autoCapitalize="none"
                             spellCheck="false"
-                            placeholder="nama@yayasan.sch.id"
+                            placeholder="nama@contoh.id"
                             value={data.email}
                             error={errors.email}
                             onChange={(event) => setData('email', event.target.value)}
@@ -104,10 +98,8 @@ export default function MobileLogin({ status }) {
                             id="password"
                             name="password"
                             label="Kata sandi"
-                            icon={LockKeyhole}
                             type={showPassword ? 'text' : 'password'}
                             autoComplete="current-password"
-                            placeholder="Masukkan kata sandi"
                             value={data.password}
                             error={errors.password}
                             onChange={(event) => setData('password', event.target.value)}
@@ -115,17 +107,17 @@ export default function MobileLogin({ status }) {
                                 <button
                                     type="button"
                                     onClick={() => setShowPassword((value) => !value)}
-                                    className="absolute right-1.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition-colors active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                                    className="absolute right-1 top-1/2 flex h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-lg px-2 text-xs font-bold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                                     aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
                                     aria-pressed={showPassword}
                                 >
-                                    {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                                    {showPassword ? 'Sembunyikan' : 'Lihat'}
                                 </button>
                             }
                         />
 
-                        <div className="flex min-h-11 items-center justify-between gap-4">
-                            <label className="flex cursor-pointer select-none items-center gap-2.5 text-sm font-medium text-slate-600">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2">
+                            <label className="flex min-h-11 cursor-pointer select-none items-center gap-2 text-sm font-medium text-slate-700">
                                 <input
                                     type="checkbox"
                                     name="remember"
@@ -136,14 +128,14 @@ export default function MobileLogin({ status }) {
                                 Ingat saya
                             </label>
                             <Link href={route('presensi.password.request')} className="flex min-h-11 items-center text-sm font-bold text-primary underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
-                                Lupa sandi?
+                                Lupa kata sandi?
                             </Link>
                         </div>
 
                         <button
                             type="submit"
                             disabled={processing || !data.email || !data.password}
-                            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-4 text-sm font-bold text-white transition-transform active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+                            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-base font-bold text-white transition-transform active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
                         >
                             {processing ? (
                                 <>
@@ -160,14 +152,9 @@ export default function MobileLogin({ status }) {
                     </div>
                 </form>
 
-                <div className="mt-4 rounded-xl border border-slate-200 bg-white/70 px-4 py-3.5">
-                    <div className="flex items-start gap-3">
-                        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-                        <div>
-                            <p className="mt-1 text-xs leading-relaxed text-slate-500">Kamera dan lokasi hanya diminta saat Anda membuka proses presensi.</p>
-                        </div>
-                    </div>
-                </div>
+                <p className="mt-3 rounded-lg bg-[#ebf1ed] px-3 py-2 text-[13px] leading-relaxed text-slate-700">
+                    Akses kamera dan lokasi diminta saat presensi.
+                </p>
 
                 <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-500">
                     &copy; {new Date().getFullYear()} Yayasan Nuurul Muttaqiin
