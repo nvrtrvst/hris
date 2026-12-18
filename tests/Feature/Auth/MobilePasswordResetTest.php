@@ -103,5 +103,11 @@ class MobilePasswordResetTest extends TestCase
             ->assertRedirect(route('presensi.login'));
 
         $this->assertTrue(Hash::check('new-password-123', $user->fresh()->password));
+
+        $this->get(route('presensi.login'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Mobile/Login')
+                ->where('status', __('passwords.reset'))
+            );
     }
 }
