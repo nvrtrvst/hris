@@ -28,6 +28,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class PiketV2Test extends TestCase
@@ -242,6 +243,116 @@ class PiketV2Test extends TestCase
 
         $this->assertSame(LaporanPiket::STATUS_SUBMITTED, $laporan->fresh()->status);
         $this->assertSame('complete', $sesi->fresh()->status);
+
+        $round = PiketRound::create([
+            'sesi_id' => $sesi->id,
+            'area_id' => $this->area->id,
+            'petugas_id' => $a->id,
+            'putaran' => 1,
+            'jendela_mulai' => '15:00',
+            'jendela_selesai' => '17:00',
+            'selesai_at' => now()->subMinutes(5),
+            'status' => 'tepat',
+        ]);
+
+        $this->post(route('presensi.piket.pos'), $this->geo() + [
+            'pos_id' => $this->gerbang->id,
+            'catatan' => 'Percobaan ubah setelah laporan terkirim.',
+        ])->assertSessionHasErrors('laporan');
+        $this->post(route('presensi.piket.round', $round), $this->geo())
+            ->assertSessionHasErrors('laporan');
+
+        $this->assertDatabaseHas('piket_pos_log', [
+            'sesi_id' => $sesi->id,
+            'pos_id' => $this->gerbang->id,
+            'sumber' => 'override',
+        ]);
+        $this->assertTrue($round->fresh()->selesai_at->equalTo($round->selesai_at));
+    }
+
+    public static function modePiket(): array
+    {
+        return ['area' => ['area'], 'simple' => ['simple']];
+    }
+
+    #[DataProvider('modePiket')]
+    public function test_laporan_terkirim_terkunci_tanpa_mengunci_petugas_lain(string $mode): void
+    {
+        Carbon::setTestNow('2026-10-26 16:00:00');
+        $this->unit->forceFill(['piket_mode' => $mode])->save();
+        $a = $this->pegawai('Petugas A');
+        $b = $this->pegawai('Petugas B');
+        $this->masuk($a);
+        $this->masuk($b);
+        $jadwalA = $this->jadwal($a);
+        $this->jadwal($b);
+        $this->jadwal($this->pegawai('Petugas Shift Lain'))->update(['jam_selesai' => '16:00:00']);
+
+        if ($mode === 'area') {
+            foreach ([$a, $b] as $pegawai) {
+                PiketPenugasan::create([
+                    'unit_sekolah_id' => $this->unit->id,
+                    'pegawai_id' => $pegawai->id,
+                    'area_id' => $this->area->id,
+                    'peran' => 'area',
+                    'aktif' => true,
+                ]);
+            }
+        }
+
+        $sesi = PiketService::sessionFor($a, $jadwalA);
+        $laporanA = PiketService::laporanFor($sesi, $a->id);
+        $petugasA = PiketService::petugasFor($sesi, $a->id);
+        $items = array_fill_keys(PiketService::wajibCodes($this->unit, $petugasA), ['done_at' => '15:00:00']);
+        $laporanA->update(['items' => $items]);
+
+        if ($mode === 'area') {
+            PiketService::recordPos($sesi, $this->gerbang, $a->id, true, null);
+            PiketService::ensureRounds($sesi, $jadwalA);
+            PiketRound::where('sesi_id', $sesi->id)->update(['selesai_at' => now(), 'status' => 'tepat']);
+        }
+
+        $this->assertSame(2, $sesi->petugas()->count());
+        $this->actingAs($a->user, 'web_mobile')
+            ->post(route('presensi.piket.submit'))
+            ->assertSessionHasNoErrors();
+        $this->assertSame('incomplete', $sesi->fresh()->status);
+        $this->assertNull($sesi->fresh()->ditutup_at);
+        $this->assertSame(LaporanPiket::STATUS_SUBMITTED, $laporanA->fresh()->status);
+        $this->post(route('presensi.piket.item'), [
+            'kode' => 'kelas_kosong',
+            'mode' => 'nihil',
+            ...$this->geo(),
+        ])->assertSessionHasErrors('laporan');
+
+        if ($mode === 'simple') {
+            $this->assertNull(PiketService::laporanFor($sesi, $b->id));
+        }
+
+        $this->actingAs($b->user, 'web_mobile')
+            ->get(route('presensi.piket.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('piket.sesi.status', 'incomplete')
+                ->where('piket.laporan.status', LaporanPiket::STATUS_DRAFT)
+                ->where('piket.laporan.pegawai_id', $b->id));
+        $laporanB = PiketService::laporanFor($sesi, $b->id);
+        $this->post(route('presensi.piket.submit'))->assertSessionHasErrors('laporan');
+
+        $laporanB->update(['items' => array_diff_key($items, ['kelas_kosong' => true])]);
+        $this->post(route('presensi.piket.item'), [
+            'kode' => 'kelas_kosong',
+            'mode' => 'nihil',
+            ...$this->geo(),
+        ])->assertSessionHasNoErrors();
+        $this->assertNotNull($laporanB->fresh()->item('kelas_kosong')['done_at'] ?? null);
+        $this->assertSame($items, $laporanA->fresh()->items);
+        $this->assertSame('incomplete', $sesi->fresh()->status);
+
+        $this->post(route('presensi.piket.submit'))->assertSessionHasNoErrors();
+        $this->assertSame(LaporanPiket::STATUS_SUBMITTED, $laporanB->fresh()->status);
+        $this->assertSame('complete', $sesi->fresh()->status);
+        $this->assertNotNull($sesi->fresh()->ditutup_at);
+        $this->assertSame($b->user_id, $sesi->fresh()->ditutup_oleh);
     }
 
     public function test_petugas_tidak_bisa_mencatat_pos_area_lain(): void
@@ -1250,6 +1361,13 @@ class PiketV2Test extends TestCase
 
         $laporan = LaporanPiket::where('pegawai_id', $piket->id)->firstOrFail();
         $this->assertNull($laporan->item('absen_siswa')['done_at'] ?? null);
+
+        $this->get(route('presensi.piket.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('piket.absen_coverage.assigned_count', 2)
+                ->where('piket.absen_coverage.completed_count', 1)
+                ->where('piket.absen_coverage.missing', ['K2'])
+                ->where('piket.assignment_version', (int) $sesi->fresh()->assignment_version));
 
         $this->actingAs($piket->user, 'web_mobile')
             ->post(route('presensi.piket.absen-siswa'), $payload('K2'))

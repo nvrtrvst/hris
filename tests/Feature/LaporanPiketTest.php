@@ -352,6 +352,11 @@ class LaporanPiketTest extends TestCase
         $this->assertNotNull($laporan->unlocked_at);
         $this->assertSame($this->admin->id, $laporan->unlocked_by);
 
+        $this->get(route('laporan.piket', ['start_date' => '2026-10-12', 'end_date' => '2026-10-12']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('laporan.0.id', $laporan->id)
+                ->where('laporan.0.unlocked_at', $laporan->unlocked_at->format('Y-m-d H:i')));
+
         // Item pagi telat kini diterima.
         $this->actingAs($pegawai->user, 'web_mobile')
             ->postJson(route('presensi.piket.item'), array_merge(

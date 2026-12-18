@@ -16,16 +16,16 @@ export default function PiketRiwayat({ riwayat = [], label = {} }) {
             <Head title="Riwayat Piket" />
 
             <div className="mb-5 px-1">
-                <Link href={route('presensi.piket.index')} className="mb-2 inline-flex items-center text-sm font-semibold text-primary transition-colors active:scale-95">
+                <Link href={route('presensi.piket.index')} className="mb-2 inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors active:scale-95">
                     <ArrowLeft className="mr-1 h-4 w-4" />
                     Piket hari ini
                 </Link>
                 <h1 className="text-2xl font-extrabold tracking-tight text-slate-800">Riwayat Piket</h1>
-                <p className="mt-0.5 text-sm text-slate-500">Laporan yang sudah Anda kirim, 30 hari terakhir.</p>
+                <p className="mt-0.5 text-sm text-slate-500">Hingga 30 laporan terbaru, termasuk draf.</p>
             </div>
 
             {riwayat.length === 0 ? (
-                <Empty icon={ClipboardCheck} title="Belum ada laporan" subtitle="Laporan terkirim akan tampil di sini." />
+                <Empty icon={ClipboardCheck} title="Belum ada laporan" subtitle="Draf dan laporan terkirim akan tampil di sini." />
             ) : (
                 <div className="space-y-3">
                     {riwayat.map((lap) => {
@@ -37,7 +37,7 @@ export default function PiketRiwayat({ riwayat = [], label = {} }) {
                                     type="button"
                                     onClick={() => setOpenId(open ? null : lap.id)}
                                     aria-expanded={open}
-                                    className="flex w-full items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15 rounded-xl"
+                                    className="flex min-h-11 w-full flex-wrap items-center justify-between gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15"
                                 >
                                     <span>
                                         <span className="block text-sm font-bold text-slate-900">

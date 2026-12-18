@@ -73,7 +73,7 @@ export default function Create({ pegawai }) {
     ];
 
     return (
-        <MobileLayout user={auth.user}>
+        <MobileLayout user={auth.user} adaptToKeyboard>
             <Head title="Buat Pengajuan" />
 
             <div className="mb-5">
@@ -131,10 +131,11 @@ export default function Create({ pegawai }) {
                 )}
 
                 <Card className="space-y-4 py-4">
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid gap-4 min-[420px]:grid-cols-2">
                         <div>
-                            <label className="mb-1 block text-sm font-semibold text-slate-700">Tanggal mulai</label>
+                            <label htmlFor="izin-tanggal-mulai" className="mb-1 block text-sm font-semibold text-slate-700">Tanggal mulai</label>
                             <input
+                                id="izin-tanggal-mulai"
                                 type="date"
                                 value={data.tanggal_mulai}
                                 onChange={(e) => setData('tanggal_mulai', e.target.value)}
@@ -143,8 +144,9 @@ export default function Create({ pegawai }) {
                             {errors.tanggal_mulai && <p className="mt-1 text-xs font-medium text-rose-600">{errors.tanggal_mulai}</p>}
                         </div>
                         <div>
-                            <label className="mb-1 block text-sm font-semibold text-slate-700">Tanggal selesai</label>
+                            <label htmlFor="izin-tanggal-selesai" className="mb-1 block text-sm font-semibold text-slate-700">Tanggal selesai</label>
                             <input
+                                id="izin-tanggal-selesai"
                                 type="date"
                                 value={data.tanggal_selesai}
                                 onChange={(e) => setData('tanggal_selesai', e.target.value)}
@@ -170,8 +172,9 @@ export default function Create({ pegawai }) {
                     )}
 
                     <div>
-                        <label className="mb-1 block text-sm font-semibold text-slate-700">Alasan Lengkap</label>
+                        <label htmlFor="izin-alasan" className="mb-1 block text-sm font-semibold text-slate-700">Alasan Lengkap</label>
                         <textarea
+                            id="izin-alasan"
                             rows="3"
                             value={data.alasan}
                             onChange={(e) => setData('alasan', e.target.value)}

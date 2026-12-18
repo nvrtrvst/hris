@@ -16,9 +16,7 @@ use App\Models\PekanUjian;
 use App\Models\PengajuanIzin;
 use App\Models\PengajuanPulangCepat;
 use App\Models\PiketArea;
-use App\Models\PiketPetugas;
 use App\Models\PiketPos;
-use App\Models\PiketPosLog;
 use App\Models\PiketRound;
 use App\Models\PiketSiswaTerlambat;
 use App\Models\Presensi;
@@ -2187,7 +2185,7 @@ class MobileController extends Controller
             : collect();
         $pendingRounds = $myRounds
             ->filter(fn ($row) => $row['selesai_at'] === null)
-            ->map(fn ($row) => ['putaran' => $row['putaran'], 'area' => $row['area'], 'jendela_mulai' => $row['jendela_mulai'], 'jendela_selesai' => $row['jendela_selesai']])
+            ->map(fn ($row) => ['id' => $row['id'], 'putaran' => $row['putaran'], 'area' => $row['area'], 'jendela_mulai' => $row['jendela_mulai'], 'jendela_selesai' => $row['jendela_selesai']])
             ->values()
             ->all();
         $blockers = [
@@ -2238,6 +2236,8 @@ class MobileController extends Controller
                 'templates' => $templates,
                 'block_reason' => $blockReason,
                 'blockers' => $blockers,
+                'absen_coverage' => $absenCoverage,
+                'assignment_version' => $assignmentVersion,
                 'area_kelas' => $mappedClasses,
                 'late_students' => $lateStudents,
             ],
@@ -2439,19 +2439,21 @@ class MobileController extends Controller
             (float) $validated['accuracy']
         );
 
-        PiketService::recordPos(
-            $sesi,
-            $pos,
-            $pegawai->id,
-            (bool) ($validated['nihil'] ?? false),
-            $validated['catatan'] ?? null,
-        );
+        DB::transaction(function () use ($sesi, $pos, $pegawai, $validated) {
+            $this->assertPiketReportEditable($sesi->id, $pegawai->id);
 
-        if (! empty($validated['jumlah'])) {
-            PiketPosLog::where('sesi_id', $sesi->id)
-                ->where('pos_id', $pos->id)
-                ->update(['jumlah' => (int) $validated['jumlah']]);
-        }
+            $log = PiketService::recordPos(
+                $sesi,
+                $pos,
+                $pegawai->id,
+                (bool) ($validated['nihil'] ?? false),
+                $validated['catatan'] ?? null,
+            );
+
+            if (! empty($validated['jumlah'])) {
+                $log->update(['jumlah' => (int) $validated['jumlah']]);
+            }
+        });
 
         return back()->with('message', 'Pos tercatat.');
     }
@@ -2500,13 +2502,29 @@ class MobileController extends Controller
             throw ValidationException::withMessages(['round' => 'Isi alasan minimal 10 karakter karena fase sudah lewat jendela.']);
         }
 
-        $round->forceFill([
-            'selesai_at' => now(),
-            'status' => $terlambat ? 'terlambat' : 'tepat',
-            'alasan' => $validated['alasan'] ?? $round->alasan,
-        ])->save();
+        DB::transaction(function () use ($round, $pegawai, $terlambat, $validated) {
+            $this->assertPiketReportEditable($round->sesi_id, $pegawai->id);
+
+            $round->forceFill([
+                'selesai_at' => now(),
+                'status' => $terlambat ? 'terlambat' : 'tepat',
+                'alasan' => $validated['alasan'] ?? $round->alasan,
+            ])->save();
+        });
 
         return back()->with('message', 'Fase selesai.');
+    }
+
+    private function assertPiketReportEditable(int $sesiId, int $pegawaiId): void
+    {
+        $status = LaporanPiket::where('sesi_id', $sesiId)
+            ->where('pegawai_id', $pegawaiId)
+            ->lockForUpdate()
+            ->value('status');
+
+        if ($status === LaporanPiket::STATUS_SUBMITTED) {
+            throw ValidationException::withMessages(['laporan' => 'Laporan piket sudah dikirim dan terkunci.']);
+        }
     }
 
     public function storeSiswaTerlambat(Request $request)
@@ -2977,62 +2995,60 @@ class MobileController extends Controller
 
         $sesi = PiketService::sessionFor($pegawai, $slot);
         $petugas = PiketService::petugasFor($sesi, $pegawai->id);
-        $laporan = LaporanPiket::where('sesi_id', $sesi->id)
-            ->where('pegawai_id', $pegawai->id)
-            ->lockForUpdate()
-            ->first();
 
-        if (! $laporan) {
-            throw ValidationException::withMessages(['laporan' => 'Belum ada item piket yang dicatat. Mulai dari bagian Pagi.']);
-        }
-        if ($laporan->status === LaporanPiket::STATUS_SUBMITTED) {
-            $pukul = $laporan->submitted_at?->format('H:i') ?: '-';
-            throw ValidationException::withMessages(['laporan' => 'Laporan sudah dikirim pukul '.$pukul.'.']);
-        }
-        if ($blokir = PiketService::sessionBlockReason($laporan)) {
-            throw ValidationException::withMessages(['laporan' => $blokir]);
-        }
+        return DB::transaction(function () use ($sesi, $pegawai, $slot, $petugas) {
+            $sesi = $sesi->newQuery()->lockForUpdate()->findOrFail($sesi->id);
+            $laporan = LaporanPiket::where('sesi_id', $sesi->id)
+                ->where('pegawai_id', $pegawai->id)
+                ->lockForUpdate()
+                ->first();
 
-        $unit = $slot->unitSekolah;
-        $wajib = PiketService::wajibCodes($unit, $petugas);
+            if (! $laporan) {
+                throw ValidationException::withMessages(['laporan' => 'Belum ada item piket yang dicatat. Mulai dari bagian Pagi.']);
+            }
+            if ($laporan->status === LaporanPiket::STATUS_SUBMITTED) {
+                $pukul = $laporan->submitted_at?->format('H:i') ?: '-';
+                throw ValidationException::withMessages(['laporan' => 'Laporan sudah dikirim pukul '.$pukul.'.']);
+            }
+            if ($blokir = PiketService::sessionBlockReason($laporan)) {
+                throw ValidationException::withMessages(['laporan' => $blokir]);
+            }
 
-        $kurang = array_values(array_filter($wajib, fn ($kode) => ! $laporan->isItemDone($kode)));
+            $unit = $slot->unitSekolah;
+            $wajib = PiketService::wajibCodes($unit, $petugas);
 
-        if ($kurang !== []) {
-            $labels = array_map(fn ($k) => LaporanPiket::ITEM_LABEL[$k] ?? $k, $kurang);
-            throw ValidationException::withMessages(['laporan' => 'Laporan belum bisa dikirim. Lengkapi: '.implode(', ', $labels).'.']);
-        }
+            $kurang = array_values(array_filter($wajib, fn ($kode) => ! $laporan->isItemDone($kode)));
 
-        $laporan->status = LaporanPiket::STATUS_SUBMITTED;
-        $laporan->submitted_at = Carbon::now();
-        $laporan->save();
+            if ($kurang !== []) {
+                $labels = array_map(fn ($k) => LaporanPiket::ITEM_LABEL[$k] ?? $k, $kurang);
+                throw ValidationException::withMessages(['laporan' => 'Laporan belum bisa dikirim. Lengkapi: '.implode(', ', $labels).'.']);
+            }
 
-        $semua = PiketPetugas::where('sesi_id', $sesi->id)
-            ->where('status', '!=', 'tidak_hadir')
-            ->count();
-        $terkirim = LaporanPiket::where('sesi_id', $sesi->id)
-            ->where('status', LaporanPiket::STATUS_SUBMITTED)
-            ->count();
+            $laporan->status = LaporanPiket::STATUS_SUBMITTED;
+            $laporan->submitted_at = Carbon::now();
+            $laporan->save();
 
-        if ($terkirim >= $semua && PiketService::unservedRequiredPos($sesi) === []) {
-            $sesi->forceFill([
-                'status' => 'complete',
-                'ditutup_oleh' => auth()->id(),
-                'ditutup_at' => now(),
-            ])->save();
-        } else {
-            $sesi->forceFill(['status' => 'incomplete'])->save();
-        }
+            $menunggu = PiketService::pendingReportCount($sesi);
 
-        $pesan = 'Laporan piket terkirim pukul '.$laporan->submitted_at->format('H:i').'.';
-        $menunggu = max(0, $semua - $terkirim);
-        if ($menunggu > 0) {
-            $pesan .= ' Menunggu '.$menunggu.' petugas lain.';
-        } elseif ($sesi->status === 'complete') {
-            $pesan .= ' Sesi piket selesai.';
-        }
+            if ($menunggu === 0 && PiketService::unservedRequiredPos($sesi) === []) {
+                $sesi->forceFill([
+                    'status' => 'complete',
+                    'ditutup_oleh' => auth()->id(),
+                    'ditutup_at' => now(),
+                ])->save();
+            } else {
+                $sesi->forceFill(['status' => 'incomplete'])->save();
+            }
 
-        return back()->with('message', $pesan);
+            $pesan = 'Laporan piket terkirim pukul '.$laporan->submitted_at->format('H:i').'.';
+            if ($menunggu > 0) {
+                $pesan .= ' Menunggu '.$menunggu.' petugas lain.';
+            } elseif ($sesi->status === 'complete') {
+                $pesan .= ' Sesi piket selesai.';
+            }
+
+            return back()->with('message', $pesan);
+        });
     }
 
     private function assertSiswaTersedia(): void
