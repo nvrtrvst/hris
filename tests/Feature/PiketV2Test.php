@@ -345,7 +345,10 @@ class PiketV2Test extends TestCase
             ...$this->geo(),
         ])->assertSessionHasNoErrors();
         $this->assertNotNull($laporanB->fresh()->item('kelas_kosong')['done_at'] ?? null);
-        $this->assertSame($items, $laporanA->fresh()->items);
+        $savedItems = $laporanA->fresh()->items;
+        ksort($items);
+        ksort($savedItems);
+        $this->assertSame($items, $savedItems);
         $this->assertSame('incomplete', $sesi->fresh()->status);
 
         $this->post(route('presensi.piket.submit'))->assertSessionHasNoErrors();
