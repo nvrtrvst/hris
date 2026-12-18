@@ -2,7 +2,7 @@ import ApplicationLogo from '@/Components/ApplicationLogo';
 import InputError from '@/Components/InputError';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { ArrowRight, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 function LoginField({ id, label, error, suffix, ...props }) {
     const errorId = error ? `${id}-error` : undefined;
@@ -38,6 +38,42 @@ export default function MobileLogin({ status }) {
         remember: true,
     });
     const [showPassword, setShowPassword] = useState(false);
+    const mainRef = useRef(null);
+
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        const main = mainRef.current;
+        if (!viewport || !main) return;
+
+        let frame;
+        const syncViewport = () => {
+            cancelAnimationFrame(frame);
+            const field = document.activeElement;
+            const editing = main.contains(field) && field.matches('input:is([type=email],[name=password])');
+            // Some mobile browsers resize only the visible viewport for the keyboard.
+            const inset = Math.round(window.innerHeight - viewport.height);
+            const keyboardInset = editing && viewport.scale === 1 && inset > 100 ? inset : 0;
+            main.style.setProperty('--login-keyboard-inset', `${keyboardInset}px`);
+
+            if (keyboardInset) {
+                frame = requestAnimationFrame(() => {
+                    const bounds = field.getBoundingClientRect();
+                    const top = viewport.offsetTop + 8;
+                    const bottom = viewport.offsetTop + viewport.height - 8;
+                    const offset = bounds.top < top ? bounds.top - top : Math.max(0, bounds.bottom - bottom);
+                    if (offset) window.scrollBy({ top: offset, behavior: 'instant' });
+                });
+            }
+        };
+
+        viewport.addEventListener('resize', syncViewport);
+        main.addEventListener('focusin', syncViewport);
+        return () => {
+            cancelAnimationFrame(frame);
+            viewport.removeEventListener('resize', syncViewport);
+            main.removeEventListener('focusin', syncViewport);
+        };
+    }, []);
 
     const submit = (event) => {
         event.preventDefault();
@@ -48,11 +84,11 @@ export default function MobileLogin({ status }) {
     };
 
     return (
-        <main className="min-h-[100dvh] bg-[#f4f7f5] font-sans text-slate-950">
+        <main ref={mainRef} className="flex min-h-[100dvh] flex-col bg-[#f4f7f5] pb-[calc(max(1rem,env(safe-area-inset-bottom))+var(--login-keyboard-inset,0px))] pt-[max(1rem,env(safe-area-inset-top))] font-sans text-slate-950">
             <Head title="Login Pegawai" />
 
-            <header className="bg-primary pb-[3.75rem] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] text-white">
-                <div className="mx-auto flex min-h-24 max-w-[26rem] items-center gap-3 py-6">
+            <header className="mt-auto shrink-0 bg-primary pb-[3.75rem] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] text-white">
+                <div className="mx-auto flex min-h-[5.5rem] max-w-[26rem] items-center gap-3 py-5">
                     <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white">
                         <ApplicationLogo alt="" width={36} height={36} className="block h-9 w-9 object-center" />
                     </div>
@@ -63,7 +99,7 @@ export default function MobileLogin({ status }) {
                 </div>
             </header>
 
-            <section className="relative mx-auto -mt-[3.75rem] w-full max-w-md px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+            <section className="relative mx-auto -mt-[3.75rem] mb-auto w-full max-w-md shrink-0 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
                 {status && (
                     <div role="status" className="mb-3 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 shadow-sm">
                         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
@@ -152,11 +188,11 @@ export default function MobileLogin({ status }) {
                     </div>
                 </form>
 
-                <p className="mt-3 rounded-lg bg-[#ebf1ed] px-3 py-2 text-[13px] leading-relaxed text-slate-700">
+                <p className="mt-2 rounded-lg bg-[#ebf1ed] px-3 py-2 text-xs leading-normal text-slate-700">
                     Akses kamera dan lokasi diminta saat presensi.
                 </p>
 
-                <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-500">
+                <p className="mt-2 text-center text-[11px] leading-normal text-slate-500">
                     &copy; {new Date().getFullYear()} Yayasan Nuurul Muttaqiin
                 </p>
             </section>
