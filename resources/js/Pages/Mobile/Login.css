@@ -1,0 +1,73 @@
+.pwa-login {
+    --login-curve-depth: 4rem;
+    --login-emblem-size: 6rem;
+    --login-emblem-logo-size: 4.25rem;
+}
+
+.pwa-login__content {
+    position: relative;
+    isolation: isolate;
+    padding-block: 4.75rem 1rem;
+}
+
+.pwa-login__content::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    inset: auto 0 0;
+    height: clamp(1.75rem, 9dvh, 5.375rem);
+    background:
+        repeating-radial-gradient(ellipse at 0 100%, transparent 0 12px, #0f3d3e12 13px 14px, transparent 15px 19px) left bottom / min(28vw, 115px) 100% no-repeat,
+        repeating-radial-gradient(ellipse at 100% 100%, transparent 0 12px, #0f3d3e12 13px 14px, transparent 15px 19px) right bottom / min(28vw, 115px) 100% no-repeat;
+}
+
+.pwa-login__panel::before {
+    position: absolute;
+    z-index: -1;
+    content: '';
+    pointer-events: none;
+    bottom: calc(100% - var(--login-curve-depth));
+    left: 50%;
+    width: 110vw;
+    height: 100dvh;
+    transform: translateX(-50%);
+    border-radius: 0 0 56% 32% / 0 0 5% 3%;
+    background:
+        repeating-radial-gradient(ellipse at 100% 100%, transparent 0 14px, #0f3d3e14 15px 16px, transparent 17px 22px) right bottom / clamp(92px, 34vw, 190px) 135px no-repeat,
+        repeating-radial-gradient(ellipse at 0 100%, transparent 0 14px, #0f3d3e10 15px 16px, transparent 17px 22px) left bottom / clamp(92px, 34vw, 190px) 135px no-repeat,
+        #dbeae3;
+}
+
+.pwa-login__emblem {
+    width: var(--login-emblem-size);
+    height: var(--login-emblem-size);
+    transform: translate(-50%, -73%);
+    box-shadow: 0 0 0 1px #abc8b8, 0 5px 12px #0f3d3e22;
+}
+
+.pwa-login__emblem::before {
+    position: absolute;
+    content: '';
+    pointer-events: none;
+    inset: -7px;
+    border: 1px solid #4d79683d;
+    border-radius: 50%;
+}
+
+.pwa-login__emblem img {
+    width: var(--login-emblem-logo-size);
+    height: var(--login-emblem-logo-size);
+}
+
+@media (max-height: 630px) {
+    .pwa-login {
+        --login-curve-depth: 3.125rem;
+        --login-emblem-size: 5.125rem;
+        --login-emblem-logo-size: 3.625rem;
+    }
+
+    .pwa-login__content {
+        padding-block: 4rem 0.5rem;
+    }
+}
