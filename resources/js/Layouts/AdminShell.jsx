@@ -343,11 +343,11 @@ export default function AdminShell({ user: userProp, header, children }) {
             </aside>
 
             <div className="flex min-w-0 flex-1 flex-col">
-                <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
+                <header className="sticky top-0 z-30 flex h-[calc(4rem+env(safe-area-inset-top))] items-center gap-1 border-b border-border bg-white/95 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] backdrop-blur sm:gap-3 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] lg:px-8">
                     <button
                         type="button"
                         onClick={() => setMobileOpen(true)}
-                        className="flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary hover:bg-surface hover:text-primary lg:hidden"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-text-secondary hover:bg-surface hover:text-primary lg:hidden"
                         aria-label="Buka menu"
                     >
                         <Menu className="h-5 w-5" />
@@ -363,26 +363,26 @@ export default function AdminShell({ user: userProp, header, children }) {
 
                     <div className="min-w-0 flex-1">{header ?? <span className="text-sm font-bold text-primary">Admin</span>}</div>
 
-                    <div ref={notificationPanelRef} className="relative">
+                    <div ref={notificationPanelRef} className="shrink-0 lg:relative">
                         <button
                             ref={notificationButtonRef}
                             type="button"
                             onClick={() => setNotificationOpen((open) => !open)}
-                            className="relative flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="relative flex h-11 w-11 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             aria-label={`Notifikasi${(notificationPreview?.unread_count ?? auth.unread_notifications) > 0 ? `, ${notificationPreview?.unread_count ?? auth.unread_notifications} belum dibaca` : ''}`}
                             aria-expanded={notificationOpen}
                             aria-controls="admin-notification-panel"
                         >
-                            <Bell className="h-4 w-4" />
+                            <Bell className={cn('h-4 w-4', (notificationPreview?.unread_count ?? auth.unread_notifications) > 0 && 'translate-y-1')} aria-hidden="true" />
                                     {(notificationPreview?.unread_count ?? auth.unread_notifications) > 0 && (
-                                <span className="absolute right-1 top-1 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[8px] font-bold leading-none text-white ring-2 ring-white">
+                                <span className="absolute right-1 top-0 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[8px] font-bold leading-none text-white ring-2 ring-white" aria-hidden="true">
                                             {(notificationPreview?.unread_count ?? auth.unread_notifications) > 99 ? '99+' : (notificationPreview?.unread_count ?? auth.unread_notifications)}
                                 </span>
                             )}
                         </button>
                         {notificationOpen && (
-                            <section id="admin-notification-panel" aria-label="Notifikasi terbaru" className="absolute right-0 top-full z-50 mt-2 w-[min(24rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-border bg-white shadow-elevated">
-                                <div className="flex items-center justify-between gap-3 border-b border-border bg-surface/70 px-4 py-3">
+                            <section id="admin-notification-panel" aria-label="Notifikasi terbaru" className="absolute left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] top-full z-50 ml-auto mt-2 max-h-[min(34rem,calc(100dvh-9rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] max-w-sm overflow-y-auto overscroll-contain rounded-xl border border-border bg-white shadow-elevated lg:left-auto lg:right-0 lg:w-96">
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface/70 px-4 py-3">
                                     <div className="min-w-0">
                                         <h2 className="text-sm font-bold text-text-primary">Notifikasi</h2>
                                         <p className="mt-0.5 text-xs text-text-secondary">
@@ -393,14 +393,14 @@ export default function AdminShell({ user: userProp, header, children }) {
                                         type="button"
                                         onClick={markAllNotificationsRead}
                                         disabled={markingNotificationsRead || notificationLoading || !notificationPreview?.unread_count}
-                                        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:text-text-muted"
+                                        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:text-text-muted"
                                     >
                                         <CheckCheck className="h-4 w-4" />
                                         {markingNotificationsRead ? 'Menyimpan…' : 'Tandai semua dibaca'}
                                     </button>
                                 </div>
 
-                                <div className="max-h-[min(60vh,28rem)] overflow-y-auto overscroll-contain">
+                                <div>
                                     {notificationLoading ? (
                                         <p role="status" className="flex min-h-24 items-center justify-center gap-2 px-4 py-6 text-sm text-text-secondary">
                                             <LoaderCircle className="h-4 w-4 animate-spin" /> Memuat notifikasi…
@@ -432,11 +432,9 @@ export default function AdminShell({ user: userProp, header, children }) {
                                                         >
                                                             <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.read_at ? 'bg-transparent' : 'bg-primary'}`} aria-hidden="true" />
                                                             <span className="min-w-0 flex-1">
-                                                                <span className="flex items-baseline justify-between gap-2">
-                                                                    <span className="truncate text-xs font-bold text-text-primary">{title}</span>
-                                                                    {timeLabel && <span className="shrink-0 text-[10px] text-text-muted">{timeLabel}</span>}
-                                                                </span>
-                                                                <span className="mt-1 line-clamp-2 block break-words text-xs leading-relaxed text-text-secondary">{message}</span>
+                                                                <span className="block text-sm font-bold text-text-primary [overflow-wrap:anywhere]">{title}</span>
+                                                                {message !== title && <span className="mt-1 block text-sm leading-relaxed text-text-secondary [overflow-wrap:anywhere]">{message}</span>}
+                                                                {timeLabel && <span className="mt-1 block text-xs text-text-muted">{timeLabel}</span>}
                                                             </span>
                                                         </button>
                                                     </li>
@@ -455,12 +453,12 @@ export default function AdminShell({ user: userProp, header, children }) {
                     {canSeeAnnouncements && (
                         <Link
                             href={route('pengumuman.index')}
-                            className="relative hidden h-10 w-10 items-center justify-center rounded-lg text-text-secondary hover:bg-surface hover:text-primary sm:flex"
+                            className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-text-secondary hover:bg-surface hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             aria-label="Pengumuman"
                         >
-                            <Megaphone className="h-4 w-4" />
+                            <Megaphone className="h-5 w-5 shrink-0" aria-hidden="true" />
                             {auth.announcement_count > 0 && (
-                                <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent ring-2 ring-white" />
+                                <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent ring-2 ring-white" aria-hidden="true" />
                             )}
                         </Link>
                     )}

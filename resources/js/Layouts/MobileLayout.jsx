@@ -37,6 +37,7 @@ const navItems = [
 export default function MobileLayout({ user, header, children, adaptToKeyboard = false }) {
     const { url, props } = usePage();
     const auth = props.auth;
+    const unreadAnnouncements = auth?.announcement_count ?? 0;
     const primaryUnit = user?.pegawai?.units?.find((unit) => unit.pivot?.is_primary) ?? user?.pegawai?.units?.[0];
     const unitLabel = primaryUnit?.singkatan || primaryUnit?.nama || 'Yayasan';
     const [pushPermission, setPushPermission] = useState(
@@ -49,6 +50,7 @@ export default function MobileLayout({ user, header, children, adaptToKeyboard =
     const [notificationLoading, setNotificationLoading] = useState(false);
     const [notificationError, setNotificationError] = useState('');
     const [markingAllRead, setMarkingAllRead] = useState(false);
+    const unreadNotifications = notificationPreview?.unread_count ?? auth?.unread_notifications ?? 0;
     const [keyboardInset, setKeyboardInset] = useState(0);
     const notificationPanelRef = useRef(null);
     const notificationButtonRef = useRef(null);
@@ -203,7 +205,7 @@ export default function MobileLayout({ user, header, children, adaptToKeyboard =
 
     return (
         <div className="mobile-root mx-auto max-w-md bg-[#f4f7f5] font-sans font-antialiased text-slate-900 shadow-[0_0_0_1px_rgba(15,23,42,0.04)]">
-            <header className={`${keyboardInset ? 'relative' : 'sticky top-0'} z-20 border-b border-emerald-950/10 bg-primary px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white`}>
+            <header className={`${keyboardInset ? 'relative' : 'sticky top-0'} z-20 border-b border-emerald-950/10 bg-primary pb-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] text-white`}>
                 <div className="flex min-h-11 items-center justify-between">
                     <div className="flex min-w-0 flex-1 items-center gap-2">
                         <ApplicationLogo src={primaryUnit?.logo_url || '/logo.png'} alt={`Logo ${primaryUnit?.nama || 'Yayasan'}`} width="44" height="44" className="h-11 w-11 shrink-0 text-white" />
@@ -213,27 +215,27 @@ export default function MobileLayout({ user, header, children, adaptToKeyboard =
                         </div>
                     </div>
                     <div className="ml-2 flex shrink-0 items-center gap-1">
-                        <Link href={route('presensi.pengumuman')} className="relative flex min-h-11 min-w-11 items-center justify-center rounded-xl text-white/80 hover:text-white" aria-label="Pengumuman">
-                            <Megaphone className="h-5 w-5" />
-                            {auth?.announcement_count > 0 && (
-                                <span className="absolute -right-0.5 -top-0.5 flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold leading-none text-amber-950 ring-2 ring-primary">
-                                    {auth?.announcement_count > 99 ? '99+' : auth?.announcement_count}
+                        <Link href={route('presensi.pengumuman')} className="relative flex min-h-11 min-w-11 items-center justify-center rounded-xl text-white/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" aria-label={unreadAnnouncements > 0 ? `Pengumuman, ${unreadAnnouncements} belum dibaca` : 'Pengumuman'}>
+                            <Megaphone className={`h-5 w-5 shrink-0 ${unreadAnnouncements > 0 ? 'translate-y-2' : ''}`} aria-hidden="true" />
+                            {unreadAnnouncements > 0 && (
+                                <span className="absolute right-0 top-0 flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold leading-none text-amber-950 ring-2 ring-primary" aria-hidden="true">
+                                    {unreadAnnouncements > 99 ? '99+' : unreadAnnouncements}
                                 </span>
                             )}
                         </Link>
                         <div ref={notificationPanelRef}>
-                        <button ref={notificationButtonRef} type="button" onClick={() => setNotificationOpen((open) => !open)} className="relative flex min-h-11 min-w-11 items-center justify-center rounded-xl text-white/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" aria-label={`Notifikasi${(notificationPreview?.unread_count ?? auth?.unread_notifications) > 0 ? `, ${notificationPreview?.unread_count ?? auth?.unread_notifications} belum dibaca` : ''}`} aria-expanded={notificationOpen} aria-controls="mobile-notification-panel">
-                            <Bell className="h-5 w-5" />
-                            {(notificationPreview?.unread_count ?? auth?.unread_notifications) > 0 && (
-                                <span className="absolute -right-0.5 -top-0.5 flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-primary">
-                                    {(notificationPreview?.unread_count ?? auth?.unread_notifications) > 99 ? '99+' : (notificationPreview?.unread_count ?? auth?.unread_notifications)}
+                        <button ref={notificationButtonRef} type="button" onClick={() => setNotificationOpen((open) => !open)} className="relative flex min-h-11 min-w-11 items-center justify-center rounded-xl text-white/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" aria-label={`Notifikasi${unreadNotifications > 0 ? `, ${unreadNotifications} belum dibaca` : ''}`} aria-expanded={notificationOpen} aria-controls="mobile-notification-panel">
+                            <Bell className={`h-5 w-5 ${unreadNotifications > 0 ? 'translate-y-2' : ''}`} aria-hidden="true" />
+                            {unreadNotifications > 0 && (
+                                <span className="absolute right-0 top-0 flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-primary" aria-hidden="true">
+                                    {unreadNotifications > 99 ? '99+' : unreadNotifications}
                                 </span>
                             )}
                         </button>
-                        {notificationOpen && <section id="mobile-notification-panel" aria-label="Notifikasi terbaru" className="absolute inset-x-4 top-full z-50 ml-auto mt-2 max-h-[min(28rem,calc(100dvh-11rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] max-w-[22rem] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl">
+                        {notificationOpen && <section id="mobile-notification-panel" aria-label="Notifikasi terbaru" className="absolute left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] top-full z-50 ml-auto mt-2 max-h-[min(28rem,calc(100dvh-11rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] max-w-[22rem] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl">
                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
                                 <div><h2 className="text-sm font-bold">Notifikasi</h2><p className="mt-0.5 text-xs text-slate-600">{notificationPreview?.unread_count ?? auth?.unread_notifications ?? 0} belum dibaca</p></div>
-                                <button type="button" onClick={markAllNotificationsRead} disabled={markingAllRead || notificationLoading || !(notificationPreview?.unread_count)} className="flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"><CheckCheck className="h-4 w-4" />{markingAllRead ? 'Memproses…' : 'Baca semua'}</button>
+                                <button type="button" onClick={markAllNotificationsRead} disabled={markingAllRead || notificationLoading || !(notificationPreview?.unread_count)} className="flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"><CheckCheck className="h-4 w-4" />{markingAllRead ? 'Memproses…' : 'Baca semua'}</button>
                             </div>
                             <div>
                                 {notificationLoading ? <p role="status" className="flex min-h-24 items-center justify-center gap-2 px-4 py-6 text-sm text-slate-600"><LoaderCircle className="h-4 w-4 animate-spin" /> Memuat notifikasi…</p>
@@ -245,7 +247,18 @@ export default function MobileLayout({ user, header, children, adaptToKeyboard =
                                                 const message = notification.data?.message || notification.data?.pegawai_nama || title;
                                                 const createdAt = notification.created_at ? new Date(notification.created_at) : null;
                                                 const timeLabel = createdAt && !Number.isNaN(createdAt.getTime()) ? formatDistanceToNow(createdAt, { addSuffix: true, locale: idLocale }) : '';
-                                                return <li key={notification.id}><button type="button" onClick={() => openNotification(notification)} className={`flex min-h-16 w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${notification.read_at ? '' : 'bg-primary/[0.035]'}`}><span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.read_at ? 'bg-transparent' : 'bg-primary'}`} aria-hidden="true" /><span className="min-w-0 flex-1"><span className="flex items-baseline justify-between gap-2"><span className="truncate text-xs font-bold">{title}</span>{timeLabel && <span className="shrink-0 text-[10px] text-slate-500">{timeLabel}</span>}</span><span className="mt-1 line-clamp-2 block break-words text-xs leading-relaxed text-slate-600">{message}</span></span></button></li>;
+                                                return (
+                                                    <li key={notification.id}>
+                                                        <button type="button" onClick={() => openNotification(notification)} className={`flex min-h-16 w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${notification.read_at ? '' : 'bg-primary/[0.035]'}`}>
+                                                            <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.read_at ? 'bg-transparent' : 'bg-primary'}`} aria-hidden="true" />
+                                                            <span className="min-w-0 flex-1">
+                                                                <span className="block text-sm font-bold [overflow-wrap:anywhere]">{title}</span>
+                                                                {message !== title && <span className="mt-1 block text-sm leading-relaxed text-slate-600 [overflow-wrap:anywhere]">{message}</span>}
+                                                                {timeLabel && <span className="mt-1 block text-xs text-slate-500">{timeLabel}</span>}
+                                                            </span>
+                                                        </button>
+                                                    </li>
+                                                );
                                             })}</ul>}
                             </div>
                             <Link href={route('presensi.notifikasi.index')} onClick={() => setNotificationOpen(false)} className="flex min-h-11 items-center justify-center border-t border-slate-200 px-4 text-xs font-bold text-primary hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">Lihat semua notifikasi</Link>

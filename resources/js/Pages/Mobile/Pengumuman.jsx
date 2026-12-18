@@ -25,21 +25,21 @@ export default function Pengumuman({ auth, pengumuman }) {
                                 <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-2">
                                         {a.is_pinned && <PinIcon className="h-4 w-4 shrink-0 text-primary" />}
-                                        <h2 className={`text-sm font-bold leading-snug ${a.is_pinned ? 'text-primary' : 'text-slate-900'}`}>
+                                        <h2 className={`min-w-0 text-sm font-bold leading-snug [overflow-wrap:anywhere] ${a.is_pinned ? 'text-primary' : 'text-slate-900'}`}>
                                             {a.title}
                                         </h2>
                                     </div>
                                     {a.image_url && (
-                                        <img src={a.image_url} alt={a.title} className="mt-2 w-full rounded-lg border border-slate-200 object-cover" />
+                                        <img src={a.image_url} alt={a.title} className="mt-2 h-auto w-full rounded-lg border border-slate-200" />
                                     )}
                                     {a.file_url && (
                                         <a href={a.file_url} target="_blank" rel="noopener noreferrer"
-                                            className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-primary">
+                                            className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-primary">
                                             <Paperclip className="h-3.5 w-3.5" /> Unduh lampiran
                                         </a>
                                     )}
-                                    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600">{a.body}</p>
-                                    <div className="mt-3 flex items-center gap-4 text-[11px] text-slate-600">
+                                    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600 [overflow-wrap:anywhere]">{a.body}</p>
+                                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 [overflow-wrap:anywhere]">
                                         <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3" />{a.published_at ? format(parseISO(a.published_at), 'd MMM yyyy, HH:mm', { locale: idLocale }) : '-'}</span>
                                         {a.creator && <span>{a.creator.name}</span>}
                                     </div>
