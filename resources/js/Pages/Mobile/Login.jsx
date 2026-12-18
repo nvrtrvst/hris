@@ -51,16 +51,15 @@ export default function MobileLogin({ status }) {
         <main className="min-h-[100dvh] bg-[#f4f7f5] font-sans text-slate-950">
             <Head title="Login Pegawai" />
 
-            <header className="bg-primary pb-20 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1.25rem,env(safe-area-inset-top))] text-white">
-                <div className="mx-auto max-w-[26rem]">
-                    <div className="flex items-center gap-3">
-                        <ApplicationLogo className="h-12 w-12 shrink-0 rounded-xl bg-white object-contain p-1.5" />
-                        <div>
-                            <p className="text-[13px] text-emerald-50">Yayasan Nuurul Muttaqiin</p>
-                            <p className="text-base font-bold leading-tight">Portal Presensi Pegawai</p>
-                        </div>
+            <header className="bg-primary pb-[3.75rem] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] text-white">
+                <div className="mx-auto flex min-h-24 max-w-[26rem] items-center gap-3 py-6">
+                    <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white">
+                        <ApplicationLogo alt="" width={36} height={36} className="block h-9 w-9 object-center" />
                     </div>
-
+                    <div className="min-w-0">
+                        <p className="text-[13px] text-emerald-50">Yayasan Nuurul Muttaqiin</p>
+                        <p className="text-base font-bold leading-tight">Portal Presensi Pegawai</p>
+                    </div>
                 </div>
             </header>
 
@@ -75,7 +74,7 @@ export default function MobileLogin({ status }) {
                 <form onSubmit={submit} autoComplete="on" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div className="mb-2.5 border-b border-slate-200 pb-2.5">
                         <h1 className="text-2xl font-bold leading-tight tracking-tight text-slate-950">Masuk ke akun</h1>
-                        <p className="mt-1 text-sm text-slate-600">Gunakan email untuk masuk.</p>
+                        <p className="mt-1 text-sm text-slate-600">Gunakan akun pegawai yang terdaftar.</p>
                     </div>
 
                     <div className="space-y-2.5">
@@ -88,7 +87,7 @@ export default function MobileLogin({ status }) {
                             autoComplete="email"
                             autoCapitalize="none"
                             spellCheck="false"
-                            placeholder="nama@contoh.id"
+                            placeholder="Masukkan email terdaftar"
                             value={data.email}
                             error={errors.email}
                             onChange={(event) => setData('email', event.target.value)}
@@ -100,6 +99,7 @@ export default function MobileLogin({ status }) {
                             label="Kata sandi"
                             type={showPassword ? 'text' : 'password'}
                             autoComplete="current-password"
+                            placeholder="Masukkan kata sandi"
                             value={data.password}
                             error={errors.password}
                             onChange={(event) => setData('password', event.target.value)}
