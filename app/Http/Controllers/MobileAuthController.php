@@ -10,9 +10,11 @@ use Inertia\Inertia;
 
 class MobileAuthController extends Controller
 {
-    public function create()
+    public function create(Request $request)
     {
-        return Inertia::render('Mobile/Login');
+        return Inertia::render('Mobile/Login', [
+            'status' => $request->session()->get('status'),
+        ]);
     }
 
     public function store(LoginRequest $request): RedirectResponse

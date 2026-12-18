@@ -1,7 +1,6 @@
-import AuthField from '@/Components/Auth/AuthField';
+import MobileAuthField from '@/Components/Auth/MobileAuthField';
 import MobileAuthShell from '@/Components/Auth/MobileAuthShell';
 import { Link, useForm } from '@inertiajs/react';
-import { ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 
 function PasswordToggle({ shown, onClick, label }) {
@@ -9,11 +8,11 @@ function PasswordToggle({ shown, onClick, label }) {
         <button
             type="button"
             onClick={onClick}
-            className="absolute right-1.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition-colors active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+            className="absolute right-1 top-1/2 flex h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-lg px-2 text-xs font-bold text-primary transition-colors active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             aria-label={label}
             aria-pressed={shown}
         >
-            {shown ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+            {shown ? 'Sembunyikan' : 'Lihat'}
         </button>
     );
 }
@@ -36,23 +35,18 @@ export default function MobileResetPassword({ token, email }) {
     };
 
     return (
-        <MobileAuthShell
-            title="Buat Kata Sandi Baru"
-            heading="Hampir selesai."
-            description="Buat kata sandi baru untuk akun Anda."
-        >
-            <form onSubmit={submit} autoComplete="on" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_44px_-28px_rgba(15,23,42,0.45)] sm:p-6">
-                <div className="mb-5">
-                    <h2 className="text-xl font-bold tracking-tight text-slate-950">Atur kata sandi baru</h2>
-                    <p className="mt-1 text-sm text-slate-500">Minimal 8 karakter.</p>
+        <MobileAuthShell title="Buat Kata Sandi Baru">
+            <form onSubmit={submit} autoComplete="on" className="rounded-2xl border border-[#d5e3db] bg-white px-[1.125rem] pb-2 pt-9 shadow-sm">
+                <div className="mb-2.5 border-b border-slate-200 pb-2.5 text-center">
+                    <h1 className="text-2xl font-bold leading-tight tracking-tight text-slate-950">Buat kata sandi baru</h1>
+                    <p className="mt-1 text-sm text-slate-600">Gunakan minimal 8 karakter.</p>
                 </div>
 
-                <div className="space-y-4">
-                    <AuthField
+                <div className="space-y-2.5">
+                    <MobileAuthField
                         id="email"
                         name="email"
                         label="Email"
-                        icon={Mail}
                         type="email"
                         autoComplete="username"
                         value={data.email}
@@ -60,15 +54,13 @@ export default function MobileResetPassword({ token, email }) {
                         readOnly
                     />
 
-                    <AuthField
+                    <MobileAuthField
                         id="password"
                         name="password"
                         label="Kata sandi baru"
-                        icon={LockKeyhole}
                         type={showPassword ? 'text' : 'password'}
                         autoComplete="new-password"
-                        autoFocus
-                        placeholder="Minimal 8 karakter"
+                        placeholder="Masukkan kata sandi baru"
                         value={data.password}
                         error={errors.password}
                         onChange={(event) => setData('password', event.target.value)}
@@ -81,14 +73,13 @@ export default function MobileResetPassword({ token, email }) {
                         }
                     />
 
-                    <AuthField
+                    <MobileAuthField
                         id="password_confirmation"
                         name="password_confirmation"
-                        label="Ulangi kata sandi"
-                        icon={ShieldCheck}
+                        label="Konfirmasi kata sandi"
                         type={showConfirmation ? 'text' : 'password'}
                         autoComplete="new-password"
-                        placeholder="Ulangi kata sandi yang sama"
+                        placeholder="Ulangi kata sandi baru"
                         value={data.password_confirmation}
                         error={errors.password_confirmation}
                         onChange={(event) => setData('password_confirmation', event.target.value)}
@@ -104,7 +95,7 @@ export default function MobileResetPassword({ token, email }) {
                     <button
                         type="submit"
                         disabled={processing || !data.password || !data.password_confirmation}
-                        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-4 text-sm font-bold text-white transition-transform active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+                        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-base font-bold text-white transition-transform active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
                     >
                         {processing ? (
                             <>
@@ -115,14 +106,14 @@ export default function MobileResetPassword({ token, email }) {
                             <span>Simpan kata sandi baru</span>
                         )}
                     </button>
-
-                    <Link
-                        href={route('presensi.login')}
-                        className="flex min-h-11 items-center justify-center gap-1.5 text-sm font-bold text-primary underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                    >
-                        <ArrowLeft className="h-4 w-4" /> Kembali ke login
-                    </Link>
                 </div>
+
+                <Link
+                    href={route('presensi.login')}
+                    className="flex min-h-11 items-center justify-center text-sm font-bold text-primary underline underline-offset-4 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                >
+                    Kembali ke login
+                </Link>
             </form>
         </MobileAuthShell>
     );
