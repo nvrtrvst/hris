@@ -143,7 +143,7 @@ class LaporanPiketTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->where('officeAttendance', true));
 
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), array_merge(
+            ->postAttendancePhoto(route('presensi.absen.store'), array_merge(
                 ['tipe' => 'masuk', 'foto' => $this->fotoBase64()],
                 $this->geo()
             ));
@@ -188,7 +188,7 @@ class LaporanPiketTest extends TestCase
         $slot = Jadwal::where('pegawai_id', $pegawai->id)->where('jenis_jadwal', 'piket')->first();
 
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), array_merge(
+            ->postAttendancePhoto(route('presensi.absen.store'), array_merge(
                 ['tipe' => 'masuk', 'jadwal_id' => $slot->id, 'foto' => $this->fotoBase64()],
                 $this->geo()
             ));
@@ -462,7 +462,7 @@ class LaporanPiketTest extends TestCase
         Carbon::setTestNow('2026-10-12 14:00:00'); // Sore bisa pulang, tapi laporan belum ada.
 
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), array_merge(
+            ->postAttendancePhoto(route('presensi.absen.store'), array_merge(
                 ['tipe' => 'keluar', 'foto' => $this->fotoBase64()],
                 $this->geo()
             ));
@@ -500,7 +500,7 @@ class LaporanPiketTest extends TestCase
         // jam pulang kantor lolos — target test: gate piket sudah tidak menahan.
         Carbon::setTestNow('2026-10-12 15:30:00');
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), array_merge(
+            ->postAttendancePhoto(route('presensi.absen.store'), array_merge(
                 ['tipe' => 'keluar', 'foto' => $this->fotoBase64()],
                 $this->geo()
             ));
@@ -521,7 +521,7 @@ class LaporanPiketTest extends TestCase
 
         // Lembur: gate dilewati → error berikutnya (belum absen masuk), bukan piket.
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), array_merge(
+            ->postAttendancePhoto(route('presensi.absen.store'), array_merge(
                 ['tipe' => 'keluar', 'is_lembur' => true, 'foto' => $this->fotoBase64()],
                 $this->geo()
             ));
@@ -530,7 +530,7 @@ class LaporanPiketTest extends TestCase
 
         // Tugas luar: sama.
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), array_merge(
+            ->postAttendancePhoto(route('presensi.absen.store'), array_merge(
                 ['tipe' => 'keluar', 'is_tugas_luar' => true, 'tujuan' => 'Meeting', 'foto' => $this->fotoBase64()],
                 $this->geo()
             ));
@@ -549,7 +549,7 @@ class LaporanPiketTest extends TestCase
         Carbon::setTestNow('2026-10-12 14:00:00');
 
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.tetap'), array_merge(
+            ->postAttendancePhoto(route('presensi.absen.tetap'), array_merge(
                 ['tipe' => 'keluar', 'foto' => $this->fotoBase64()],
                 $this->geo()
             ));

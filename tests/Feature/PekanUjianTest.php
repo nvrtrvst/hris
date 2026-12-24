@@ -371,7 +371,7 @@ class PekanUjianTest extends TestCase
         imagedestroy($image);
 
         $this->actingAs($this->guru->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => 'data:image/png;base64,'.base64_encode($photo),
                 'latitude' => -6.2,
@@ -409,7 +409,7 @@ class PekanUjianTest extends TestCase
         imagedestroy($image);
 
         $this->actingAs($this->guru->user, 'web_mobile')
-            ->postJson(route('presensi.absen.tetap'), [
+            ->postAttendancePhoto(route('presensi.absen.tetap'), [
                 'tipe' => 'masuk',
                 'foto' => 'data:image/png;base64,'.base64_encode($photo),
                 'latitude' => -6.2,

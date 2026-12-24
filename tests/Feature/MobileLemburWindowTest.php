@@ -142,7 +142,7 @@ class MobileLemburWindowTest extends TestCase
         $this->assertFalse($page->viewData('page')['props']['lemburWindow']['tersedia']);
 
         $this->actingAs($this->pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payload())
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payload())
             ->assertStatus(422)
             ->assertJsonValidationErrors('lembur');
     }
@@ -152,7 +152,7 @@ class MobileLemburWindowTest extends TestCase
         Carbon::setTestNow('2026-08-20 16:00:00');
 
         $this->actingAs($this->pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payload())
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payload())
             ->assertOk()
             ->assertJson(['success' => true]);
 
@@ -175,7 +175,7 @@ class MobileLemburWindowTest extends TestCase
         $presensi->forceFill(['status' => 'hadir', 'is_lembur' => true, 'lembur_status' => 'pending'])->save();
 
         $this->actingAs($this->pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payload(['tipe' => 'keluar']))
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payload(['tipe' => 'keluar']))
             ->assertOk()
             ->assertJson(['success' => true]);
 
@@ -194,7 +194,7 @@ class MobileLemburWindowTest extends TestCase
         $this->pegawai->update(['status_kepegawaian' => 'GTYS']);
 
         $this->actingAs($this->pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.tetap'), $this->payload())
+            ->postAttendancePhoto(route('presensi.absen.tetap'), $this->payload())
             ->assertStatus(422)
             ->assertJsonValidationErrors('lembur');
     }

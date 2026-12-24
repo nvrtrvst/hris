@@ -69,7 +69,7 @@ class PresensiBlockedOnLeaveTest extends TestCase
     private function postPresensi(Pegawai $pegawai)
     {
         return $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => $this->unit->latitude,
@@ -191,7 +191,7 @@ class PresensiBlockedOnLeaveTest extends TestCase
 
         // Koordinat sangat jauh dari unit (pasti gagal geofence bila dicek duluan).
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,

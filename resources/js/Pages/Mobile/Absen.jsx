@@ -16,7 +16,11 @@ import { useGeolocation } from '@/Hooks/useGeolocation';
 import { useMotionSamples } from '@/Hooks/useMotionSamples';
 import { Camera, RefreshCw, MapPin, CheckCircle, AlertCircle, Loader2, LocateFixed, ShieldCheck, ClipboardCheck, Lock, Clock } from 'lucide-react';
 
-export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeAttendance = false, jamKerjaKegiatan = null, kuotaMinggu = null, izinHariIni = null, jamIzinPulangCepat = null, alasanLibur = null, uasKantor = false, piketGate = null, lemburWindow = null }) {
+export default function Absen(props) {
+    return <AbsenSession key={props.attestation_token} {...props} />;
+}
+
+function AbsenSession({ auth, pegawai, jadwals, presensiHariIni, attestation_token, officeAttendance = false, jamKerjaKegiatan = null, kuotaMinggu = null, izinHariIni = null, jamIzinPulangCepat = null, alasanLibur = null, uasKantor = false, piketGate = null, lemburWindow = null }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState(null);
     const [errorAction, setErrorAction] = useState(null);
@@ -210,7 +214,15 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
         }
     }, [error]);
 
-    const { flash = {}, attestation_token } = usePage().props;
+    const { flash = {} } = usePage().props;
+
+    useEffect(() => {
+        const reloadRestoredPage = (event) => {
+            if (event.persisted) window.location.reload();
+        };
+        window.addEventListener('pageshow', reloadRestoredPage);
+        return () => window.removeEventListener('pageshow', reloadRestoredPage);
+    }, []);
 
     const { motionSamples, samplesReady, collectMotionSamples } = useMotionSamples();
 
@@ -387,10 +399,11 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
                 body: JSON.stringify(payload),
             });
             if (!res.ok) {
-                if (res.status === 419) {
+                if (res.status === 419 || res.status === 401) {
                     throw { type: 'session_expired' };
                 }
                 const data = await res.json().catch(() => ({}));
+                if (data.action === 'retake_photo') clearCamera();
                 const errMap = {
                     413: 'Foto terlalu besar. Perkecil ukuran foto atau gunakan koneksi WiFi.',
                     429: 'Terlalu banyak permintaan. Tunggu beberapa saat, lalu coba lagi.',
@@ -437,6 +450,7 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
             }
         } catch (err) {
             if (err.type === 'session_expired') {
+                clearCamera();
                 setErrorAction('login');
                 setError('Sesi habis. Silakan refresh halaman dan login ulang.');
             } else if (err.name === 'AbortError') {
@@ -493,6 +507,7 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
                 <div className="mb-5">
                     <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">Presensi harian</p>
                     <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">Verifikasi kehadiran</h1>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">Presensi untuk {pegawai.nama_lengkap}</p>
                     <p className="mt-1 text-sm leading-relaxed text-slate-600">Presensi pagi & sore, slide kehadiran per jadwal.</p>
                 </div>
                 <TetapPresensi
@@ -520,6 +535,7 @@ export default function Absen({ auth, pegawai, jadwals, presensiHariIni, officeA
             <div className="mb-5">
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">Presensi harian</p>
                 <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">Verifikasi kehadiran</h1>
+                <p className="mt-1 text-sm font-semibold text-slate-900">Presensi untuk {pegawai.nama_lengkap}</p>
                 <p className="mt-1 text-sm leading-relaxed text-slate-600">Pilih jenis presensi, cek lokasi, lalu ambil foto realtime.</p>
             </div>
 

@@ -100,7 +100,7 @@ class WajibKantorTest extends TestCase
         imagedestroy($img);
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => 'data:image/png;base64,'.base64_encode($png),
                 'latitude' => -6.2,
