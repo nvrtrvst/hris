@@ -493,7 +493,7 @@ class MobileController extends Controller
         ];
     }
 
-    public function absen()
+    public function absen(Request $request)
     {
         $pegawai = $this->getPegawai();
         $pegawai->load(['units.presensiModeHistories', 'jabatans', 'mapels', 'statusRef', 'lokasis' => function ($q) {
@@ -579,7 +579,7 @@ class MobileController extends Controller
             'lemburWindow' => HariKerja::lemburWindow($pegawai),
             // Jam izin pulang cepat yang disetujui (batas bawah pulang), null bila tidak ada.
             'jamIzinPulangCepat' => PengajuanPulangCepat::disetujuiPada($pegawai->id, Carbon::today())?->jam_diminta,
-            'attestation_token' => $this->attestationService->issue(),
+            'attestation_token' => $this->attestationService->issue($this->attendanceContext($request, $pegawai)),
         ]);
     }
 
@@ -825,18 +825,11 @@ class MobileController extends Controller
         }
 
         $lokasiPerluReview = $mockSuspect || ($accuracy !== null && $accuracy < 5);
-        $capturedAt = $request->filled('captured_at') ? Carbon::parse($request->captured_at) : null;
-
-        // Attestation verification (skip if token not provided — backward compat)
-        if ($request->filled('attestation_token')) {
-            $attestation = $this->attestationService->verify(
-                $request->input('attestation_token'),
-                $request->input('captured_at')
-            );
-            if (! $attestation['valid']) {
-                return $this->attestationErrorResponse($attestation);
-            }
+        $attestation = $this->verifyAttendancePhoto($request, $pegawai);
+        if (! $attestation['valid']) {
+            return $this->attestationErrorResponse($attestation);
         }
+        $capturedAt = Carbon::parse($request->input('captured_at'))->setTimezone(config('app.timezone'));
 
         // Anti-spoof multi-faktor (trajectory + motion + speed + IP, satu helper)
         $spoofDetector = new SpoofDetector;
@@ -1491,14 +1484,11 @@ class MobileController extends Controller
         }
 
         $lokasiPerluReview = $mockSuspect || ($accuracy !== null && $accuracy < 5);
-        $capturedAt = $request->filled('captured_at') ? Carbon::parse($request->captured_at) : null;
-        // Attestation verification
-        if ($request->filled('attestation_token')) {
-            $attestation = $this->attestationService->verify($request->input('attestation_token'), $request->input('captured_at'));
-            if (! $attestation['valid']) {
-                return $this->attestationErrorResponse($attestation);
-            }
+        $attestation = $this->verifyAttendancePhoto($request, $pegawai);
+        if (! $attestation['valid']) {
+            return $this->attestationErrorResponse($attestation);
         }
+        $capturedAt = Carbon::parse($request->input('captured_at'))->setTimezone(config('app.timezone'));
 
         // Anti-spoof multi-faktor
         $spoofDetector = new SpoofDetector;
@@ -3241,6 +3231,20 @@ class MobileController extends Controller
         }
     }
 
+    private function attendanceContext(Request $request, Pegawai $pegawai): string
+    {
+        return $request->user()->id.':'.$pegawai->id.':'.$request->session()->getId();
+    }
+
+    private function verifyAttendancePhoto(Request $request, Pegawai $pegawai): array
+    {
+        return $this->attestationService->verify(
+            $request->input('attestation_token'),
+            $request->input('captured_at'),
+            $this->attendanceContext($request, $pegawai),
+        );
+    }
+
     private function attestationErrorResponse(array $attestation)
     {
         $code = $attestation['code'] ?? 'attestation_invalid';
@@ -3252,6 +3256,7 @@ class MobileController extends Controller
 
         $message = match ($code) {
             'attestation_missing' => PresensiMessages::ATTESTATION_MISSING,
+            'attestation_session_changed' => PresensiMessages::ATTESTATION_SESSION_CHANGED,
             'attestation_used' => PresensiMessages::ATTESTATION_USED,
             'attestation_captured_before' => PresensiMessages::ATTESTATION_CAPTURED_BEFORE,
             'attestation_expired' => PresensiMessages::ATTESTATION_EXPIRED,

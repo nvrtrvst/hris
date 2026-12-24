@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
  * Server-side timestamp attestation untuk anti-spoof presensi.
  *
  * Setiap kali halaman absen di-load, issue() membuat token ter-enkripsi
- * berisi issued_at + nonce. Saat submit, verify() memeriksa:
+ * berisi issued_at, nonce, dan konteks akun/sesi. Saat submit, verify() memeriksa:
  * 1. HMAC/Crypt integritas token (tidak di-tamper)
  * 2. Nonce belum dipakai (anti-replay, cache 10 menit)
  * 3. captured_at tidak sebelum issued_at (cegak kloning request masa lalu)
@@ -30,11 +30,12 @@ class AttestationService
     /**
      * Terbitkan token untuk halaman absen.
      */
-    public function issue(): string
+    public function issue(string $context): string
     {
         $payload = [
             'issued_at' => Carbon::now()->timestamp,
             'nonce' => Str::random(32),
+            'context' => $context,
         ];
 
         // Nonce disimpan di cache untuk cek replay
@@ -49,9 +50,10 @@ class AttestationService
      *
      * @param  string|null  $token  Token dari client
      * @param  string|null  $capturedAt  Client captured_at (ISO)
+     * @param  string  $context  Konteks akun dan sesi yang aktif
      * @return array{valid: bool, reason: string|null}
      */
-    public function verify(?string $token, ?string $capturedAt): array
+    public function verify(?string $token, ?string $capturedAt, string $context): array
     {
         if (! $token || ! $capturedAt) {
             return $this->failure('attestation_missing', 'Token atau captured_at tidak ada', 'retake_photo');
@@ -66,6 +68,10 @@ class AttestationService
 
         if (! $payload || ! isset($payload['nonce'], $payload['issued_at'])) {
             return $this->failure('attestation_invalid', 'Payload token tidak lengkap', 'retake_photo');
+        }
+
+        if (! hash_equals($context, (string) ($payload['context'] ?? ''))) {
+            return $this->failure('attestation_session_changed', 'Akun atau sesi presensi berubah', 'retake_photo');
         }
 
         $nonce = $payload['nonce'];

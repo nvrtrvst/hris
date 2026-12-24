@@ -117,7 +117,7 @@ class AbsenJadwalTimesTest extends TestCase
     private function postAbsenMasuk(Pegawai $pegawai, Jadwal $jadwal): TestResponse
     {
         return $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'jadwal_id' => $jadwal->id,
@@ -243,8 +243,8 @@ class AbsenJadwalTimesTest extends TestCase
         Carbon::setTestNow(Carbon::today()->setTime(8, 30));
 
         $payload = ['tipe' => 'masuk', 'foto' => $this->fotoBase64(), 'jadwal_id' => $jadwal->id, 'accuracy' => 15];
-        $this->actingAs($pegawai->user, 'web_mobile')->postJson(route('presensi.absen.store'), $payload + ['latitude' => -6.2, 'longitude' => 106.8])->assertStatus(422);
-        $this->actingAs($pegawai->user, 'web_mobile')->postJson(route('presensi.absen.store'), $payload + ['latitude' => -6.3, 'longitude' => 106.9])->assertOk();
+        $this->actingAs($pegawai->user, 'web_mobile')->postAttendancePhoto(route('presensi.absen.store'), $payload + ['latitude' => -6.2, 'longitude' => 106.8])->assertStatus(422);
+        $this->actingAs($pegawai->user, 'web_mobile')->postAttendancePhoto(route('presensi.absen.store'), $payload + ['latitude' => -6.3, 'longitude' => 106.9])->assertOk();
     }
 
     public function test_foto_rusak_tidak_membuat_presensi(): void
@@ -255,7 +255,7 @@ class AbsenJadwalTimesTest extends TestCase
         $jadwal = $this->makeJadwal($pegawai, $mapel, $hari, '08:30:00', '09:10:00');
         Carbon::setTestNow(Carbon::today()->setTime(8, 30));
 
-        $this->actingAs($pegawai->user, 'web_mobile')->postJson(route('presensi.absen.store'), [
+        $this->actingAs($pegawai->user, 'web_mobile')->postAttendancePhoto(route('presensi.absen.store'), [
             'tipe' => 'masuk', 'foto' => 'data:image/png;base64,Zm9v',
             'jadwal_id' => $jadwal->id, 'latitude' => -6.2, 'longitude' => 106.8, 'accuracy' => 15,
         ])->assertStatus(422)->assertJsonValidationErrors('foto');
@@ -275,7 +275,7 @@ class AbsenJadwalTimesTest extends TestCase
             ->once()
             ->andThrow(new \RuntimeException('Gagal mengolah foto.'));
 
-        $this->actingAs($pegawai->user, 'web_mobile')->postJson(route('presensi.absen.store'), [
+        $this->actingAs($pegawai->user, 'web_mobile')->postAttendancePhoto(route('presensi.absen.store'), [
             'tipe' => 'masuk', 'foto' => $this->fotoBase64(),
             'jadwal_id' => $jadwal->id, 'latitude' => -6.2, 'longitude' => 106.8, 'accuracy' => 15,
         ])->assertStatus(500);
@@ -359,7 +359,7 @@ class AbsenJadwalTimesTest extends TestCase
 
         Carbon::setTestNow(Carbon::today()->setTime(9, 5));
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'keluar',
                 'foto' => $this->fotoBase64(),
                 'jadwal_id' => $jp1->id,

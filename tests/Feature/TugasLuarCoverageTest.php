@@ -61,7 +61,7 @@ class TugasLuarCoverageTest extends TestCase
         $tugas = $this->tugasLuar($pegawai, '08:30:00', '10:30:00');
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
@@ -97,7 +97,7 @@ class TugasLuarCoverageTest extends TestCase
         $this->jadwal($pegawai, '10:00:00', '11:00:00');
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,

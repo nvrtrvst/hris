@@ -84,7 +84,7 @@ class MobileAbsenMotionSamplesTest extends TestCase
         ];
 
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => -6.2,

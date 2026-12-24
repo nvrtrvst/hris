@@ -410,8 +410,9 @@ export default function TetapPresensi({ jamKerjaKegiatan = null, pegawai, jadwal
             });
 
             if (!res.ok) {
-                if (res.status === 419) throw { type: 'session_expired' };
+                if (res.status === 419 || res.status === 401) throw { type: 'session_expired' };
                 const data = await res.json().catch(() => ({}));
+                if (data.action === 'retake_photo') clearCamera();
                 const errMap = { 413: 'Foto terlalu besar.', 429: 'Terlalu banyak permintaan. Tunggu.', 500: 'Server error.' };
                 let message = errMap[res.status] || data.message || 'Gagal.';
                 if (res.status === 422 && data.errors) {
@@ -449,6 +450,7 @@ export default function TetapPresensi({ jamKerjaKegiatan = null, pegawai, jadwal
             }
         } catch (err) {
             if (err.type === 'session_expired') {
+                clearCamera();
                 setErrorAction('login');
                 setError('Sesi habis. Refresh dan login ulang.');
             }
@@ -458,7 +460,7 @@ export default function TetapPresensi({ jamKerjaKegiatan = null, pegawai, jadwal
         } finally {
             setIsSubmitting(false);
         }
-    }, [capturedPhoto, currentPosition, geoBlocked, gpsAccuracyBlocked, geoReady, geofence, posA, posAwal, motionSamples, lemburAktif, isDinasLuarFlow, tugasLuarRecord]);
+    }, [capturedPhoto, currentPosition, geoBlocked, gpsAccuracyBlocked, geoReady, geofence, posA, posAwal, motionSamples, lemburAktif, isDinasLuarFlow, tugasLuarRecord, attestationToken, clearCamera, isTugasLuar, tujuan]);
 
     // Slide grup: backend mencatat seluruh grup (1-slide-to-cover) dalam 1 request —
     // response berisi cover_count/covered_jadwal_ids untuk sinkron UI.

@@ -125,7 +125,7 @@ class PulangCepatBatasJamTest extends TestCase
     private function absen(Pegawai $pegawai, array $payload)
     {
         return $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), array_merge([
+            ->postAttendancePhoto(route('presensi.absen.store'), array_merge([
                 'foto' => $this->foto(),
                 'latitude' => -6.2,
                 'longitude' => 106.8,

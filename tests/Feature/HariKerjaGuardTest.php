@@ -9,9 +9,12 @@ use App\Models\Pegawai;
 use App\Models\Presensi;
 use App\Models\UnitSekolah;
 use App\Models\User;
+use App\Services\GeocodingService;
+use App\Services\PhotoOverlayService;
 use Carbon\Carbon;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -94,6 +97,63 @@ class HariKerjaGuardTest extends TestCase
         ], $extra);
     }
 
+    public function test_switching_accounts_discards_the_previous_photo_context(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-23 07:25:36', 'Asia/Jakarta'));
+        Storage::fake('local');
+        Storage::fake(config('filesystems.presensi_disk'));
+        $this->mock(GeocodingService::class, fn ($mock) => $mock->shouldReceive('reverse')->andReturn([]));
+        $this->mock(PhotoOverlayService::class, fn ($mock) => $mock->shouldReceive('applyToImage')->andReturnUsing(
+            fn (string $image): string => $image
+        ));
+
+        $unit = $this->makeUnit();
+        $accountA = $this->makePegawai($unit, nama: 'Pegawai Foto A');
+        $accountB = $this->makePegawai($unit, nama: 'Pegawai Foto B');
+        $this->actingAs($accountA->user, 'web_mobile');
+        $this->useMobileSession();
+
+        $tokenA = $this->get(route('presensi.absen'))->assertOk()->viewData('page')['props']['attestation_token'];
+        $photoA = $this->payloadAbsen([
+            'attestation_token' => $tokenA,
+            'captured_at' => '2026-12-23T00:25:36.000Z',
+        ]);
+
+        $this->post(route('presensi.logout'))->assertRedirect();
+        $this->withCookie('hris_mobile_session', session()->getId());
+        $this->post(route('presensi.login.store'), [
+            'email' => $accountB->user->email,
+            'password' => 'password',
+        ])->assertRedirect();
+        $this->assertAuthenticatedAs($accountB->user, 'web_mobile');
+        $this->withCookie('hris_mobile_session', session()->getId());
+
+        foreach (['presensi.absen.store', 'presensi.absen.tetap'] as $endpoint) {
+            $this->postJson(route($endpoint), $photoA)
+                ->assertStatus(422)
+                ->assertJsonPath('code', 'attestation_session_changed');
+
+            $this->postJson(route($endpoint), $this->payloadAbsen([
+                'captured_at' => '2026-12-23T00:25:36.000Z',
+            ]))
+                ->assertStatus(422)
+                ->assertJsonPath('code', 'attestation_missing');
+        }
+        $this->assertDatabaseCount('presensi', 0);
+
+        $tokenB = $this->get(route('presensi.absen'))->assertOk()->viewData('page')['props']['attestation_token'];
+        $this->postJson(route('presensi.absen.tetap'), $this->payloadAbsen([
+            'attestation_token' => $tokenB,
+            'captured_at' => '2026-12-23T00:25:36.000Z',
+        ]))->assertOk();
+
+        $record = Presensi::sole();
+        $this->assertSame($accountB->id, $record->pegawai_id);
+        $this->assertSame('07:25:36', $record->jam_masuk);
+        $this->assertSame('2026-12-23 07:25:36', $record->getRawOriginal('captured_at'));
+        $this->assertSame('2026-12-23T00:25:36.000000Z', $record->toArray()['captured_at']);
+    }
+
     // ---------- Minggu: unit tidak beroperasi ----------
 
     public function test_minggu_unit_tidak_beroperasi_presensi_diblokir(): void
@@ -110,7 +170,7 @@ class HariKerjaGuardTest extends TestCase
                 ->where('alasanLibur', 'Unit ini tidak beroperasi di hari Minggu.'));
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payloadAbsen())
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payloadAbsen())
             ->assertStatus(422)
             ->assertJsonPath('message', 'Unit ini tidak beroperasi di hari Minggu.');
     }
@@ -132,7 +192,7 @@ class HariKerjaGuardTest extends TestCase
                 ->where('alasanLibur', null));
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payloadAbsen())
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payloadAbsen())
             ->assertOk()
             ->assertJson(['success' => true]);
     }
@@ -144,7 +204,7 @@ class HariKerjaGuardTest extends TestCase
         Carbon::setTestNow('2026-10-18 07:00:00');
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.tetap'), $this->payloadAbsen())
+            ->postAttendancePhoto(route('presensi.absen.tetap'), $this->payloadAbsen())
             ->assertStatus(422)
             ->assertJsonPath('message', 'Unit ini tidak beroperasi di hari Minggu.');
     }
@@ -183,7 +243,7 @@ class HariKerjaGuardTest extends TestCase
         Carbon::setTestNow('2026-10-17 07:00:00'); // Sabtu
 
         $this->actingAs($pegawaiLibur->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payloadAbsen())
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payloadAbsen())
             ->assertStatus(422)
             ->assertJsonPath('message', 'Unit ini tidak beroperasi di hari Sabtu.');
 
@@ -195,7 +255,7 @@ class HariKerjaGuardTest extends TestCase
         $pegawaiMasuk = $this->makePegawai($unitMasuk, 'guru_tetap_yayasan', 'Pegawai Masuk');
 
         $this->actingAs($pegawaiMasuk->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payloadAbsen())
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payloadAbsen())
             ->assertOk()
             ->assertJson(['success' => true]);
     }
@@ -217,7 +277,7 @@ class HariKerjaGuardTest extends TestCase
             ->assertInertia(fn ($page) => $page->where('alasanLibur', 'Hari ini libur: Cuti Bersama. Presensi dinonaktifkan.'));
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payloadAbsen())
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payloadAbsen())
             ->assertStatus(422)
             ->assertJsonPath('message', 'Hari ini libur: Cuti Bersama. Presensi dinonaktifkan.');
     }
@@ -245,7 +305,7 @@ class HariKerjaGuardTest extends TestCase
 
         // Punya jadwal tidak menyelamatkan: hari libur memblokir presensi mengajar.
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payloadAbsen(['jadwal_id' => $jadwal->id]))
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payloadAbsen(['jadwal_id' => $jadwal->id]))
             ->assertStatus(422)
             ->assertJsonPath('message', 'Hari ini libur: Cuti Bersama. Presensi dinonaktifkan.');
 
@@ -265,13 +325,13 @@ class HariKerjaGuardTest extends TestCase
         Carbon::setTestNow('2026-10-18 07:00:00'); // Minggu
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payloadAbsen(['is_lembur' => true]))
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payloadAbsen(['is_lembur' => true]))
             ->assertOk()
             ->assertJson(['success' => true]);
 
         $pegawaiDua = $this->makePegawai($unit, 'guru_tetap_yayasan', 'Pegawai Dinas');
         $this->actingAs($pegawaiDua->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), $this->payloadAbsen(['is_tugas_luar' => true, 'tujuan' => 'Rapat yayasan']))
+            ->postAttendancePhoto(route('presensi.absen.store'), $this->payloadAbsen(['is_tugas_luar' => true, 'tujuan' => 'Rapat yayasan']))
             ->assertOk()
             ->assertJson(['success' => true]);
     }
@@ -283,7 +343,7 @@ class HariKerjaGuardTest extends TestCase
         Carbon::setTestNow('2026-10-18 07:00:00');
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.tetap'), $this->payloadAbsen(['is_tugas_luar' => true, 'tujuan' => 'Dinas luar']))
+            ->postAttendancePhoto(route('presensi.absen.tetap'), $this->payloadAbsen(['is_tugas_luar' => true, 'tujuan' => 'Dinas luar']))
             ->assertOk()
             ->assertJson(['success' => true]);
     }
@@ -295,7 +355,7 @@ class HariKerjaGuardTest extends TestCase
         Carbon::setTestNow('2026-10-18 07:00:00'); // Minggu — unit tidak beroperasi.
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.tetap'), $this->payloadAbsen(['tipe' => 'masuk', 'is_lembur' => true]))
+            ->postAttendancePhoto(route('presensi.absen.tetap'), $this->payloadAbsen(['tipe' => 'masuk', 'is_lembur' => true]))
             ->assertOk()
             ->assertJson(['success' => true]);
 
@@ -309,7 +369,7 @@ class HariKerjaGuardTest extends TestCase
         Carbon::setTestNow('2026-10-18 09:00:00');
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.tetap'), $this->payloadAbsen(['tipe' => 'keluar', 'is_lembur' => true]))
+            ->postAttendancePhoto(route('presensi.absen.tetap'), $this->payloadAbsen(['tipe' => 'keluar', 'is_lembur' => true]))
             ->assertOk()
             ->assertJson(['success' => true]);
 

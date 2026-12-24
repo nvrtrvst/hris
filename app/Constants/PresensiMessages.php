@@ -67,6 +67,8 @@ class PresensiMessages
     // Anti-spoof
     public const ATTESTATION_MISSING = 'Sesi absen tidak ditemukan. Muat ulang halaman, lalu ambil foto baru.';
 
+    public const ATTESTATION_SESSION_CHANGED = 'Akun atau sesi berubah. Muat ulang halaman, periksa nama akun, lalu ambil foto baru.';
+
     public const ATTESTATION_EXPIRED = 'Foto sudah lebih dari 10 menit. Ambil foto baru agar waktu presensi akurat.';
 
     public const ATTESTATION_USED = 'Presensi ini sudah terkirim. Buka Riwayat untuk memastikan, jangan kirim ulang.';

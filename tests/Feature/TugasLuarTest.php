@@ -87,7 +87,7 @@ class TugasLuarTest extends TestCase
         $pegawai = $this->makePegawaiKontrak();
 
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
@@ -120,7 +120,7 @@ class TugasLuarTest extends TestCase
         ]);
 
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
@@ -143,7 +143,7 @@ class TugasLuarTest extends TestCase
         $pegawai = $this->makePegawaiKontrak();
 
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
@@ -160,7 +160,7 @@ class TugasLuarTest extends TestCase
         $pegawai = $this->makePegawaiKontrak();
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
@@ -181,7 +181,7 @@ class TugasLuarTest extends TestCase
         // Pegawai kedua -> absen pending lalu approve
         $pegawai2 = $this->makePegawaiKontrak();
         $this->actingAs($pegawai2->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
@@ -202,7 +202,7 @@ class TugasLuarTest extends TestCase
         $pegawai = $this->makePegawaiKontrak();
 
         $res = $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
@@ -244,7 +244,7 @@ class TugasLuarTest extends TestCase
         $pegawai = $this->makePegawaiKontrak();
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
@@ -283,7 +283,7 @@ class TugasLuarTest extends TestCase
 
         // Mulai dinas luar (di luar radius) -> kantor otomatis pulang.
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
@@ -302,7 +302,7 @@ class TugasLuarTest extends TestCase
         $pegawai = $this->makePegawaiKontrak();
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
@@ -341,7 +341,7 @@ class TugasLuarTest extends TestCase
         $pegawai = $this->makePegawaiKontrak();
 
         $this->actingAs($pegawai->user, 'web_mobile')
-            ->postJson(route('presensi.absen.store'), [
+            ->postAttendancePhoto(route('presensi.absen.store'), [
                 'tipe' => 'masuk',
                 'foto' => $this->fotoBase64(),
                 'latitude' => 0,
