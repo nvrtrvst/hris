@@ -1,16 +1,16 @@
-.pwa-login {
-    --login-curve-depth: 4rem;
-    --login-emblem-size: 6rem;
-    --login-emblem-logo-size: 4.25rem;
+.pwa-auth {
+    --auth-curve-depth: 4rem;
+    --auth-emblem-size: 6rem;
+    --auth-emblem-logo-size: 4.25rem;
 }
 
-.pwa-login__content {
+.pwa-auth__content {
     position: relative;
     isolation: isolate;
     padding-block: 4.75rem 1rem;
 }
 
-.pwa-login__content::after {
+.pwa-auth__content::after {
     content: '';
     position: absolute;
     z-index: -1;
@@ -22,12 +22,12 @@
         repeating-radial-gradient(ellipse at 100% 100%, transparent 0 12px, #0f3d3e12 13px 14px, transparent 15px 19px) right bottom / min(28vw, 115px) 100% no-repeat;
 }
 
-.pwa-login__panel::before {
+.pwa-auth__panel::before {
     position: absolute;
     z-index: -1;
     content: '';
     pointer-events: none;
-    bottom: calc(100% - var(--login-curve-depth));
+    bottom: calc(100% - var(--auth-curve-depth));
     left: 50%;
     width: 110vw;
     height: 100dvh;
@@ -39,14 +39,14 @@
         #dbeae3;
 }
 
-.pwa-login__emblem {
-    width: var(--login-emblem-size);
-    height: var(--login-emblem-size);
+.pwa-auth__emblem {
+    width: var(--auth-emblem-size);
+    height: var(--auth-emblem-size);
     transform: translate(-50%, -73%);
     box-shadow: 0 0 0 1px #abc8b8, 0 5px 12px #0f3d3e22;
 }
 
-.pwa-login__emblem::before {
+.pwa-auth__emblem::before {
     position: absolute;
     content: '';
     pointer-events: none;
@@ -55,19 +55,19 @@
     border-radius: 50%;
 }
 
-.pwa-login__emblem img {
-    width: var(--login-emblem-logo-size);
-    height: var(--login-emblem-logo-size);
+.pwa-auth__emblem img {
+    width: var(--auth-emblem-logo-size);
+    height: var(--auth-emblem-logo-size);
 }
 
 @media (max-height: 630px) {
-    .pwa-login {
-        --login-curve-depth: 3.125rem;
-        --login-emblem-size: 5.125rem;
-        --login-emblem-logo-size: 3.625rem;
+    .pwa-auth {
+        --auth-curve-depth: 3.125rem;
+        --auth-emblem-size: 5.125rem;
+        --auth-emblem-logo-size: 3.625rem;
     }
 
-    .pwa-login__content {
+    .pwa-auth__content {
         padding-block: 4rem 0.5rem;
     }
 }
